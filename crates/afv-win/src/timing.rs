@@ -1,7 +1,7 @@
 //! Startzeit-Messung für die Abnahme: mit `AFV_TIMING=<Datei>` werden die Zeiten vom
 //! Prozessstart bis zum ersten Inhalt („erstes“, z. B. EXIF-Vorschaubild oder grobe PDF-Seite)
 //! und bis zur scharfen Darstellung („scharf“) angehängt. `AFV_EXIT_AFTER_FIRST=1`
-//! beendet nach „scharf“ sofort (für automatische Messreihen). Mit `AFV_RASTER=<n>` (Start in der
+//! beendet nach „scharf“ (für automatische Messreihen), regulär über die Nachrichtenschleife. Mit `AFV_RASTER=<n>` (Start in der
 //! Mehrfachansicht) tragen die Ereignisse die Zahl im Namen („erstes4“, „scharf4“). Bilder melden
 //! zusätzlich die Stufen des Dekodierens („dek-offen“, „dek-vorschau“, „dek-bild“), zur Ursachensuche.
 
@@ -25,8 +25,7 @@ pub fn event(what: &str) {
     }
 }
 
-pub fn exit_if_measuring() {
-    if std::env::var_os("AFV_TIMING").is_some() && std::env::var_os("AFV_EXIT_AFTER_FIRST").is_some() {
-        std::process::exit(0);
-    }
+/// Messreihe: nach „scharf“ beenden.
+pub fn quit_after_sharp() -> bool {
+    std::env::var_os("AFV_TIMING").is_some() && std::env::var_os("AFV_EXIT_AFTER_FIRST").is_some()
 }

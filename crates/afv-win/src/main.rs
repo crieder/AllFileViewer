@@ -82,7 +82,10 @@ fn main() {
     }
     APP.with(|a| *a.borrow_mut() = Some(app));
 
-    let Some(hwnd) = create_window(screen) else { return };
+    let Some(hwnd) = create_window(screen) else {
+        drop_app();
+        return;
+    };
     dark_frame(hwnd);
     with_app(|a| a.attach(hwnd));
     // Nach attach: der Hinweis braucht das Fenster für seinen Zeitgeber.
@@ -95,6 +98,15 @@ fn main() {
     with_app(|a| a.check_update());
     run(hwnd);
     with_app(|a| a.shutdown());
+    drop_app();
+}
+
+/// App abbauen, solange ihre Threads noch laufen. Bliebe sie im Thread-Local, liefe ihr Drop erst
+/// beim Prozessende, wenn Windows die übrigen Threads schon beendet hat: das Warten auf den
+/// Schreib-Thread der Position bräche dann mit einem Absturz ab (c0000409).
+fn drop_app() {
+    let app = APP.with(|a| a.borrow_mut().take());
+    drop(app);
 }
 
 fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {

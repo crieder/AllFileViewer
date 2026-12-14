@@ -740,7 +740,7 @@ impl App {
                     self.sharp_shown = true;
                     crate::timing::event("erstes");
                     crate::timing::event("scharf");
-                    crate::timing::exit_if_measuring();
+                    self.quit |= crate::timing::quit_after_sharp();
                 }
             }
             Err(e) => {
@@ -834,7 +834,7 @@ impl App {
         if sharp && !self.sharp_shown {
             self.sharp_shown = true;
             crate::timing::event("scharf");
-            crate::timing::exit_if_measuring();
+            self.quit |= crate::timing::quit_after_sharp();
         }
     }
 
