@@ -74,6 +74,47 @@ impl Painter {
         }
     }
 
+    /// Endung als Textlayout, um `mid` zentriert, Grundlinie auf ganzem Pixel; Rückgabe: Layout und
+    /// y des Layout-Ursprungs. None: zu klein (unter 24 px, oder bei 24–31 px passen die höchstens
+    /// drei Zeichen in Fett mit 7 px Versalhöhe nicht ins Blatt).
+    fn label(&self, label: &str, size: u32, width: f32, mid: f32) -> Result<Option<(IDWriteTextLayout, f32)>, String> {
+        // Versalhöhe von Segoe UI: 0,70 em.
+        const CAP: f32 = 0.70;
+        if size < 24 {
+            return Ok(None);
+        }
+        let small = size < 32;
+        let label: String = if small { label.chars().take(3).collect() } else { label.to_string() };
+        let text: Vec<u16> = label.encode_utf16().collect();
+        let room = width * 0.88;
+        let (weight, mut pt) = if small { (DWRITE_FONT_WEIGHT_BOLD, 7.0 / CAP) } else { (DWRITE_FONT_WEIGHT_SEMI_BOLD, size as f32 * 0.30) };
+        unsafe {
+            loop {
+                let fmt = self
+                    .dw
+                    .CreateTextFormat(&self.font, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, pt, w!("de-at"))
+                    .map_err(err)?;
+                let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                let l = self.dw.CreateTextLayout(&text, &fmt, width, size as f32).map_err(err)?;
+                let mut m = DWRITE_TEXT_METRICS::default();
+                l.GetMetrics(&mut m).map_err(err)?;
+                if m.width > room && small {
+                    return Ok(None);
+                }
+                if m.width <= room || pt <= 5.0 {
+                    let _ = l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                    let mut line = [DWRITE_LINE_METRICS::default()];
+                    let mut n = 0;
+                    l.GetLineMetrics(Some(&mut line), &mut n).map_err(err)?;
+                    // Versalien um `mid` zentriert, Grundlinie auf ganzem Pixel.
+                    let base = (mid + pt * CAP / 2.0).round();
+                    return Ok(Some((l, base - line[0].baseline)));
+                }
+                pt = (pt * room / m.width).floor().max(5.0).min(pt - 0.5);
+            }
+        }
+    }
+
     /// Ein Symbol in einer Größe, als PNG.
     fn png(&self, label: &str, (fill, fold_color): (u32, u32), size: u32) -> Result<Vec<u8>, String> {
         unsafe {
@@ -133,33 +174,13 @@ impl Painter {
             brush.SetColor(&d2d(NAVY, 1.0));
             // Unteres Drittel des Blatts.
             let mid = y1 - (y1 - y0) * 0.30;
-            if size < 24 {
-                // Zu klein für Schrift: eine kräftige Zeile.
+            if let Some((layout, baseline)) = self.label(label, size, x1 - x0, mid)? {
+                rt.DrawTextLayout(v(x0, baseline), &layout, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            } else {
+                // Zu klein für lesbare Schrift: eine kräftige Zeile.
                 let w = px((x1 - x0) * 0.6);
                 let x = px(x0 + ((x1 - x0) - w) / 2.0);
                 rt.FillRectangle(&D2D_RECT_F { left: x, top: px(mid) - 1.0, right: x + w, bottom: px(mid) + 1.0 }, &brush);
-            } else {
-                // Bis 31 px höchstens drei Zeichen, ab 32 px die ganze Endung.
-                let label: String = if size < 32 { label.chars().take(3).collect() } else { label.to_string() };
-                let text: Vec<u16> = label.encode_utf16().collect();
-                let room = (x1 - x0) * 0.88;
-                let mut pt = s * 0.30;
-                let layout = loop {
-                    let fmt = self
-                        .dw
-                        .CreateTextFormat(&self.font, None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, pt, w!("de-at"))
-                        .map_err(err)?;
-                    let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-                    let l = self.dw.CreateTextLayout(&text, &fmt, x1 - x0, s).map_err(err)?;
-                    let mut m = DWRITE_TEXT_METRICS::default();
-                    l.GetMetrics(&mut m).map_err(err)?;
-                    if m.width <= room || pt <= 5.0 {
-                        let _ = l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                        break (l, m.height);
-                    }
-                    pt = (pt * room / m.width).floor().max(5.0).min(pt - 0.5);
-                };
-                rt.DrawTextLayout(v(x0, px(mid - layout.1 / 2.0)), &layout.0, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
             rt.EndDraw(None, None).map_err(err)?;
 

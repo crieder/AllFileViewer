@@ -325,6 +325,7 @@ pub(crate) fn copy(src: &IWICBitmapSource, rect: [u32; 4]) -> windows::core::Res
 
 fn preview(f: &IWICImagingFactory, sink: &Sink, doc: DocId, path: &Path, max_w: u32, max_h: u32) -> windows::core::Result<()> {
     let s = Source::open(f, path)?;
+    crate::timing::event("dek-offen");
     let (w, h) = s.size();
     sink.send(Output::ImageInfo { doc, w, h });
     let k = (max_w as f64 / w as f64).min(max_h as f64 / h as f64).min(1.0);
@@ -345,6 +346,7 @@ fn preview(f: &IWICImagingFactory, sink: &Sink, doc: DocId, path: &Path, max_w: 
     }
 
     // 2. Bildschirmgroße Fassung.
+    crate::timing::event("dek-vorschau");
     let (rw, rh) = s.raw_target(pw, ph);
     let data = if let Some((base, bw, bh)) = s.reduced(f, rw, rh) {
         copy(&s.pipeline(f, base, bw, bh, pw, ph)?, [0, 0, pw, ph])?
@@ -359,6 +361,7 @@ fn preview(f: &IWICImagingFactory, sink: &Sink, doc: DocId, path: &Path, max_w: 
         let base: IWICBitmapSource = s.decode.cast()?;
         copy(&s.pipeline(f, base, s.raw_w, s.raw_h, pw, ph)?, [0, 0, pw, ph])?
     };
+    crate::timing::event("dek-bild");
     sink.send(Output::Pixels { doc, page: 0, region: None, w: pw, h: ph, data });
     // EXIF für die Infoleiste erst danach: das Auslesen kostet bei TIFF spürbar Zeit.
     if let Ok(r) = unsafe { s.decode.GetMetadataQueryReader() } {

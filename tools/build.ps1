@@ -41,8 +41,9 @@ foreach ($f in @((Join-Path $vendor 'LICENSE')) + (Get-ChildItem (Join-Path $ven
     Get-Content $f -Encoding UTF8 | Add-Content $notice -Encoding UTF8
 }
 # Lizenzen der Rust-Crates (volle Texte, auch NOTICE-Dateien): gehört in jeden Build, auch RC
-$py = Get-Command python -ErrorAction SilentlyContinue
-if ($py) { cmd /c "python tools\drittlizenzen.py `"$notice`" 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+# Python: AFV_PYTHON (Pfad zu python.exe), sonst aus PATH
+$py = if ($env:AFV_PYTHON) { $env:AFV_PYTHON } else { (Get-Command python -ErrorAction SilentlyContinue).Source }
+if ($py) { cmd /c "call `"$py`" tools\drittlizenzen.py `"$notice`" 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
 else { Write-Warning 'python fehlt: Rust-Lizenzen nicht in THIRD-PARTY-NOTICES.txt' }
 Get-ChildItem $dist | Select-Object Name, Length
 (Get-FileHash (Join-Path $dist 'allfileviewer.exe')).Hash

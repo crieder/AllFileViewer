@@ -2,7 +2,8 @@
 //! Prozessstart bis zum ersten Inhalt („erstes“, z. B. EXIF-Vorschaubild oder grobe PDF-Seite)
 //! und bis zur scharfen Darstellung („scharf“) angehängt. `AFV_EXIT_AFTER_FIRST=1`
 //! beendet nach „scharf“ sofort (für automatische Messreihen). Mit `AFV_RASTER=<n>` (Start in der
-//! Mehrfachansicht) tragen die Ereignisse die Zahl im Namen („erstes4“, „scharf4“).
+//! Mehrfachansicht) tragen die Ereignisse die Zahl im Namen („erstes4“, „scharf4“). Bilder melden
+//! zusätzlich die Stufen des Dekodierens („dek-offen“, „dek-vorschau“, „dek-bild“), zur Ursachensuche.
 
 use std::sync::OnceLock;
 use std::time::Instant;

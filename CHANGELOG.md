@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.0-rc.2] – 2026-12-15
+
+### Deutsch
+- Dateisymbole in 24 px: Endung fett und größer (mindestens 7 px Versalhöhe) auf ganzen Pixeln; passt sie nicht, eine Zeile wie bei 16 und 20 px.
+- Messung: Stufen des Bilddekodierens („dek-offen“, „dek-vorschau“, „dek-bild“) für die Ursachensuche.
+
+### English
+- File icons at 24 px: extension in bold and larger (cap height at least 7 px), aligned to whole pixels; if it does not fit, a bar as at 16 and 20 px.
+- Measurement: image decoding stages ("dek-offen", "dek-vorschau", "dek-bild") for finding causes.
+
 ## [0.1.0-rc.1] – 2026-12-14
 
 ### Deutsch
