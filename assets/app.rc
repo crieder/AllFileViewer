@@ -1,3 +1,30 @@
 1 ICON "allfileviewer.ico"
 // Manifest (RT_MANIFEST): Common Controls 6 für den Aufgabendialog im Über-Fenster
 1 24 "app.manifest"
+// Versionsinfo: Name im „Öffnen mit“-Dialog und in den Dateieigenschaften (version.h aus build.rs)
+#include "version.h"
+1 VERSIONINFO
+FILEVERSION AFV_VER_NUM
+PRODUCTVERSION AFV_VER_NUM
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Software.Solutions.ForYou.at"
+      VALUE "FileDescription", "AllFileViewer"
+      VALUE "FileVersion", AFV_VER_STR
+      VALUE "InternalName", "allfileviewer"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Software.Solutions.ForYou.at, MIT License"
+      VALUE "OriginalFilename", "allfileviewer.exe"
+      VALUE "ProductName", "AllFileViewer"
+      VALUE "ProductVersion", AFV_VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
