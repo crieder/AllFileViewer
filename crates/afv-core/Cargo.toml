@@ -1,0 +1,19 @@
+[package]
+name = "afv-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Alle Fremd-Crates ohne Standard-Features; nur was der Viewer braucht.
+jxl-oxide = { version = "0.12", default-features = false }
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "svgz", "raster-images"] }
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "default-themes", "regex-fancy"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+quick-xml = "0.42"
+# Nur Features: Protokollaufrufe in jxl-oxide (tracing) und resvg (log) fallen im Release-Build weg.
+tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
+log = { version = "0.4", features = ["release_max_level_off"] }

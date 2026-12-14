@@ -1,0 +1,57 @@
+# Changelog
+
+## [0.1.0-rc.1] – 2026-12-14
+
+### Deutsch
+- Bilder (alle WIC-Codecs) und PDF (PDFium), GPU-Darstellung mit Direct2D.
+- Blättern in und zwischen Dateien, Touchpad-Gesten, Zoom, Vollbild, Esc beendet.
+- Letzte Position wird laufend und absturzsicher gespeichert, Strg+L springt dorthin.
+- Nachbardateien werden vorgeladen; PDFs erst grob, dann scharf; große Bilder gekachelt.
+- Im Standardprogramm öffnen (Enter, Doppelklick), Kontextmenü, Drehen (R).
+- Aussortieren: Entf in den Papierkorb, Alt+Ziffer 1–9 in Zielordner (Umschalt+Ziffer legt fest).
+- Infoleiste mit EXIF bzw. PDF-Angaben, Kopieren (Strg+C), Suche im PDF (Strg+F, F3), Filmstreifen (F).
+- Reihenfolge wie im offenen Explorer-Fenster; ein zweiter Start nutzt das offene Fenster.
+- Fehlt ein Codec (HEIC, AVIF, RAW), führt ein Knopf zur Store-Erweiterung.
+- Neue Formate: JPEG XL, SVG (scharf bei jedem Zoom), Text und Quellcode mit Syntaxfarben, Markdown gestaltet, gepresstes JSON/XML eingerückt, ZIP/CBZ ohne Entpacken (Bilder als Seiten, sonst Inhaltsliste).
+- Installation pro Benutzer ohne Administratorrechte, Eintrag unter „Installierte Apps“, Startmenü; Registrierung für alle Dateitypen als Kandidat (Standard wählt der Benutzer in den Einstellungen).
+- Startfenster ohne Datei (Öffnen, Installieren bzw. Standard-App festlegen), Strg+O, Dateien ins Fenster ziehen.
+- Office-Dokumente, E-Mails (.eml, .msg) u. a. über die installierten Windows-Vorschauhandler.
+- 3D-Modelle (STL, 3MF) mit Direct3D 11, mit der Maus drehbar, Rad zoomt.
+- Videos zeigen ihr erstes Bild, Audiodateien ihre Wellenform (Media Foundation), mit Dauer in der Infoleiste.
+- Startfenster-Knöpfe lösen erst beim Loslassen aus; Fenstertitel mit Halbgeviertstrich.
+- Auto-Update: einmal am Tag im Hintergrund, Hinweis im Fenster, Strg+U installiert; Paket mit SHA-256 und ECDSA-Signatur geprüft; Kanäle stable/rc (`--kanal-rc`, `--kanal-stable`), abschaltbar (`--updates-aus`).
+- Bedienelemente und Texte im Fenster skalieren mit der Bildschirmskalierung (DPI).
+- 3D-Abmessungen mit Dezimalkomma; Comic-Seiten (CBZ) beachten die EXIF-Drehung; SVG zeigt eingebettete Bilder; PDF-Suchtreffer markieren auch das letzte Zeichen ganz.
+- Strg+D: als Standard für den Typ der angezeigten Datei festlegen (Windows-Dialog genau für diese Endung, nur HKCU).
+- F1 (und Kontextmenü): Über-Fenster mit Impressum, Lizenz und Haftung, Datenschutz (DE/EN); E-Mail-Adresse per Link in die Zwischenablage; LICENSE.txt und THIRD-PARTY-NOTICES.txt (mit allen Crate-Lizenzen) liegen jedem Build bei.
+- Auto-Update aktiv: Release-Schlüssel eingetragen.
+- Eigene Dateisymbole je Typ: Endung auf einem Blatt in der Farbe der Typgruppe; Fotos und Videos behalten die Miniaturansicht.
+- Video und Audio spielen beim Öffnen; Leertaste hält an bzw. spielt weiter, am Ende geht sie zur nächsten Datei.
+- Mehrfachansicht mit den Tasten 2, 3, 4, 6, 8, 9: Seiten nebeneinander bzw. die nächsten Dateien vom gleichen Typ; Blättern um eine ganze Ansicht.
+- Der Leertasten-Dienst für den Explorer entfällt; Installation und Update entfernen ihn samt Autostart.
+
+### English
+- Images (all WIC codecs) and PDF (PDFium), GPU rendering with Direct2D.
+- Paging within and between files, touchpad gestures, zoom, full screen, Esc quits.
+- The last position is saved continuously and survives crashes; Ctrl+L jumps back to it.
+- Neighboring files are preloaded; PDFs render coarse first, then sharp; large images load in tiles.
+- Open in the default app (Enter, double-click), context menu, rotate (R).
+- Culling: Del moves to the Recycle Bin, Alt+digit 1–9 moves to target folders (Shift+digit sets them).
+- Info panel with EXIF or PDF details, copy (Ctrl+C), find in PDF (Ctrl+F, F3), filmstrip (F).
+- File order follows the open File Explorer window; a second launch reuses the open window.
+- If a codec is missing (HEIC, AVIF, RAW), a button opens the Store extension.
+- New formats: JPEG XL, SVG (sharp at any zoom), text and source code with syntax colors, rendered Markdown, minified JSON/XML pretty-printed, ZIP/CBZ without extracting (images as pages, otherwise the list of entries).
+- Per-user installation without administrator rights, entry under “Installed apps”, Start menu; registered as a candidate for all file types (the user picks the default in Settings).
+- Start window without a file (open, install or set as default app), Ctrl+O, drag files into the window.
+- Office documents, e-mails (.eml, .msg) and more through the installed Windows preview handlers.
+- 3D models (STL, 3MF) with Direct3D 11, rotate with the mouse, wheel zooms.
+- Videos show their first frame, audio files their waveform (Media Foundation), with the duration in the info panel.
+- Start window buttons trigger on release only; window title uses an en dash.
+- Auto-update: checks once a day in the background, notice in the window, Ctrl+U installs; package verified by SHA-256 and ECDSA signature; channels stable/rc (`--kanal-rc`, `--kanal-stable`), can be turned off (`--updates-aus`).
+- Controls and text in the window scale with the display scaling (DPI).
+- 3D dimensions use a decimal comma; comic pages (CBZ) honor EXIF rotation; SVG shows embedded images; PDF search highlights cover the last character fully.
+- Ctrl+D: set as default for the type of the file shown (Windows dialog for exactly this extension, HKCU only).
+- Own file icons per type: the extension on a sheet in the color of the type group; photos and videos keep their thumbnails.
+- Video and audio play on open; Space pauses and resumes, at the end it moves to the next file.
+- Multi view with keys 2, 3, 4, 6, 8, 9: pages side by side or the next files of the same type; paging moves a whole view.
+- The File Explorer Space service is gone; installation and updates remove it together with its autostart.

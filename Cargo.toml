@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/afv-core", "crates/afv-win"]
+
+[workspace.package]
+version = "0.1.0-rc.1"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false

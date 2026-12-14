@@ -1,0 +1,10 @@
+JPEG-XL-Testbilder (nur Bilddaten) für den Formattest.
+
+Quelle: https://github.com/libjxl/conformance, Commit b1d0f990b03e57bf6d137c365cd5dc8b470b9191
+  bicycles.jxl            = testcases/bicycles/input.jxl
+  alpha_premultiplied.jxl = testcases/alpha_premultiplied/input.jxl
+Lizenz: BSD-3-Clause, siehe LICENSE in diesem Ordner.
+
+SHA256:
+8ef03ccccb45bdb5f3d37c9a4c392f745e3e4ad7f4ffc2cbc1e1ba68487a75a6  bicycles.jxl
+5028e630dc358bf4031cbf06e8a80f2bfbfa21fd0d088af74d83b473d3dd540a  alpha_premultiplied.jxl

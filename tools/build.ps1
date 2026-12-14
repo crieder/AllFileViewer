@@ -1,0 +1,48 @@
+# Build von AllFileViewer: Tests, Release-Build, PDFium (geprüfte SHA-256), Lizenzhinweise.
+# Ergebnis: dist\ mit allfileviewer.exe, pdfium.dll, LICENSE.txt und THIRD-PARTY-NOTICES.txt
+param([switch]$SkipTests)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+# PDFium-Binärpaket holen (nur einmal je Version), Version und SHA256 stehen in vendor-pdfium.sha256
+$PdfiumTag, $PdfiumFile, $PdfiumSha = (Get-Content (Join-Path $root 'vendor-pdfium.sha256') -First 1) -split ' '
+$vendor = Join-Path $root 'vendor\pdfium'
+$stamp = Join-Path $vendor 'TAG'
+if (-not (Test-Path $stamp) -or (Get-Content $stamp) -ne $PdfiumTag) {
+    if (Test-Path $vendor) { Remove-Item -Recurse -Force $vendor }
+    New-Item -ItemType Directory -Force $vendor | Out-Null
+    $tgz = Join-Path $vendor 'pdfium.tgz'
+    Invoke-WebRequest -UseBasicParsing "https://github.com/bblanchon/pdfium-binaries/releases/download/$PdfiumTag/$PdfiumFile" -OutFile $tgz
+    $sha = (Get-FileHash $tgz -Algorithm SHA256).Hash
+    if ($sha -ne $PdfiumSha) { throw "PDFium-SHA256 stimmt nicht: $sha" }
+    tar -xzf $tgz -C $vendor
+    Remove-Item $tgz
+    Set-Content $stamp $PdfiumTag
+}
+
+# cargo schreibt Fortschritt nach stderr; über cmd aufrufen, sonst bricht PowerShell 5 bei 'Stop' ab.
+if (-not $SkipTests) { cmd /c "cargo test -p afv-core --release 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+cmd /c "cargo build -p afv-win --release 2>&1"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+$dist = Join-Path $root 'dist'
+if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
+New-Item -ItemType Directory $dist | Out-Null
+Copy-Item 'target\release\allfileviewer.exe' $dist
+Copy-Item (Join-Path $vendor 'bin\pdfium.dll') $dist
+Copy-Item 'LICENSE' (Join-Path $dist 'LICENSE.txt')
+
+# Lizenzhinweise: eigene Liste plus alle Lizenztexte aus dem PDFium-Paket
+$notice = Join-Path $dist 'THIRD-PARTY-NOTICES.txt'
+Get-Content 'docs\THIRD-PARTY.md' -Encoding UTF8 | Set-Content $notice -Encoding UTF8
+foreach ($f in @((Join-Path $vendor 'LICENSE')) + (Get-ChildItem (Join-Path $vendor 'licenses') -File | ForEach-Object FullName)) {
+    Add-Content $notice "`r`n`r`n==== $(Split-Path -Leaf $f) ====`r`n" -Encoding UTF8
+    Get-Content $f -Encoding UTF8 | Add-Content $notice -Encoding UTF8
+}
+# Lizenzen der Rust-Crates (volle Texte, auch NOTICE-Dateien): gehört in jeden Build, auch RC
+$py = Get-Command python -ErrorAction SilentlyContinue
+if ($py) { cmd /c "python tools\drittlizenzen.py `"$notice`" 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+else { Write-Warning 'python fehlt: Rust-Lizenzen nicht in THIRD-PARTY-NOTICES.txt' }
+Get-ChildItem $dist | Select-Object Name, Length
+(Get-FileHash (Join-Path $dist 'allfileviewer.exe')).Hash

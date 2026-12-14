@@ -1,0 +1,57 @@
+# AllFileViewer
+
+Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellcode, Markdown, ZIP/CBZ, dazu Office-Dokumente und E-Mails über die Windows-Vorschau. GPU-beschleunigt, ohne WebView.
+*Fast file viewer for Windows: images, PDF, SVG, JPEG XL, text and source code, Markdown, ZIP/CBZ, plus Office documents and e-mails through the Windows preview. GPU-accelerated, no WebView.*
+
+> Arbeitsname. Status: Meilenstein 6 (Release-Pipeline, Auto-Update, Handbuch) in Arbeit. / Working title. Status: milestone 6 (release pipeline, auto-update, manual) in progress.
+>
+> Handbuch: [docs/HANDBUCH.md](docs/HANDBUCH.md).
+
+## Installation
+
+`allfileviewer.exe` ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen; Administratorrechte sind nicht nötig. Danach „Als Standard-App festlegen …“ öffnet die passende Seite der Windows-Einstellungen. Deinstallieren über Einstellungen → Apps → Installierte Apps.
+*Start `allfileviewer.exe` without a file and choose “Installieren (für diesen Benutzer)” (install for this user); no administrator rights needed. “Als Standard-App festlegen …” (set as default app) then opens the matching Windows Settings page. Uninstall via Settings → Apps → Installed apps.*
+
+Strg+D macht den Viewer zum Standardprogramm für den Typ der angezeigten Datei: Windows fragt dann einmal nach. Zugeordnete Typen bekommen ein eigenes Symbol mit der Endung in der Farbe ihrer Gruppe; Fotos und Videos behalten im Explorer ihre Miniaturansicht.
+*Ctrl+D makes the viewer the default app for the type of the file shown: Windows then asks once. Associated types get their own icon with the extension in the color of their group; photos and videos keep their thumbnails in File Explorer.*
+
+## Bedienung / Controls
+
+| Taste / Key | Funktion | Function |
+|---|---|---|
+| Bild ↓ / Bild ↑, Leertaste, Umschalt+Leertaste | in der Datei blättern | page within the file |
+| Leertaste bei Video und Audio | Pause / weiter; am Ende nächste Datei | pause / resume; at the end, next file |
+| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht: so viele Seiten bzw. Dateien gleichzeitig (1 = eine) | multi view: that many pages or files at once (1 = single) |
+| → / ←, Leertaste am Ende, Wischen links/rechts | nächste / vorige Datei | next / previous file |
+| Strg+Rad, Spreizgeste, + / − | Zoom | zoom |
+| Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite | fit / 100% / fit width |
+| F11 | Vollbild | full screen |
+| Strg+L | zur letzten Position der vorigen Sitzung | jump to the last position of the previous session |
+| Enter, Doppelklick | im Standardprogramm öffnen | open in the default app |
+| Rechtsklick | Kontextmenü | context menu |
+| R / Umschalt+R | rechts / links drehen | rotate right / left |
+| Entf | in den Papierkorb | move to the Recycle Bin |
+| Alt+1–9 / Umschalt+1–9 | in Zielordner verschieben / Zielordner festlegen | move to target folder / set target folder |
+| Strg+D | als Standard für diesen Dateityp festlegen | set as default for this file type |
+| F1 | Über (Version, Impressum, Datenschutz, Lizenzen) | about (version, imprint, privacy, licenses) |
+| I | Infoleiste (EXIF, Größe, Seiten) | info panel (EXIF, size, pages) |
+| F | Filmstreifen | filmstrip |
+| Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren | copy image or page / copy path |
+| Strg+F, F3 | im PDF suchen, nächster Treffer | find in PDF, next match |
+| Strg+O, Datei ins Fenster ziehen | Datei öffnen | open a file |
+| Strg+U | gefundenes Update installieren | install an available update |
+| 3D: Ziehen, Rad, ↑/↓, Umschalt+←/→, Pos1 | drehen, zoomen, Ansicht zurücksetzen | rotate, zoom, reset view |
+| Esc | beenden (in der Mehrfachansicht: zurück zu einer Seite) | quit (in multi view: back to single view) |
+
+## Bauen / Build
+
+```powershell
+.\tools\build.ps1
+```
+
+Benötigt Rust (stable, MSVC). Das Skript lädt PDFium (geprüft per SHA256) und legt `dist\` an.
+*Requires Rust (stable, MSVC). The script downloads PDFium (SHA256-verified) and creates `dist\`.*
+
+## Lizenz / License
+
+MIT, siehe [LICENSE](LICENSE). Komponenten Dritter: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).

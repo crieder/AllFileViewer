@@ -1,0 +1,188 @@
+name: Release
+
+# Beim Tag v<version> bauen, signieren und auf den Webspace laden (Auto-Update):
+#   - tools/build.ps1 (Tests, Release-Build, PDFium mit geprüfter SHA-256), Lizenzen der Rust-Crates anhängen
+#   - tools/release.py: ZIP <Produkt>-<version>-win-x64.zip, SHA-256, ECDSA-P-256-Signatur, latest.json
+#     (Produktname, Dateiname und Update-Adresse kommen aus crates/afv-core: product_name!/product_file!/UPDATE_BASE)
+#   - Upload per SFTP: zuerst der Versionsordner, latest.json des Kanals ZULETZT (keine halben Releases);
+#     danach alte Versionsordner löschen (nur die von stable/ und rc/ genannten bleiben; index.html bleibt)
+#   - Kanal: Tag mit Bindestrich (z. B. v0.2.0-rc.1) = rc, sonst stable; ein stabiler Tag, der neuer ist als die
+#     RC in rc/latest.json, geht zuletzt auch nach rc/
+# workflow_dispatch: Testlauf, baut und signiert, lädt nichts hoch.
+# Auf dem Webspace: <SFTP_DIR>/<produktdatei>/{stable,rc,<version>}/
+# Secrets: AFV_SIGN_KEY (privater Release-Schlüssel, tools/update-schluessel.ps1),
+#   SFTP_HOST, SFTP_USER, SFTP_KEY, SFTP_KNOWN_HOSTS, SFTP_DIR (Dokumentwurzel im SFTP-Chroot)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Bauen und testen
+        shell: pwsh
+        run: ./tools/build.ps1
+
+      - name: Paket, Signatur und latest.json
+        id: v
+        env:
+          AFV_SIGN_KEY: ${{ secrets.AFV_SIGN_KEY }}
+        run: |
+          if [ -z "$AFV_SIGN_KEY" ]; then echo "::error::Secret AFV_SIGN_KEY fehlt"; exit 1; fi
+          K="$RUNNER_TEMP/release.pem"
+          trap 'rm -f "$K"' EXIT
+          printf '%s\n' "$AFV_SIGN_KEY" > "$K"
+          python tools/release.py "$K" out
+          V=$(python -c "import json; print(json.load(open('out/latest.json'))['version'])")
+          if [[ "$GITHUB_REF" == refs/tags/* && "v$V" != "$GITHUB_REF_NAME" ]]; then
+            echo "Tag $GITHUB_REF_NAME passt nicht zur Version $V in Cargo.toml"; exit 1
+          fi
+          [[ "$V" == *-* ]] && C=rc || C=stable
+          echo "channel=$C" >> "$GITHUB_OUTPUT"
+
+      - name: Ergebnis als Artefakt (Testlauf)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.v.outputs.product }}-${{ steps.v.outputs.version }}
+          path: out/
+
+      - name: RC-Kanal mitziehen?
+        id: rc
+        if: startsWith(github.ref, 'refs/tags/') && steps.v.outputs.channel == 'stable'
+        env:
+          V: ${{ steps.v.outputs.version }}
+          BASE: ${{ steps.v.outputs.base }}
+        run: |
+          # Nur 404 heißt „keine RC“; jeder andere Fehler bricht ab, damit keine neuere RC überschrieben wird
+          CODE=$(curl -sS -o rc.json -w '%{http_code}' "$BASE/rc/latest.json") || { echo "rc/latest.json nicht abrufbar"; exit 1; }
+          case "$CODE" in
+            404) RC="" ;;
+            200) RC=$(python -c "import json; print(json.load(open('rc.json'))['version'])") || { echo "rc/latest.json nicht lesbar"; exit 1; } ;;
+            *) echo "rc/latest.json: HTTP $CODE"; exit 1 ;;
+          esac
+          UP=$(python - "$V" "$RC" <<'EOF'
+          import sys
+          def key(v):
+              core, _, pre = v.partition("-")
+              return [int(x) for x in core.split(".")] + [0 if pre else 1] + [int(p) if p.isdigit() else 0 for p in pre.split(".") if pre]
+          a, b = sys.argv[1], sys.argv[2]
+          print(1 if not b or key(a) > key(b) else 0)
+          EOF
+          )
+          echo "rc/latest.json: ${RC:-fehlt}, stabil: $V, mitziehen: $UP"
+          echo "up=$UP" >> "$GITHUB_OUTPUT"
+
+      - name: Upload per SFTP (latest.json zuletzt)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          V: ${{ steps.v.outputs.version }}
+          C: ${{ steps.v.outputs.channel }}
+          P: ${{ steps.v.outputs.file }}
+          RC_UP: ${{ steps.rc.outputs.up }}
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USER: ${{ secrets.SFTP_USER }}
+          SFTP_KEY: ${{ secrets.SFTP_KEY }}
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
+          SFTP_DIR: ${{ secrets.SFTP_DIR }}
+        run: |
+          K="$RUNNER_TEMP/upload_key" H="$RUNNER_TEMP/known_hosts" D="$SFTP_DIR/$P"
+          trap 'rm -f "$K"' EXIT
+          printf '%s\n' "$SFTP_KEY" > "$K" && chmod 600 "$K"
+          printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$H"
+          cat > batch.txt <<EOF
+          -mkdir $D
+          -mkdir $D/$V
+          put out/$V/* $D/$V/
+          -mkdir $D/$C
+          put out/latest.json $D/$C/latest.json.tmp
+          -rm $D/$C/latest.json
+          rename $D/$C/latest.json.tmp $D/$C/latest.json
+          EOF
+          if [ "$RC_UP" = "1" ]; then
+            printf '%s\n' "-mkdir $D/rc" "put out/latest.json $D/rc/latest.json.tmp" "-rm $D/rc/latest.json" \
+              "rename $D/rc/latest.json.tmp $D/rc/latest.json" >> batch.txt
+          fi
+          sftp -b batch.txt -i "$K" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$H" "$SFTP_USER@$SFTP_HOST"
+
+      - name: Veröffentlichung prüfen
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          V: ${{ steps.v.outputs.version }}
+          C: ${{ steps.v.outputs.channel }}
+          BASE: ${{ steps.v.outputs.base }}
+          RC_UP: ${{ steps.rc.outputs.up }}
+        run: |
+          CHANNELS=$C
+          [ "$RC_UP" = "1" ] && CHANNELS="$C rc"
+          for K in $CHANNELS; do
+            curl -fsS "$BASE/$K/latest.json" -o check.json
+            URL=$(python -c "import json,sys; j=json.load(open('check.json')); sys.exit('latest.json meldet '+j['version']) if j['version']!='$V' else print(j['url'])")
+            curl -fsSI -o /dev/null "$URL"
+            echo "Online ($K): $URL"
+          done
+
+      - name: Alte Versionsordner löschen (Serverregel)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          P: ${{ steps.v.outputs.file }}
+          BASE: ${{ steps.v.outputs.base }}
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USER: ${{ secrets.SFTP_USER }}
+          SFTP_KEY: ${{ secrets.SFTP_KEY }}
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
+          SFTP_DIR: ${{ secrets.SFTP_DIR }}
+        run: |
+          # Auf dem Server bleiben nur die Versionen, auf die stable/ und rc/ zeigen (Stable und höchstens eine
+          # neuere RC). Gelöscht werden nur Ordner mit Versionsnamen; index.html, stable/ und rc/ bleiben.
+          KEEP=""
+          for K in stable rc; do
+            CODE=$(curl -sS -o keep.json -w '%{http_code}' "$BASE/$K/latest.json") || { echo "$K/latest.json nicht abrufbar"; exit 1; }
+            case "$CODE" in
+              200) KEEP="$KEEP $(python -c "import json; print(json.load(open('keep.json'))['version'])")" ;;
+              404) ;;
+              *) echo "$K/latest.json: HTTP $CODE"; exit 1 ;;
+            esac
+          done
+          [ -n "$KEEP" ] || { echo "Kein Kanal veröffentlicht, nichts zu löschen"; exit 0; }
+          echo "Behalten:$KEEP"
+          K="$RUNNER_TEMP/upload_key" H="$RUNNER_TEMP/known_hosts" D="$SFTP_DIR/$P"
+          trap 'rm -f "$K"' EXIT
+          printf '%s\n' "$SFTP_KEY" > "$K" && chmod 600 "$K"
+          printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$H"
+          sftp_b() { sftp -b "$1" -i "$K" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$H" "$SFTP_USER@$SFTP_HOST"; }
+          echo "ls -1 $D" > ls.txt
+          sftp_b ls.txt > list.txt
+          : > clean.txt
+          for X in $(sed -n 's#.*/##p' list.txt | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'); do
+            case " $KEEP " in *" $X "*) continue ;; esac
+            echo "Lösche $D/$X"
+            printf '%s\n' "-rm $D/$X/*" "rmdir $D/$X" >> clean.txt
+          done
+          if [ -s clean.txt ]; then sftp_b clean.txt; else echo "Nichts zu löschen"; fi

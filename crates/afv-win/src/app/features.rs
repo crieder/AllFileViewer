@@ -1,0 +1,510 @@
+//! Aktionen auf der aktuellen Datei: Editor, Papierkorb, Zielordner, Kopieren,
+//! PDF-Suche, Kontextmenü, Hinweise.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use afv_core::pdf::Hit;
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows::core::PCWSTR;
+
+use super::*;
+use crate::actions;
+
+pub const TIMER_TOAST: usize = 2;
+const TOAST_TIME: u32 = 2500;
+const ERROR_TIME: u32 = 6000;
+/// Größte Pixelzahl beim Kopieren eines Bildes in die Zwischenablage.
+const COPY_MAX_PX: u64 = 50_000_000;
+/// Auflösung beim Kopieren einer PDF-Seite.
+const COPY_DPI: f32 = 200.0;
+
+/// Laufende Textsuche im PDF.
+pub struct Search {
+    pub text: String,
+    pub hit: Option<Hit>,
+    pub busy: bool,
+    pub status: String,
+}
+
+// Befehle des Kontextmenüs.
+const CMD_EDIT: usize = 1;
+const CMD_OPEN_WITH: usize = 2;
+const CMD_EXPLORER: usize = 3;
+const CMD_COPY: usize = 4;
+const CMD_COPY_PATH: usize = 5;
+const CMD_ROT_RIGHT: usize = 6;
+const CMD_ROT_LEFT: usize = 7;
+const CMD_RECYCLE: usize = 8;
+const CMD_PROPS: usize = 9;
+const CMD_INFO: usize = 10;
+const CMD_STRIP: usize = 11;
+const CMD_FULL: usize = 12;
+const CMD_DEFAULT: usize = 13;
+const CMD_ABOUT: usize = 14;
+
+impl App {
+    pub(super) fn cur_path(&self) -> Option<PathBuf> {
+        self.cur().map(|d| d.path.clone())
+    }
+
+    /// Nach dem Start im Hintergrund nach Updates sehen (siehe `update`).
+    pub(crate) fn check_update(&mut self) {
+        crate::update::check_later(self.sink.clone());
+    }
+
+    /// Strg+U: gefundenes Update laden und installieren (das Fenster schließt die Installation).
+    pub(super) fn start_update(&mut self) {
+        // Bleibt gemerkt: schlägt der Download fehl, kann Strg+U es noch einmal versuchen.
+        match self.update.clone() {
+            Some(r) => {
+                self.toast(format!("Version {} wird geladen …", r.version));
+                crate::update::install(r, self.sink.clone());
+            }
+            None => self.toast("Kein Update verfügbar."),
+        }
+    }
+
+    pub(super) fn toast(&mut self, msg: impl Into<String>) {
+        self.show_toast(msg.into(), false);
+    }
+
+    /// Fehler nie als Dialog: Hinweis im Fenster, verschwindet von selbst oder mit ESC.
+    pub(crate) fn toast_error(&mut self, msg: impl Into<String>) {
+        self.show_toast(msg.into(), true);
+    }
+
+    fn show_toast(&mut self, msg: String, error: bool) {
+        self.toast = Some((msg, error));
+        unsafe {
+            SetTimer(Some(self.hwnd), TIMER_TOAST, if error { ERROR_TIME } else { TOAST_TIME }, None);
+        }
+        self.dirty = true;
+    }
+
+    pub(super) fn toast_expired(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_TOAST);
+        }
+        self.toast = None;
+        self.dirty = true;
+    }
+
+    pub(super) fn edit(&self) {
+        if let Some(p) = self.cur_path() {
+            actions::open_in_editor(self.hwnd, &p);
+        }
+    }
+
+    /// Strg+D: Viewer als Kandidat für die Endung der aktuellen Datei bereitstellen (nur HKCU) und
+    /// den Windows-Auswahldialog genau dafür öffnen; den Standard setzt Windows nach dem Klick.
+    /// Über-Fenster; danach auf Wunsch die Drittlizenzen aus dem Programmordner zeigen.
+    pub(super) fn about(&mut self) {
+        let file = match crate::about::show(self.hwnd) {
+            Ok(Some(crate::about::Open::Notices)) => "THIRD-PARTY-NOTICES.txt",
+            Ok(None) => return,
+            Err(e) => return self.toast_error(format!("Über-Fenster: {e}")),
+        };
+        let path = shell::exe_dir().join(file);
+        if path.exists() {
+            self.open(path, None);
+        } else {
+            self.toast_error(format!("{file} fehlt im Programmordner."));
+        }
+    }
+
+    pub(super) fn make_default(&mut self) {
+        let Some(p) = self.cur_path() else { return };
+        let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()) else {
+            self.toast("Für diesen Dateityp nicht möglich.");
+            return;
+        };
+        if let Err(e) = crate::setup::prepare_default(&ext) {
+            self.toast_error(format!("Registrierung fehlgeschlagen: {e}"));
+            return;
+        }
+        if crate::setup::is_default_for(&ext) {
+            self.toast(format!("{} ist schon Standard für .{ext}.", afv_core::PRODUCT_NAME));
+            return;
+        }
+        if !actions::choose_default(self.hwnd, &p) {
+            crate::setup::open_default_apps();
+            return;
+        }
+        if crate::setup::is_default_for(&ext) {
+            self.toast(format!("{} ist jetzt Standard für .{ext}.", afv_core::PRODUCT_NAME));
+        }
+    }
+
+    pub(super) fn rotate(&mut self, quarter: i32) {
+        self.with_view(|v| v.rotate(quarter));
+    }
+
+    // -----------------------------------------------------------------------
+    // Papierkorb und Zielordner
+
+    pub(super) fn recycle_current(&mut self) {
+        let Some(p) = self.cur_path() else { return };
+        // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
+        self.preview = None;
+        if actions::recycle(self.hwnd, &p) {
+            self.remove_current(&p, "In den Papierkorb verschoben".into());
+        } else {
+            self.toast_error("Löschen fehlgeschlagen (Datei geöffnet oder schreibgeschützt?)");
+        }
+    }
+
+    /// Alt+Ziffer 1–9: in den Zielordner verschieben; ohne Ziel erst einen wählen.
+    pub(super) fn move_current(&mut self, slot: usize) {
+        let Some(p) = self.cur_path() else { return };
+        // Ziel fehlt oder ist verschwunden (Laufwerk ab): neu wählen.
+        let target = match self.targets[slot].clone().filter(|t| t.is_dir()) {
+            Some(t) => t,
+            None => match self.choose_target(slot) {
+                Some(t) => t,
+                None => return,
+            },
+        };
+        // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
+        self.preview = None;
+        if actions::move_to(self.hwnd, &p, &target) {
+            let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.remove_current(&p, format!("Verschoben nach „{name}“"));
+        } else {
+            self.toast_error("Verschieben fehlgeschlagen (Ziel nicht erreichbar oder Datei geöffnet?)");
+        }
+    }
+
+    /// Umschalt+Ziffer: Zielordner festlegen.
+    pub(super) fn choose_target(&mut self, slot: usize) -> Option<PathBuf> {
+        let title = format!("Zielordner für Taste {}", slot + 1);
+        let dir = actions::pick_folder(self.hwnd, &title)?;
+        self.targets[slot] = Some(dir.clone());
+        save_targets(&self.targets);
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        self.toast(format!("Taste {}: „{name}“", slot + 1));
+        Some(dir)
+    }
+
+    /// Die Datei ist weg (Papierkorb, verschoben): Nachbarin zeigen.
+    fn remove_current(&mut self, path: &Path, msg: String) {
+        if let Some(id) = self.current.take() {
+            self.docs.retain(|d| d.id != id);
+            self.images.retain(|d, _| d != id);
+            self.pdf.retain(|d, _| d != id);
+            self.pdf.push(id, DocJob::Close);
+        }
+        self.view = None;
+        self.search = None;
+        self.thumbs.remove(path);
+        self.files.retain(|f| !shell::same_file(f, path));
+        if self.files.is_empty() {
+            // Ordnerliste noch nicht da oder leer: neu lesen.
+            self.list_folder(path.to_path_buf());
+        } else {
+            self.index = self.index.min(self.files.len() - 1);
+            let next = self.files[self.index].clone();
+            self.open(next, None);
+        }
+        self.update_title();
+        self.toast(msg);
+    }
+
+    // -----------------------------------------------------------------------
+    // Zwischenablage
+
+    pub(super) fn copy(&mut self) {
+        let Some(d) = self.cur() else { return };
+        let (id, path, kind) = (d.id, d.path.clone(), d.kind);
+        match kind {
+            Kind::Image => self.images.push(id, ImageJob::Copy { path, max_px: COPY_MAX_PX }),
+            _ => {
+                let Some(v) = &self.view else { return };
+                let page = v.current_page();
+                let Some(&(pw, ph)) = self.cur().and_then(|d| d.pts.get(page)) else { return };
+                // Rasterseiten in Originalgröße, Vektorseiten mit 200 dpi.
+                let mut s = if kind.is_vector() { COPY_DPI / 72.0 } else { 96.0 / 72.0 };
+                let longest = pw.max(ph) * s;
+                if longest > PDF_MAX_PX as f32 {
+                    s *= PDF_MAX_PX as f32 / longest;
+                }
+                let (w, h) = (((pw * s) as u32).max(1), ((ph * s) as u32).max(1));
+                self.pdf.push(id, DocJob::Copy { page, w, h });
+            }
+        }
+    }
+
+    pub(super) fn copy_ready(&mut self, doc: DocId, w: u32, h: u32, data: &[u8]) {
+        let Some(p) = self.docs.iter().find(|d| d.id == doc).map(|d| d.path.clone()) else { return };
+        // Leere Pixel: Dekodieren ist fehlgeschlagen.
+        let ok = !data.is_empty() && actions::copy_to_clipboard(self.hwnd, &p, Some((w, h, data)));
+        if ok {
+            self.toast("Kopiert");
+        } else {
+            self.toast_error("Kopieren fehlgeschlagen");
+        }
+    }
+
+    pub(super) fn copy_path(&mut self) {
+        if let Some(p) = self.cur_path() {
+            actions::copy_text(self.hwnd, &p.to_string_lossy());
+            self.toast("Pfad kopiert");
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // PDF-Suche
+
+    pub(super) fn start_search(&mut self) {
+        if self.cur().is_some_and(|d| d.kind == Kind::Pdf) {
+            if self.search.is_none() {
+                self.search = Some(Search { text: String::new(), hit: None, busy: false, status: String::new() });
+            }
+            self.dirty = true;
+        } else {
+            self.toast("Suche gibt es nur in PDFs");
+        }
+    }
+
+    /// Tasten während der Suche. true = verbraucht.
+    pub(super) fn search_key(&mut self, vk: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+        let Some(s) = self.search.as_mut() else { return false };
+        match vk {
+            VK_ESCAPE => self.search = None,
+            VK_RETURN => self.find(!shift),
+            VK_BACK => {
+                s.text.pop();
+                s.hit = None;
+                s.status.clear();
+            }
+            // Blättern bleibt möglich.
+            VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN | VK_F3 | VK_F11 => return false,
+            _ if ctrl => return false,
+            // Alles andere kommt als WM_CHAR.
+            _ => {}
+        }
+        self.dirty = true;
+        true
+    }
+
+    pub(super) fn search_char(&mut self, c: char) {
+        if let Some(s) = self.search.as_mut() {
+            if !c.is_control() && s.text.chars().count() < 200 {
+                s.text.push(c);
+                s.hit = None;
+                s.status.clear();
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub(super) fn find(&mut self, forward: bool) {
+        let page = self.view.as_ref().map_or(0, |v| v.current_page());
+        let Some(id) = self.current else { return };
+        let Some(s) = self.search.as_mut() else { return };
+        if s.text.is_empty() || s.busy {
+            return;
+        }
+        let (page, index) = match &s.hit {
+            Some(h) => (h.page, h.index),
+            None => (page, -1),
+        };
+        s.busy = true;
+        s.status = "Suche …".into();
+        self.pdf.push(id, DocJob::Find { query: s.text.clone(), page, index, forward });
+        self.dirty = true;
+    }
+
+    pub(super) fn found(&mut self, doc: DocId, hit: Option<Hit>) {
+        if Some(doc) != self.current {
+            return;
+        }
+        let Some(s) = self.search.as_mut() else { return };
+        s.busy = false;
+        match hit {
+            Some(h) => {
+                s.status.clear();
+                let pts = self.cur().and_then(|d| d.pts.get(h.page).copied());
+                if let (Some(v), Some((_, ph)), Some(r)) = (self.view.as_mut(), pts, h.rects.first()) {
+                    let frac = (r[1] + r[3] / 2.0) / ph;
+                    let zoom = v.zoom;
+                    v.goto(h.page, frac, zoom);
+                }
+                if let Some(s) = self.search.as_mut() {
+                    s.hit = Some(h);
+                }
+                self.view_changed();
+            }
+            None => s.status = "Nicht gefunden".into(),
+        }
+        self.dirty = true;
+    }
+
+    // -----------------------------------------------------------------------
+    // Kontextmenü
+
+    pub(super) fn context_menu(&mut self, x: i32, y: i32) {
+        if self.cur().is_none() {
+            return;
+        }
+        let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
+        let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
+        let default_label = format!("Für .{ext} als Standard festlegen …\tStrg+D");
+        let items: [(usize, &str, MENU_ITEM_FLAGS); 14] = [
+            (CMD_EDIT, "Im Standardprogramm öffnen\tEnter", MF_STRING),
+            (CMD_OPEN_WITH, "Öffnen mit …", MF_STRING),
+            (CMD_DEFAULT, &default_label, MF_STRING),
+            (CMD_EXPLORER, "Im Explorer zeigen", MF_STRING),
+            (CMD_COPY, "Kopieren\tStrg+C", MF_STRING),
+            (CMD_COPY_PATH, "Pfad kopieren\tStrg+Umschalt+C", MF_STRING),
+            (CMD_ROT_RIGHT, "Rechts drehen\tR", MF_STRING),
+            (CMD_ROT_LEFT, "Links drehen\tUmschalt+R", MF_STRING),
+            (CMD_RECYCLE, "In den Papierkorb\tEntf", MF_STRING),
+            (CMD_PROPS, "Eigenschaften", MF_STRING),
+            (CMD_INFO, "Infoleiste\tI", check(self.show_info)),
+            (CMD_STRIP, "Filmstreifen\tF", check(self.show_strip)),
+            (CMD_FULL, "Vollbild\tF11", check(self.fullscreen.is_some())),
+            (CMD_ABOUT, concat!("Über ", afv_core::product_name!(), " …\tF1"), MF_STRING),
+        ];
+        let cmd = unsafe {
+            let Ok(menu) = CreatePopupMenu() else { return };
+            for (id, label, flags) in items {
+                let _ = AppendMenuW(menu, flags, id, &HSTRING::from(label));
+                if matches!(id, CMD_EXPLORER | CMD_COPY_PATH | CMD_ROT_LEFT | CMD_PROPS) {
+                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                }
+            }
+            let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, None, self.hwnd, None).0 as usize;
+            let _ = DestroyMenu(menu);
+            cmd
+        };
+        let Some(p) = self.cur_path() else { return };
+        match cmd {
+            CMD_EDIT => self.edit(),
+            CMD_OPEN_WITH => actions::open_with(self.hwnd, &p),
+            CMD_DEFAULT => self.make_default(),
+            CMD_ABOUT => self.about(),
+            CMD_EXPLORER => actions::show_in_explorer(self.hwnd, &p),
+            CMD_COPY => self.copy(),
+            CMD_COPY_PATH => self.copy_path(),
+            CMD_ROT_RIGHT => self.rotate(1),
+            CMD_ROT_LEFT => self.rotate(-1),
+            CMD_RECYCLE => self.recycle_current(),
+            CMD_PROPS => actions::properties(self.hwnd, &p),
+            CMD_INFO => self.toggle_info(),
+            CMD_STRIP => self.toggle_strip(),
+            CMD_FULL => self.toggle_fullscreen(),
+            _ => {}
+        }
+    }
+
+    pub(super) fn toggle_info(&mut self) {
+        self.show_info = !self.show_info;
+        self.fit_view();
+    }
+
+    pub(super) fn toggle_strip(&mut self) {
+        self.show_strip = !self.show_strip;
+        self.fit_view();
+    }
+
+    /// Dokumentfläche ohne Infoleiste und Filmstreifen: das Bild bleibt ganz sichtbar.
+    fn fit_view(&mut self) {
+        let (vw, vh) = (self.view_w(), self.view_h());
+        if let Some(v) = self.view.as_mut() {
+            v.resize(vw, vh);
+        }
+        self.dirty = true;
+    }
+
+    /// Datei-Öffnen-Dialog (Strg+O, Startfenster).
+    pub(super) fn pick_and_open(&mut self) {
+        if let Some(p) = shell::pick_file() {
+            self.open(p, None);
+            self.dirty = true;
+        }
+    }
+
+    /// Portable-Start: sich für diesen Benutzer installieren; die installierte Fassung startet neu.
+    pub(super) fn install_self(&mut self) {
+        let Ok(exe) = std::env::current_exe() else { return };
+        match std::process::Command::new(exe).arg("--install").spawn() {
+            Ok(_) => self.quit = true,
+            Err(e) => self.toast_error(&format!("Installation nicht möglich: {e}")),
+        }
+    }
+
+    /// Fehlender Codec: Store-Seite öffnen (Knopf erscheint nur bei der ersten solchen Datei).
+    pub(super) fn open_store(&mut self) {
+        if let Some(link) = self.cur_path().as_deref().and_then(actions::store_link) {
+            actions::open_url(self.hwnd, link);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Zielordner in `ziele.txt`: eine Zeile je Taste, leer = nicht belegt.
+
+fn targets_file() -> PathBuf {
+    shell::data_dir().join("ziele.txt")
+}
+
+pub fn load_targets() -> [Option<PathBuf>; 9] {
+    let mut t: [Option<PathBuf>; 9] = Default::default();
+    if let Ok(s) = std::fs::read_to_string(targets_file()) {
+        // Mit Editor gespeicherte Dateien können ein BOM tragen.
+        for (slot, line) in t.iter_mut().zip(s.trim_start_matches('\u{feff}').lines()) {
+            let line = line.trim();
+            if !line.is_empty() {
+                *slot = Some(PathBuf::from(line));
+            }
+        }
+    }
+    t
+}
+
+fn save_targets(t: &[Option<PathBuf>; 9]) {
+    let text: String = t
+        .iter()
+        .map(|p| p.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() + "\n")
+        .collect();
+    let _ = std::fs::create_dir_all(shell::data_dir());
+    let _ = afv_core::state::write_atomic(&targets_file(), &text);
+}
+
+// ---------------------------------------------------------------------------
+// Dateiangaben für die Infoleiste
+
+/// Größe und Änderungszeit (Ortszeit) einer Datei.
+pub fn file_facts(path: &Path) -> (u64, String) {
+    let Ok(m) = std::fs::metadata(path) else { return (0, String::new()) };
+    (m.len(), m.modified().ok().map(local_time).unwrap_or_default())
+}
+
+fn local_time(t: SystemTime) -> String {
+    let Ok(d) = t.duration_since(UNIX_EPOCH) else { return String::new() };
+    let ticks = d.as_secs() * 10_000_000 + d.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000;
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe {
+        if FileTimeToSystemTime(&ft, &mut utc).is_err() || SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_err() {
+            return String::new();
+        }
+    }
+    format!("{:02}.{:02}.{} {:02}:{:02}", local.wDay, local.wMonth, local.wYear, local.wHour, local.wMinute)
+}
+
+/// Dateigröße lesbar, mit Dezimalkomma.
+pub fn human_size(n: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if n < 1024 {
+        return format!("{n} Bytes");
+    }
+    let mut v = n as f64 / 1024.0;
+    let mut u = 0;
+    while v >= 1024.0 && u < UNITS.len() - 1 {
+        v /= 1024.0;
+        u += 1;
+    }
+    format!("{v:.1} {}", UNITS[u]).replace('.', ",")
+}

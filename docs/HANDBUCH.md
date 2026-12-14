@@ -1,0 +1,133 @@
+# AllFileViewer – Handbuch (Entwurf)
+
+> Entwurf. AllFileViewer steht für den Produktnamen, der noch festgelegt wird (im Programm: `afv_core::PRODUCT_NAME`);
+> allfileviewer steht für den Dateinamen in Kleinbuchstaben (`product_file!`). Beim Namensentscheid beide Platzhalter
+> ersetzen; Bildschirmfotos folgen mit dem endgültigen Logo.
+
+AllFileViewer zeigt Dateien sofort an: Fotos, PDFs, Text, Office-Dokumente, 3D-Modelle, Videos und Musik, ohne
+das jeweilige Programm zu öffnen. Es startet in Sekundenbruchteilen, blättert flüssig durch ganze Ordner und
+verändert nie eine Datei.
+
+## 1. Installieren
+
+1. allfileviewer.exe ohne Datei starten (Doppelklick).
+2. Im Startfenster **Installieren (für diesen Benutzer)** wählen. Administratorrechte sind nicht nötig.
+3. Danach **Als Standard-App festlegen …** wählen: Windows öffnet die Seite *Standard-Apps*, dort AllFileViewer
+   für die gewünschten Dateitypen auswählen. Schneller geht es mit einer geöffneten Datei: **Strg+D** öffnet
+   den Windows-Dialog genau für deren Typ, ein Klick auf AllFileViewer genügt. AllFileViewer ändert diese Zuordnung
+   nie selbst.
+
+Zugeordnete Dateitypen zeigen im Explorer ein eigenes Symbol: die Endung („PDF“, „DOCX“) auf einem Blatt in
+der Farbe ihrer Gruppe (Fotos, PDF, Text, Office, Video, Audio …). Fotos und Videos behalten ihre
+Miniaturansicht; das Symbol erscheint bei ihnen nur in kleinen Ansichten.
+
+AllFileViewer liegt danach unter `%LOCALAPPDATA%\Programs\AllFileViewer` und steht im Startmenü und unter
+*Einstellungen → Apps → Installierte Apps*.
+
+**Deinstallieren:** *Einstellungen → Apps → Installierte Apps → AllFileViewer → Deinstallieren*. Dabei
+verschwinden auch alle Einträge in der Registrierung und die gespeicherten Positionen.
+
+## 2. Dateien öffnen
+
+- Im Explorer doppelklicken (wenn AllFileViewer die Standard-App ist) oder *Öffnen mit → AllFileViewer*.
+- Datei ins Fenster ziehen.
+- **Strg+O** oder im Startfenster **Datei öffnen …**.
+
+Läuft AllFileViewer schon, übernimmt das offene Fenster die Datei. Ohne Datei gestartet, öffnet es die zuletzt
+angesehene Datei an derselben Stelle.
+
+## 3. Blättern und Zoomen
+
+| Taste | Funktion |
+|---|---|
+| → / ←, Wischen nach links/rechts | nächste / vorige Datei im Ordner (Reihenfolge wie im Explorer-Fenster) |
+| Bild ↓ / Bild ↑, Leertaste, Umschalt+Leertaste | in der Datei blättern; am Ende weiter zur nächsten Datei |
+| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht, 1 zurück zu einer Seite (siehe unten) |
+| Strg+Mausrad, Spreizgeste, + / − | Zoom |
+| Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite |
+| Pos1 / Ende | Anfang / Ende der Datei |
+| F11 | Vollbild |
+| Strg+L | zurück zur letzten Stelle der vorigen Sitzung |
+| Esc | beenden (die Stelle wird gespeichert); in der Mehrfachansicht zurück zu einer Seite |
+
+Nachbardateien werden im Hintergrund vorgeladen; PDFs erscheinen erst grob, gleich danach scharf.
+
+**Mehrfachansicht:** Die Tasten 2, 3, 4, 6, 8 und 9 zeigen so viele Seiten gleichzeitig (2 und 3 nebeneinander,
+4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Bei mehrseitigen Dokumenten sind es die Seiten der Datei, bei Fotos
+und einseitigen Dokumenten die nächsten Dateien vom gleichen Typ, jeweils mit Namen. Leertaste, Bild ↓ / ↑,
+Pfeiltasten und Mausrad blättern um eine ganze Ansicht; ein Klick zeigt die Seite bzw. Datei einzeln, **1**
+oder **Esc** kehrt zu einer Seite zurück.
+
+**Video und Audio** spielen beim Öffnen sofort. Die **Leertaste** hält an und spielt weiter; ist die Datei zu
+Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur vorigen.
+
+## 4. Aussortieren und Weitergeben
+
+| Taste | Funktion |
+|---|---|
+| Entf | in den Papierkorb |
+| Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
+| Alt+1 … 9 | Datei in den Zielordner verschieben |
+| Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (Windows-Dialog) |
+| F1 | Über AllFileViewer: Version, Impressum, Datenschutz, Lizenzen |
+| Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten) |
+| Rechtsklick | Kontextmenü des Explorers |
+| R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
+| Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren |
+
+## 5. Was AllFileViewer anzeigt
+
+| Art | Dateien | Hinweise |
+|---|---|---|
+| Bilder | JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, HEIC, AVIF, RAW u. a. | alles, wofür Windows einen Codec hat; fehlt einer, führt ein Knopf zur Erweiterung im Microsoft Store. EXIF-Drehung wird beachtet. |
+| JPEG XL | .jxl | eigener Decoder |
+| PDF | .pdf | Suche mit Strg+F, nächster Treffer F3 |
+| SVG | .svg, .svgz | bei jedem Zoom scharf, auch mit eingebetteten Bildern |
+| Text und Quellcode | .txt, .log, .rs, .py, .json, .xml u. v. a. | Syntaxfarben; gepresstes JSON/XML wird eingerückt |
+| Markdown | .md | gestaltet dargestellt |
+| Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
+| Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf, .ics u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers |
+| 3D-Modelle | .stl, .3mf | mit der Maus drehen, siehe unten |
+| Video | .mp4, .mov, .mkv, .avi, .wmv, .webm u. a. | spielt sofort; Größe und Dauer in der Infoleiste |
+| Audio | .mp3, .wav, .flac, .m4a, .ogg u. a. | spielt sofort, mit Wellenform und Abspielmarke; Dauer, Abtastrate |
+
+**3D-Modelle:** Ziehen mit der Maus dreht, das Mausrad und + / − zoomen, ↑ / ↓ kippen, Umschalt+← / → drehen,
+Pos1 oder 0 stellt die Ansicht zurück. Die Infoleiste nennt Dreiecke und Abmessungen.
+
+**I** blendet die Infoleiste ein (Ordner, Größe, Datum, EXIF, PDF-Angaben, Dauer …), **F** den Filmstreifen
+mit Vorschaubildern des Ordners.
+
+## 6. Updates
+
+AllFileViewer sieht höchstens einmal am Tag im Hintergrund nach, ob es eine neue Version gibt. Wenn ja, erscheint
+ein Hinweis im Fenster; **Strg+U** lädt das Update, prüft seine Signatur, schließt das Fenster und startet die
+neue Version. Ohne Strg+U ändert sich nichts.
+
+| Befehl | Wirkung |
+|---|---|
+| `allfileviewer.exe --updates-aus` / `--updates-an` | Suche nach Updates aus- bzw. einschalten |
+| `allfileviewer.exe --kanal-rc` | auch Vorabversionen (Release Candidates) anbieten |
+| `allfileviewer.exe --kanal-stable` | nur stabile Versionen (Standard) |
+
+Übertragen wird dabei nur die Anfrage nach der Datei `latest.json`; AllFileViewer sendet keine Nutzungsdaten.
+
+## 7. Datenschutz und Daten
+
+- AllFileViewer öffnet Dateien nur zum Lesen und verändert sie nicht (Ausnahmen: Entf, Verschieben mit Alt+Ziffer).
+- Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllFileViewer`;
+  dort liegen auch die Dateisymbole.
+- Einstellungen stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+
+## 8. Hilfe bei Problemen
+
+| Beobachtung | Abhilfe |
+|---|---|
+| „Benötigt … aus dem Microsoft Store“ | Der Knopf öffnet die passende kostenlose Erweiterung (HEIC, AVIF, RAW, VP9, Web Media). |
+| Office-Datei zeigt „keine Vorschau“ | Es ist kein Vorschau-Handler installiert (z. B. ohne Microsoft Office); Enter öffnet die Datei im Standardprogramm. |
+| Video oder Audio ohne Bild bzw. Wellenform | Codec fehlt; unter Windows N das „Media Feature Pack“ installieren. |
+| Strg+D zeigt keinen Dialog | *Einstellungen → Apps → Standard-Apps → AllFileViewer* öffnet sich stattdessen; dort den Typ wählen. |
+
+## 9. Systemvoraussetzungen
+
+Windows 10 oder 11 (64 Bit). Grafik mit Direct3D 11 (ohne passende Grafik zeichnet Windows in Software).
+Office-Vorschau nur mit installierten Vorschau-Handlern.

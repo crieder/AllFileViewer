@@ -1,0 +1,6 @@
+/target
+*.pdb
+/vendor/pdfium/
+/dist/
+/out/
+*.pem

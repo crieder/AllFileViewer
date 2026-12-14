@@ -1,0 +1,218 @@
+//! Aktionen auf Dateien: Standardeditor, Öffnen mit, Explorer, Papierkorb, Verschieben,
+//! Zwischenablage, Ordnerwahl, Links.
+
+use std::ffi::OsString;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
+
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, POINT};
+use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFOHEADER};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{BOOL, HSTRING, PCWSTR, w};
+
+fn wide(p: &Path) -> Vec<u16> {
+    p.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
+fn exec(hwnd: HWND, verb: PCWSTR, file: &HSTRING, params: Option<&HSTRING>, mask: u32) -> bool {
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: mask | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        hwnd,
+        lpVerb: verb,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpParameters: params.map_or(PCWSTR::null(), |p| PCWSTR(p.as_ptr())),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut info).is_ok() }
+}
+
+/// Enter / Doppelklick: Verb „Bearbeiten“; gibt es keins, der Dialog „Öffnen mit“.
+pub fn open_in_editor(hwnd: HWND, path: &Path) {
+    let file = HSTRING::from(path.as_os_str());
+    if !exec(hwnd, w!("edit"), &file, None, 0) {
+        open_with(hwnd, path);
+    }
+}
+
+pub fn open_with(hwnd: HWND, path: &Path) {
+    let file = HSTRING::from(path.as_os_str());
+    let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC };
+    unsafe {
+        let _ = SHOpenWithDialog(Some(hwnd), &info);
+    }
+}
+
+/// Windows-Auswahldialog „Immer mit dieser App öffnen“ für die Endung der Datei (UserChoice
+/// schreibt Windows selbst). false: Dialog nicht verfügbar (Abbrechen gilt als verfügbar).
+pub fn choose_default(hwnd: HWND, path: &Path) -> bool {
+    let file = HSTRING::from(path.as_os_str());
+    let info = OPENASINFO {
+        pcszFile: PCWSTR(file.as_ptr()),
+        pcszClass: PCWSTR::null(),
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_FORCE_REGISTRATION,
+    };
+    match unsafe { SHOpenWithDialog(Some(hwnd), &info) } {
+        Ok(()) => true,
+        Err(e) => e.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult(),
+    }
+}
+
+pub fn show_in_explorer(hwnd: HWND, path: &Path) {
+    let params = HSTRING::from(format!("/select,\"{}\"", path.display()));
+    exec(hwnd, w!("open"), &HSTRING::from("explorer.exe"), Some(&params), 0);
+}
+
+pub fn properties(hwnd: HWND, path: &Path) {
+    exec(hwnd, w!("properties"), &HSTRING::from(path.as_os_str()), None, SEE_MASK_INVOKEIDLIST);
+}
+
+pub fn open_url(hwnd: HWND, url: &str) {
+    exec(hwnd, w!("open"), &HSTRING::from(url), None, 0);
+}
+
+fn file_op(hwnd: HWND, func: u32, from: &Path, to: Option<&Path>) -> bool {
+    // Doppelt nullterminierte Listen.
+    let mut src = wide(from);
+    src.push(0);
+    let mut dst = to.map(wide).unwrap_or_default();
+    dst.push(0);
+    let flags = FOF_ALLOWUNDO.0 | FOF_NOCONFIRMATION.0 | FOF_SILENT.0 | FOF_NOERRORUI.0 | FOF_NOCONFIRMMKDIR.0 | FOF_RENAMEONCOLLISION.0
+        // Ohne Papierkorb (Netzlaufwerk): nachfragen statt endgültig löschen.
+        | FOF_WANTNUKEWARNING.0;
+    let mut op = SHFILEOPSTRUCTW {
+        hwnd,
+        wFunc: func,
+        pFrom: PCWSTR(src.as_ptr()),
+        pTo: if to.is_some() { PCWSTR(dst.as_ptr()) } else { PCWSTR::null() },
+        fFlags: flags as u16,
+        ..Default::default()
+    };
+    let rc = unsafe { SHFileOperationW(&mut op) };
+    rc == 0 && !op.fAnyOperationsAborted.as_bool()
+}
+
+/// Entf: in den Papierkorb (rückgängig machbar, ohne Rückfrage; Fehler ohne Dialog).
+pub fn recycle(hwnd: HWND, path: &Path) -> bool {
+    file_op(hwnd, FO_DELETE, path, None)
+}
+
+/// Ziffer: in den Zielordner verschieben; bei Namensgleichheit wird umbenannt.
+pub fn move_to(hwnd: HWND, path: &Path, dir: &Path) -> bool {
+    file_op(hwnd, FO_MOVE, path, Some(dir))
+}
+
+pub fn pick_folder(hwnd: HWND, title: &str) -> Option<PathBuf> {
+    unsafe {
+        let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let _ = dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        let _ = dlg.SetTitle(&HSTRING::from(title));
+        dlg.Show(Some(hwnd)).ok()?;
+        let item = dlg.GetResult().ok()?;
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = PathBuf::from(OsString::from_wide(name.as_wide()));
+        CoTaskMemFree(Some(name.0 as *const _));
+        Some(path)
+    }
+}
+
+/// Speicherblock für die Zwischenablage.
+fn global(bytes: &[u8]) -> Option<HANDLE> {
+    unsafe {
+        let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).ok()?;
+        let p = GlobalLock(h);
+        if p.is_null() {
+            let _ = GlobalFree(Some(h));
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), p.cast::<u8>(), bytes.len());
+        let _ = GlobalUnlock(h);
+        Some(HANDLE(h.0))
+    }
+}
+
+fn as_bytes<T>(v: &T) -> &[u8] {
+    unsafe { std::slice::from_raw_parts((v as *const T).cast::<u8>(), size_of::<T>()) }
+}
+
+/// Strg+C: Datei (für Explorer) und, falls vorhanden, Bild (BGRA, oben zuerst).
+pub fn copy_to_clipboard(hwnd: HWND, path: &Path, image: Option<(u32, u32, &[u8])>) -> bool {
+    let mut drop = Vec::new();
+    let header = DROPFILES {
+        pFiles: size_of::<DROPFILES>() as u32,
+        pt: POINT::default(),
+        fNC: BOOL(0),
+        fWide: BOOL(1),
+    };
+    drop.extend_from_slice(as_bytes(&header));
+    for u in wide(path).into_iter().chain(Some(0)) {
+        drop.extend_from_slice(&u.to_le_bytes());
+    }
+    let dib = image.map(|(w, h, px)| {
+        let bih = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w as i32,
+            biHeight: -(h as i32), // negativ = oben zuerst
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            biSizeImage: w * h * 4,
+            ..Default::default()
+        };
+        let mut d = Vec::with_capacity(size_of::<BITMAPINFOHEADER>() + px.len());
+        d.extend_from_slice(as_bytes(&bih));
+        d.extend_from_slice(px);
+        d
+    });
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return false;
+        }
+        let _ = EmptyClipboard();
+        // Nur bei Erfolg gehört der Speicher der Zwischenablage.
+        let put = |format: u16, h: HANDLE| {
+            if SetClipboardData(format as u32, Some(h)).is_err() {
+                let _ = GlobalFree(Some(HGLOBAL(h.0)));
+            }
+        };
+        if let Some(h) = global(&drop) {
+            put(CF_HDROP.0, h);
+        }
+        if let Some(h) = dib.as_deref().and_then(global) {
+            put(CF_DIB.0, h);
+        }
+        let _ = CloseClipboard();
+    }
+    true
+}
+
+pub fn copy_text(hwnd: HWND, text: &str) {
+    let bytes: Vec<u8> = text.encode_utf16().chain(Some(0)).flat_map(|u| u.to_le_bytes()).collect();
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_ok() {
+            let _ = EmptyClipboard();
+            if let Some(h) = global(&bytes) {
+                let _ = SetClipboardData(CF_UNICODETEXT.0 as u32, Some(h));
+            }
+            let _ = CloseClipboard();
+        }
+    }
+}
+
+/// Store-Seite der passenden Codec-Erweiterung.
+pub fn store_link(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "heic" | "heif" | "hif" => "ms-windows-store://pdp/?ProductId=9PMMSR1CGPWG",
+        "avif" => "ms-windows-store://pdp/?ProductId=9MVZQVXJBQ9V",
+        "dng" | "cr2" | "cr3" | "crw" | "nef" | "nrw" | "arw" | "srf" | "sr2" | "orf" | "rw2" | "raf" | "srw"
+        | "pef" | "erf" | "kdc" | "mrw" | "3fr" | "iiq" | "x3f" => "ms-windows-store://pdp/?ProductId=9NCTDW2W1BH8",
+        _ => return None,
+    })
+}

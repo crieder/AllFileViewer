@@ -1,0 +1,219 @@
+//! AllFileViewer für Windows: natives Fenster, GPU-Darstellung, kein WebView.
+#![windows_subsystem = "windows"]
+
+mod about;
+mod actions;
+mod app;
+mod decode;
+mod explorer;
+mod gpu;
+mod icons;
+mod instance;
+mod media;
+mod model;
+mod paged;
+mod preview;
+mod setup;
+mod shell;
+mod textdoc;
+mod timing;
+mod update;
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+
+use afv_core::state::{Position, StateStore};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, PCWSTR};
+
+use app::App;
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+    /// Nachrichten, die während einer laufenden Behandlung ankamen (Wiedereintritt).
+    static DEFERRED: RefCell<Vec<(u32, WPARAM, LPARAM)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn main() {
+    timing::start();
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
+    }
+    // --install, --register, --uninstall
+    if let Some(code) = setup::handle_args() {
+        std::process::exit(code);
+    }
+    // Fehlgeschlagene Installation aus dem Startfenster: Startfenster mit Hinweis.
+    let setup_error = std::env::args_os().nth(1).is_some_and(|a| a == "--setup-fehler");
+    let arg = std::env::args_os()
+        .nth(1)
+        .filter(|_| !setup_error)
+        .map(PathBuf::from)
+        .map(|p| std::path::absolute(&p).unwrap_or(p));
+    // Läuft schon ein Fenster, übernimmt es die Datei.
+    if instance::forward_to_running(arg.as_deref()) {
+        return;
+    }
+    let store = StateStore::open(&shell::data_dir());
+    // Ohne Datei: zuletzt geöffnete Datei, sonst das Startfenster.
+    let start: Option<Position> = match arg {
+        Some(p) => Some(match store.current() {
+            // Dieselbe Datei wie zuletzt: dort weitermachen, wo sie verlassen wurde.
+            Some(c) if shell::same_file(&c.path, &p) => c.clone(),
+            _ => Position::new(p),
+        }),
+        None => store.current().filter(|c| c.path.exists()).cloned(),
+    };
+
+    // Dekodierung startet vor dem Fensteraufbau.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sink = decode::Sink::new(tx);
+    let images = decode::start_image_workers(2, sink.clone());
+    let pdf = paged::start_doc_thread(shell::exe_dir(), sink.clone());
+    let screen = unsafe { (GetSystemMetrics(SM_CXSCREEN).max(640) as u32, GetSystemMetrics(SM_CYSCREEN).max(480) as u32) };
+    let mut app = App::new(rx, sink, images, pdf, store, screen);
+    if let Some(start) = start.filter(|_| !setup_error) {
+        app.open(start.path.clone(), Some(start));
+    }
+    APP.with(|a| *a.borrow_mut() = Some(app));
+
+    let Some(hwnd) = create_window(screen) else { return };
+    dark_frame(hwnd);
+    with_app(|a| a.attach(hwnd));
+    // Nach attach: der Hinweis braucht das Fenster für seinen Zeitgeber.
+    if let Some(e) = setup_error.then(setup::take_error).flatten() {
+        with_app(|a| a.toast_error(format!("Installation fehlgeschlagen: {e}")));
+    }
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOW);
+    }
+    with_app(|a| a.check_update());
+    run(hwnd);
+    with_app(|a| a.shutdown());
+}
+
+fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+    APP.with(|a| a.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+}
+
+fn create_window(screen: (u32, u32)) -> Option<HWND> {
+    unsafe {
+        let hinst = GetModuleHandleW(None).ok()?;
+        let name = HSTRING::from(afv_core::PRODUCT_NAME);
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS,
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinst.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW).ok()?,
+            // Icon-Ressource 1 aus assets/app.rc
+            hIcon: LoadIconW(Some(hinst.into()), PCWSTR(1 as *const u16)).unwrap_or_default(),
+            lpszClassName: PCWSTR(name.as_ptr()),
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        let (w, h) = ((screen.0 as f32 * 0.8) as i32, (screen.1 as f32 * 0.85) as i32);
+        let (x, y) = ((screen.0 as i32 - w) / 2, (screen.1 as i32 - h) / 2);
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            &name,
+            &name,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            x,
+            y,
+            w,
+            h,
+            None,
+            None,
+            Some(hinst.into()),
+            None,
+        )
+        .ok()
+    }
+}
+
+/// Dunkle Titelleiste in den Farben von --afv-canvas und --afv-text (Windows 11; ältere Systeme ignorieren das).
+fn dark_frame(hwnd: HWND) {
+    use windows::Win32::Graphics::Dwm::*;
+    let set = |attr: DWMWINDOWATTRIBUTE, v: u32| unsafe {
+        let _ = DwmSetWindowAttribute(hwnd, attr, (&v as *const u32).cast(), 4);
+    };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+    // COLORREF ist 0x00BBGGRR.
+    set(DWMWA_CAPTION_COLOR, 0x0022_0d08);
+    set(DWMWA_TEXT_COLOR, 0x00ff_f1ee);
+}
+
+/// Nachrichtenschleife: wartet, wenn nichts zu tun ist; zeichnet im VSync-Takt, solange sich etwas bewegt.
+fn run(hwnd: HWND) {
+    let mut msg = MSG::default();
+    loop {
+        let quit = with_app(|a| {
+            run_deferred(a);
+            a.drain();
+            a.frame();
+            std::mem::take(&mut a.quit)
+        })
+        .unwrap_or(false);
+        if quit {
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+        }
+        let busy = with_app(|a| a.needs_frame()).unwrap_or(false);
+        unsafe {
+            if !busy {
+                if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    return;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    return;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+}
+
+fn run_deferred(app: &mut App) {
+    let pending = DEFERRED.with(|d| std::mem::take(&mut *d.borrow_mut()));
+    for (msg, wp, lp) in pending {
+        app.handle(msg, wp, lp);
+    }
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_DESTROY => {
+            unsafe { PostQuitMessage(0) };
+            return LRESULT(0);
+        }
+        WM_ERASEBKGND => return LRESULT(1),
+        _ => {}
+    }
+    let handled = APP.with(|a| match a.try_borrow_mut() {
+        Ok(mut g) => g.as_mut().and_then(|app| app.handle(msg, wp, lp)),
+        Err(_) => {
+            // Wiedereintritt (z. B. WM_SIZE aus SetWindowPos): später nachholen.
+            // WM_DPICHANGED nicht: sein LPARAM zeigt auf einen Puffer, der danach ungültig ist.
+            if matches!(msg, WM_SIZE | WM_PAINT | app::WM_PREVIEW) {
+                DEFERRED.with(|d| d.borrow_mut().push((msg, wp, lp)));
+            }
+            None
+        }
+    });
+    match handled {
+        Some(r) => r,
+        None => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
