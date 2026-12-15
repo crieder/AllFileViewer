@@ -66,6 +66,8 @@ struct Geo {
     texts: Vec<Text>,
     images: Vec<Image>,
     viewports: Vec<Viewport>,
+    /// Erstes Ansichtsfenster gesehen (das des Papierbereichs).
+    paper_seen: bool,
     /// Alle Punkte für die Ausdehnung (ohne Ausreißer, siehe `bounds`), danach geleert.
     xs: Vec<f64>,
     ys: Vec<f64>,
@@ -413,8 +415,12 @@ impl Reader<'_> {
                 g.fill(color, vec![ring]);
             }
             EntityType::Viewport(v) => {
-                // Nummer 1 ist das Fenster des Papierbereichs selbst, nicht der Modellausschnitt.
-                if v.id == 1 || v.status.is_off || !(v.width > 0.0 && v.height > 0.0 && v.view_height > 0.0) || self.style(e).is_none() {
+                // Das Fenster des Papierbereichs selbst (Nummer 1, sonst das erste im Maßstab 1:1) zeigt
+                // nicht den Modellbereich. acadrust vergibt die Nummer beim Lesen von DWG nicht immer.
+                let first = !g.paper_seen;
+                g.paper_seen = true;
+                let paper = v.id == 1 || (first && v.view_height > 0.0 && (v.height / v.view_height - 1.0).abs() < 1e-6);
+                if paper || v.status.is_off || !(v.width > 0.0 && v.height > 0.0 && v.view_height > 0.0) || self.style(e).is_none() {
                     return;
                 }
                 let (cx, cy, w, h) = (v.center.x, v.center.y, v.width, v.height);
@@ -739,6 +745,20 @@ mod tests {
         std::fs::write(&p, "0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").unwrap();
         assert!(Cad::open(&p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_viewport_shows_model() {
+        let mut model = Geo::default();
+        model.solid(0, vec![(1000.0, 1000.0), (2000.0, 2000.0)]);
+        model.solid(0, vec![(1000.0, 2000.0), (2000.0, 1000.0)]);
+        let mut paper = Geo::default();
+        paper.viewports.push(Viewport { center: (50.0, 50.0), w: 80.0, h: 80.0, view_center: (1500.0, 1500.0), scale: 80.0 / 1000.0, twist: 0.0 });
+        let page = |name: &str, geo, min, max| Page { name: name.into(), geo, min, max };
+        let c = Cad { pages: vec![page("Modell", model, (1000.0, 1000.0), (2000.0, 2000.0)), page("A", paper, (0.0, 0.0), (100.0, 100.0))], version: String::new(), layers: 0 };
+        let px = c.render(1, 200, 200).unwrap();
+        let ink = px.chunks_exact(4).filter(|p| p[0] < 128).count();
+        assert!(ink > 100, "Ansichtsfenster leer: {ink} Pixel\n{}", c.svg(1, 200));
     }
 
     #[test]
