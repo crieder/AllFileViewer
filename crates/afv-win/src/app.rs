@@ -1052,7 +1052,8 @@ impl App {
                     }
                 }
             }
-            WM_MOUSELEAVE => self.grid_hover_at(None),
+            // Mit Pfad: ohne Import wäre der Name eine Bindung, die jede Nachricht fängt.
+            windows::Win32::UI::Controls::WM_MOUSELEAVE => self.grid_hover_at(None),
             WM_LBUTTONUP => {
                 let (x, y) = mouse_pos(lp);
                 self.release(x, y);
