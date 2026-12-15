@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::path::Path;
 
 use acadrust::entities::TextHorizontalAlignment as HAlign;
-use acadrust::{CadDocument, Color, DwgReadOptions, DwgReader, DxfReader, DxfReaderConfiguration, Entity, EntityType, Vector3};
+use acadrust::{CadDocument, Color, DwgReadOptions, DwgReader, DxfReader, DxfReaderConfiguration, EntityType, Vector3};
 
 use crate::svg::Svg;
 

@@ -20,7 +20,7 @@ pub fn extract(ext: &str, data: &[u8]) -> Option<Vec<u8>> {
 /// Start (u32) und Größe (u32). Typ 2 = BMP ohne Dateikopf, 6 = PNG, 3 = WMF (nicht genutzt).
 /// R12 und älter haben kein solches Bild.
 fn dwg(d: &[u8]) -> Option<Vec<u8>> {
-    if d.len() < 0x11 || !d.starts_with(b"AC10") || &d[..6] < b"AC1012" {
+    if d.len() < 0x11 || !d.starts_with(b"AC10") || &d[..6] < &b"AC1012"[..] {
         return None;
     }
     let u32_at = |o: usize| d.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
@@ -86,7 +86,7 @@ fn zip_image(d: &[u8]) -> Option<Vec<u8>> {
     let mut pick: Option<(bool, u64, usize)> = None;
     for i in 0..z.len() {
         let f = z.by_index_raw(i).ok()?;
-        let name = f.name().to_ascii_lowercase();
+        let name = f.name().map(|n| n.to_ascii_lowercase()).unwrap_or_default();
         if !(name.ends_with(".png") || name.ends_with(".jpg") || name.ends_with(".jpeg")) {
             continue;
         }
