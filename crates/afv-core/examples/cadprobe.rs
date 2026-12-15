@@ -64,17 +64,20 @@ fn main() {
             }
         };
         let open_ms = t.elapsed().as_secs_f64() * 1000.0;
-        let (w, h) = c.size();
-        let (w, h) = (w.round() as u32, h.round() as u32);
-        let t = Instant::now();
-        match c.render(w, h) {
-            Ok(px) => {
-                let ms = t.elapsed().as_secs_f64() * 1000.0;
-                std::fs::write(out.join(format!("{name}.bmp")), bmp(w, h, &px)).unwrap();
-                let ink = px.chunks_exact(4).filter(|p| p[0] < 200 || p[1] < 200 || p[2] < 200).count();
-                println!("{name}\tok\t{}\t{w}x{h}\toeffnen {open_ms:.0} ms\tzeichnen {ms:.0} ms\tdeckung {:.2} %", c.version, 100.0 * ink as f64 / (w * h) as f64);
+        let names = c.page_names().join("|");
+        for page in 0..c.page_count() {
+            let (w, h) = c.size(page);
+            let (w, h) = (w.round() as u32, h.round() as u32);
+            let t = Instant::now();
+            match c.render(page, w, h) {
+                Ok(px) => {
+                    let ms = t.elapsed().as_secs_f64() * 1000.0;
+                    std::fs::write(out.join(format!("{name}.{page}.bmp")), bmp(w, h, &px)).unwrap();
+                    let ink = px.chunks_exact(4).filter(|p| p[0] < 200 || p[1] < 200 || p[2] < 200).count();
+                    println!("{name}\tok\t{}\tSeite {page} von [{names}]\t{w}x{h}\toeffnen {open_ms:.0} ms\tzeichnen {ms:.0} ms\tdeckung {:.2} %", c.version, 100.0 * ink as f64 / (w * h) as f64);
+                }
+                Err(e) => println!("{name}\tFEHLER-ZEICHNEN\tSeite {page}\t{e}"),
             }
-            Err(e) => println!("{name}\tFEHLER-ZEICHNEN\t{e}"),
         }
     }
 }

@@ -1,24 +1,33 @@
-//! DWG und DXF über acadrust: Modellbereich als Linienzüge und Texte, gezeichnet über SVG (resvg).
+//! DWG und DXF über acadrust, gezeichnet über SVG (resvg). Seite 1 ist der Modellbereich, danach
+//! folgt je Layout (Papierbereich) eine Seite; Ansichtsfenster zeigen darin den Modellbereich.
 //! Linien bleiben bei jedem Zoom eine Bildschirmlinie breit, weil die Strichbreite je Rendergröße
-//! neu berechnet wird.
+//! neu berechnet wird. Linientypen werden in Striche zerlegt, Volltonschraffuren gefüllt,
+//! Musterschraffuren als Linien gezeichnet, Rasterbilder über ihre Datei eingebunden.
 
+use std::collections::HashMap;
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use acadrust::entities::TextHorizontalAlignment as HAlign;
+use acadrust::objects::ObjectType;
 use acadrust::{CadDocument, Color, DwgReadOptions, DwgReader, DxfReader, DxfReaderConfiguration, EntityType, Vector3};
 
 use crate::svg::Svg;
 
 /// Tiefe verschachtelter Blöcke, danach wird nicht weiter aufgelöst (Schutz vor Zyklen).
 const MAX_DEPTH: u32 = 16;
-/// Größte Zahl an Linienpunkten; sehr große Zeichnungen werden nicht endlos aufgebläht.
+/// Größte Zahl an Linienpunkten je Seite; sehr große Zeichnungen werden nicht endlos aufgebläht.
 const MAX_POINTS: usize = 4_000_000;
-/// Seitenbreite in Pixeln bei 100 %.
+/// Längere Seite in Pixeln bei 100 %.
 const PAGE_PX: f64 = 1600.0;
+/// Strichmuster, deren Länge unter diesem Anteil der Seitendiagonale liegt, bleiben durchgezogen
+/// (sie wären ohnehin nicht zu sehen und kosteten nur Punkte).
+const MIN_PATTERN: f64 = 1.0 / 20_000.0;
+
+type P = (f64, f64);
 
 struct Text {
-    at: (f64, f64),
+    at: P,
     height: f64,
     /// Grad, gegen den Uhrzeigersinn.
     rotation: f64,
@@ -27,20 +36,61 @@ struct Text {
     color: u32,
 }
 
-pub struct Cad {
-    /// Linienzüge je Farbe (0xRRGGBB): Liste von Punktfolgen.
-    paths: Vec<(u32, Vec<Vec<(f64, f64)>>)>,
+/// Rasterbild: Datei und Abbildung Pixel → Zeichnung (SVG-Matrix a b c d e f).
+struct Image {
+    href: String,
+    w: f64,
+    h: f64,
+    m: [f64; 6],
+}
+
+/// Ansichtsfenster im Papierbereich: zeigt den Modellbereich ausschnittweise.
+struct Viewport {
+    center: P,
+    w: f64,
+    h: f64,
+    view_center: P,
+    scale: f64,
+    twist: f64,
+}
+
+/// Inhalt einer Seite (Modell oder Layout).
+#[derive(Default)]
+struct Geo {
+    /// Linienzüge je Farbe (0xRRGGBB).
+    paths: Vec<(u32, Vec<Vec<P>>)>,
+    /// Linienzüge mit Strichmuster: Farbe, Muster (Index in `Cad::patterns`), Punkte.
+    dashed: Vec<(u32, usize, Vec<P>)>,
     /// Gefüllte Flächen (SOLID, Volltonschraffur) je Farbe, gerade/ungerade gefüllt.
-    fills: Vec<(u32, Vec<Vec<(f64, f64)>>)>,
-    /// Alle Punkte für die Ausdehnung (ohne Ausreißer, siehe `bounds`).
+    fills: Vec<(u32, Vec<Vec<P>>)>,
+    texts: Vec<Text>,
+    images: Vec<Image>,
+    viewports: Vec<Viewport>,
+    /// Alle Punkte für die Ausdehnung (ohne Ausreißer, siehe `bounds`), danach geleert.
     xs: Vec<f64>,
     ys: Vec<f64>,
-    texts: Vec<Text>,
-    min: (f64, f64),
-    max: (f64, f64),
     points: usize,
+}
+
+struct Page {
+    name: String,
+    geo: Geo,
+    min: P,
+    max: P,
+}
+
+pub struct Cad {
+    pages: Vec<Page>,
     pub version: String,
     pub layers: usize,
+}
+
+/// Zustand beim Einlesen: Dokument, Ordner der Datei (Bildpfade), Strichmuster.
+struct Reader<'a> {
+    doc: &'a CadDocument,
+    dir: Option<PathBuf>,
+    patterns: Vec<Vec<f64>>,
+    pattern_ids: HashMap<(String, u64), Option<usize>>,
 }
 
 impl Cad {
@@ -54,179 +104,151 @@ impl Cad {
             DwgReader::from_file_with_options(path, opt).and_then(|mut r| r.read())
         }
         .map_err(|e| format!("Zeichnung nicht lesbar: {e}"))?;
-        Cad::from_doc(&doc)
+        Cad::from_doc(&doc, path.parent())
     }
 
-    fn from_doc(doc: &CadDocument) -> Result<Cad, String> {
-        let mut c = Cad {
-            paths: Vec::new(),
-            fills: Vec::new(),
-            xs: Vec::new(),
-            ys: Vec::new(),
-            texts: Vec::new(),
-            min: (f64::MAX, f64::MAX),
-            max: (f64::MIN, f64::MIN),
-            points: 0,
-            version: version_name(&format!("{:?}", doc.version)),
-            layers: doc.layers.iter().count(),
-        };
+    fn from_doc(doc: &CadDocument, dir: Option<&Path>) -> Result<Cad, String> {
+        let mut r = Reader { doc, dir: dir.map(Path::to_path_buf), patterns: Vec::new(), pattern_ids: HashMap::new() };
+        let mut pages = Vec::new();
+        let mut model = Geo::default();
         for e in doc.model_space_entities() {
-            c.entity(doc, e, 0);
+            r.entity(&mut model, e, 0);
         }
-        if c.xs.is_empty() {
-            return Err("Die Zeichnung enthält im Modellbereich nichts Darstellbares".into());
+        pages.push(("Modell".to_string(), model));
+        // Layouts nach Reiter-Reihenfolge; „Model“ ist der Modellbereich selbst.
+        let mut layouts: Vec<_> = doc
+            .objects
+            .values()
+            .filter_map(|o| match o {
+                ObjectType::Layout(l) if !l.name.eq_ignore_ascii_case("model") => Some(l),
+                _ => None,
+            })
+            .collect();
+        layouts.sort_by_key(|l| l.tab_order);
+        for l in layouts {
+            let Some(block) = doc.block_records.iter().find(|b| b.handle == l.block_record) else { continue };
+            let mut g = Geo::default();
+            for e in doc.entities_in_block(&block.name) {
+                r.entity(&mut g, e, 0);
+            }
+            pages.push((l.name.clone(), g));
         }
-        (c.min, c.max) = bounds(&c.xs, &c.ys);
-        c.xs = Vec::new();
-        c.ys = Vec::new();
-        // Rand von 2 %, damit Linien am Rand nicht angeschnitten werden.
-        let m = ((c.max.0 - c.min.0).max(c.max.1 - c.min.1) * 0.02).max(1e-9);
-        c.min = (c.min.0 - m, c.min.1 - m);
-        c.max = (c.max.0 + m, c.max.1 + m);
-        Ok(c)
+        let pages: Vec<Page> = pages
+            .into_iter()
+            .filter(|(_, g)| !g.xs.is_empty())
+            .map(|(name, mut geo)| {
+                let (min, max) = bounds(&geo.xs, &geo.ys);
+                geo.xs = Vec::new();
+                geo.ys = Vec::new();
+                let diag = (max.0 - min.0).hypot(max.1 - min.1);
+                geo.apply_dashes(&r.patterns, diag * MIN_PATTERN);
+                Page { name, geo, min, max }
+            })
+            .collect();
+        if pages.is_empty() {
+            return Err("Die Zeichnung enthält nichts Darstellbares".into());
+        }
+        Ok(Cad { pages, version: version_name(&format!("{:?}", doc.version)), layers: doc.layers.iter().count() })
     }
 
-    /// Farbe einer Entität: eigene, sonst die des Layers. Ausgeblendete Layer liefern None.
-    fn color(doc: &CadDocument, e: &EntityType) -> Option<u32> {
-        let common = e.common();
-        let layer = doc.layers.get(&common.layer);
-        if layer.is_some_and(|l| l.is_off() || l.is_frozen()) || common.invisible {
-            return None;
-        }
-        let rgb = match common.color {
-            Color::ByLayer | Color::ByBlock => layer.and_then(|l| l.color.rgb()),
-            c => c.rgb(),
-        };
-        let (r, g, b) = rgb.unwrap_or((0, 0, 0));
-        // Weiß (ACI 7) auf weißem Grund als Schwarz, sehr helle Farben etwas dunkler.
-        let v = (r as u32) << 16 | (g as u32) << 8 | b as u32;
-        Some(if v == 0xffffff { 0 } else if (r as u32 + g as u32 + b as u32) > 690 { 0x808080 } else { v })
+    pub fn page_count(&self) -> usize {
+        self.pages.len()
     }
 
-    fn entity(&mut self, doc: &CadDocument, e: &EntityType, depth: u32) {
-        if depth > MAX_DEPTH || self.points > MAX_POINTS {
-            return;
-        }
-        match e {
-            EntityType::Insert(i) => {
-                if Cad::color(doc, e).is_none() && depth == 0 {
-                    return;
-                }
-                for sub in i.explode_from_document(doc) {
-                    self.entity(doc, &sub, depth + 1);
-                }
-                for a in &i.attributes {
-                    if let Some(color) = Cad::color(doc, e) {
-                        let at = if a.horizontal_alignment == acadrust::entities::HorizontalAlignment::Left { a.insertion_point } else { a.alignment_point };
-                        self.text(at, a.height, a.rotation, "start", &a.value, color);
-                    }
-                }
-            }
-            EntityType::Dimension(d) => {
-                let Some(color) = Cad::color(doc, e) else { return };
-                let block: Vec<&EntityType> = doc.entities_in_block(&d.base().block_name).collect();
-                if block.is_empty() {
-                    for sub in e.flatten() {
-                        self.primitive(&sub, color);
-                    }
-                } else {
-                    for sub in block {
-                        self.entity(doc, sub, depth + 1);
-                    }
-                }
-            }
-            EntityType::Hatch(h) if h.is_solid => {
-                let Some(color) = Cad::color(doc, e) else { return };
-                let mirror = h.normal.z < 0.0;
-                let rings: Vec<Vec<(f64, f64)>> = h
-                    .paths
-                    .iter()
-                    .map(|p| boundary(p).into_iter().map(|(x, y)| (if mirror { -x } else { x }, y)).collect::<Vec<_>>())
-                    .filter(|r| r.len() > 2)
-                    .collect();
-                self.fill(color, rings);
-            }
-            EntityType::Solid(so) => {
-                let Some(color) = Cad::color(doc, e) else { return };
-                let m = if so.normal.z < 0.0 { -1.0 } else { 1.0 };
-                // Ecken 1, 2, 4, 3 ergeben das Viereck (DXF-Reihenfolge).
-                let ring = [so.first_corner, so.second_corner, so.fourth_corner, so.third_corner].iter().map(|v| (v.x * m, v.y)).collect();
-                self.fill(color, vec![ring]);
-            }
-            EntityType::AttributeDefinition(_) | EntityType::Viewport(_) | EntityType::Ray(_) | EntityType::XLine(_) => {}
-            _ => {
-                let Some(color) = Cad::color(doc, e) else { return };
-                match e {
-                    EntityType::Line(_) | EntityType::Arc(_) | EntityType::Text(_) | EntityType::Point(_) => self.primitive(e, color),
-                    _ => {
-                        for sub in e.flatten() {
-                            // Ellipsen werden erst zu Splines, die noch einmal zerlegt werden.
-                            match sub {
-                                EntityType::Spline(_) => sub.flatten().iter().for_each(|s| self.primitive(s, color)),
-                                _ => self.primitive(&sub, color),
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    /// Seitennamen: „Modell“, dann die Layouts.
+    pub fn page_names(&self) -> Vec<&str> {
+        self.pages.iter().map(|p| p.name.as_str()).collect()
     }
 
-    /// Linie, Bogen, Punkt oder Text in die Listen übernehmen.
-    fn primitive(&mut self, e: &EntityType, color: u32) {
-        match e {
-            EntityType::Line(l) => self.poly(color, vec![(l.start.x, l.start.y), (l.end.x, l.end.y)]),
-            EntityType::Arc(a) => {
-                let mut span = a.end_angle - a.start_angle;
-                while span <= 0.0 {
-                    span += std::f64::consts::TAU;
-                }
-                let n = ((span / (std::f64::consts::PI / 36.0)).ceil() as usize).clamp(2, 144);
-                let pts = (0..=n)
-                    .map(|k| a.point_at_angle_wcs(a.start_angle + span * k as f64 / n as f64))
-                    .map(|p| (p.x, p.y))
-                    .collect();
-                self.poly(color, pts);
+    /// Seitengröße in Pixeln bei 100 %: 1600 px auf der längeren Seite.
+    pub fn size(&self, page: usize) -> (f32, f32) {
+        let p = &self.pages[page.min(self.pages.len() - 1)];
+        let (w, h) = (p.max.0 - p.min.0, p.max.1 - p.min.1);
+        let s = PAGE_PX / w.max(h);
+        ((w * s).max(1.0) as f32, (h * s).max(1.0) as f32)
+    }
+
+    /// SVG einer Seite für die Zielbreite: Strichbreite = ein Bildschirmpixel.
+    fn svg(&self, page: usize, w: u32) -> String {
+        let p = &self.pages[page.min(self.pages.len() - 1)];
+        let (dw, dh) = (p.max.0 - p.min.0, p.max.1 - p.min.1);
+        let (pw, ph) = self.size(page);
+        let stroke = dw / w.max(1) as f64;
+        let model = &self.pages[0];
+        let uses_model = page > 0 && !p.geo.viewports.is_empty() && model.name == "Modell";
+        let mut s = String::with_capacity(p.geo.points * 24 + if uses_model { model.geo.points * 24 } else { 0 } + 512);
+        let _ = write!(s, r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{pw}" height="{ph}" viewBox="0 0 {dw} {dh}">"#);
+        if uses_model {
+            s.push_str(r#"<defs><g id="m">"#);
+            model.geo.svg(&mut s);
+            s.push_str("</g>");
+            for (i, v) in p.geo.viewports.iter().enumerate() {
+                let _ = write!(s, r#"<clipPath id="c{i}"><rect x="{}" y="{}" width="{}" height="{}"/></clipPath>"#, v.center.0 - v.w / 2.0, v.center.1 - v.h / 2.0, v.w, v.h);
             }
-            EntityType::Point(p) => self.include(p.location.x, p.location.y),
-            EntityType::Text(t) => {
-                let (at, anchor) = match t.horizontal_alignment {
-                    HAlign::Left => (t.insertion_point, "start"),
-                    HAlign::Right => (t.alignment_point.unwrap_or(t.insertion_point), "end"),
-                    _ => (t.alignment_point.unwrap_or(t.insertion_point), "middle"),
-                };
-                let at = if t.normal.z < 0.0 { Vector3::new(-at.x, at.y, at.z) } else { at };
-                self.text(at, t.height, t.rotation, anchor, &t.value, color);
+            s.push_str("</defs>");
+        }
+        let _ = write!(
+            s,
+            r#"<g transform="matrix(1 0 0 -1 {} {})" fill="none" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">"#,
+            -p.min.0,
+            p.max.1
+        );
+        if uses_model {
+            for (i, v) in p.geo.viewports.iter().enumerate() {
+                let _ = write!(
+                    s,
+                    r##"<g clip-path="url(#c{i})"><use xlink:href="#m" stroke-width="{}" transform="translate({} {}) scale({}) rotate({}) translate({} {})"/></g>"##,
+                    stroke / v.scale,
+                    v.center.0,
+                    v.center.1,
+                    v.scale,
+                    -v.twist.to_degrees(),
+                    -v.view_center.0,
+                    -v.view_center.1
+                );
             }
-            _ => {}
+        }
+        p.geo.svg(&mut s);
+        s.push_str("</g></svg>");
+        s
+    }
+
+    /// BGRA (vormultipliziert) auf weißem Grund.
+    pub fn render(&self, page: usize, w: u32, h: u32) -> Result<Vec<u8>, String> {
+        Svg::from_data(self.svg(page, w).as_bytes(), None)?.render(w, h)
+    }
+}
+
+impl Geo {
+    fn include(&mut self, x: f64, y: f64) {
+        if x.is_finite() && y.is_finite() && x.abs() < 1e15 && y.abs() < 1e15 {
+            self.xs.push(x);
+            self.ys.push(y);
         }
     }
 
-    fn text(&mut self, at: Vector3, height: f64, rotation: f64, anchor: &'static str, value: &str, color: u32) {
-        let value = plain(value);
-        if value.trim().is_empty() || !(height > 0.0) {
-            return;
-        }
-        self.include(at.x, at.y);
-        self.include(at.x, at.y + height);
-        self.texts.push(Text { at: (at.x, at.y), height, rotation: rotation.to_degrees(), anchor, value, color });
-    }
-
-    fn poly(&mut self, color: u32, pts: Vec<(f64, f64)>) {
-        if pts.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+    fn poly(&mut self, color: u32, pattern: Option<usize>, pts: Vec<P>) {
+        if pts.len() < 2 || pts.iter().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
             return;
         }
         for &(x, y) in &pts {
             self.include(x, y);
         }
         self.points += pts.len();
+        match pattern {
+            Some(i) => self.dashed.push((color, i, pts)),
+            None => self.solid(color, pts),
+        }
+    }
+
+    fn solid(&mut self, color: u32, pts: Vec<P>) {
         match self.paths.iter_mut().find(|(c, _)| *c == color) {
             Some((_, list)) => list.push(pts),
             None => self.paths.push((color, vec![pts])),
         }
     }
 
-    fn fill(&mut self, color: u32, rings: Vec<Vec<(f64, f64)>>) {
+    fn fill(&mut self, color: u32, rings: Vec<Vec<P>>) {
         if rings.is_empty() || rings.iter().flatten().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
             return;
         }
@@ -240,55 +262,53 @@ impl Cad {
         }
     }
 
-    fn include(&mut self, x: f64, y: f64) {
-        if x.is_finite() && y.is_finite() && x.abs() < 1e15 && y.abs() < 1e15 {
-            self.xs.push(x);
-            self.ys.push(y);
+    /// Strichmuster in einzelne Striche zerlegen; zu feine Muster bleiben durchgezogen.
+    fn apply_dashes(&mut self, patterns: &[Vec<f64>], min_len: f64) {
+        for (color, i, pts) in std::mem::take(&mut self.dashed) {
+            let pat = &patterns[i];
+            let len: f64 = pat.iter().map(|d| d.abs()).sum();
+            if len < min_len || self.points > MAX_POINTS {
+                self.solid(color, pts);
+                continue;
+            }
+            for d in dash(&pts, pat) {
+                self.points += d.len();
+                self.solid(color, d);
+            }
         }
     }
 
-    /// Seitengröße in Pixeln bei 100 %: 1600 px auf der längeren Seite.
-    pub fn size(&self) -> (f32, f32) {
-        let (w, h) = (self.max.0 - self.min.0, self.max.1 - self.min.1);
-        let s = PAGE_PX / w.max(h);
-        ((w * s).max(1.0) as f32, (h * s).max(1.0) as f32)
-    }
-
-    /// SVG für die Zielgröße: Strichbreite = ein Bildschirmpixel.
-    fn svg(&self, w: u32) -> String {
-        let (dw, dh) = (self.max.0 - self.min.0, self.max.1 - self.min.1);
-        let (pw, ph) = self.size();
-        let stroke = dw / w.max(1) as f64;
-        let mut s = String::with_capacity(self.points * 24 + 512);
-        let _ = write!(
-            s,
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{pw}" height="{ph}" viewBox="0 0 {dw} {dh}"><g transform="matrix(1 0 0 -1 {} {})" fill="none" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round">"#,
-            -self.min.0,
-            self.max.1
-        );
-        for (color, list) in &self.fills {
-            let _ = write!(s, r##"<path fill="#{color:06x}" fill-rule="evenodd" stroke="none" d=""##);
+    fn svg(&self, s: &mut String) {
+        let path = |s: &mut String, list: &[Vec<P>], close: bool| {
             for pts in list {
                 for (k, (x, y)) in pts.iter().enumerate() {
                     let _ = write!(s, "{}{x} {y}", if k == 0 { 'M' } else { 'L' });
                 }
-                s.push('Z');
+                if close {
+                    s.push('Z');
+                }
             }
+        };
+        for (color, list) in &self.fills {
+            let _ = write!(s, r##"<path fill="#{color:06x}" fill-rule="evenodd" stroke="none" d=""##);
+            path(s, list, true);
             s.push_str(r#""/>"#);
+        }
+        for im in &self.images {
+            let [a, b, c, d, e, f] = im.m;
+            let _ = write!(s, r#"<image xlink:href=""#);
+            escape(s, &im.href);
+            let _ = write!(s, r#"" width="{}" height="{}" preserveAspectRatio="none" transform="matrix({a} {b} {c} {d} {e} {f})"/>"#, im.w, im.h);
         }
         for (color, list) in &self.paths {
             let _ = write!(s, r##"<path stroke="#{color:06x}" d=""##);
-            for pts in list {
-                for (k, (x, y)) in pts.iter().enumerate() {
-                    let _ = write!(s, "{}{x} {y}", if k == 0 { 'M' } else { 'L' });
-                }
-            }
+            path(s, list, false);
             s.push_str(r#""/>"#);
         }
         for t in &self.texts {
             let _ = write!(
                 s,
-                r##"<text transform="translate({} {}) rotate({}) scale(1 -1)" font-family="Arial" font-size="{}" text-anchor="{}" fill="#{:06x}">"##,
+                r##"<text transform="translate({} {}) rotate({}) scale(1 -1)" font-family="Arial" font-size="{}" text-anchor="{}" fill="#{:06x}" stroke="none">"##,
                 t.at.0,
                 t.at.1,
                 t.rotation,
@@ -296,17 +316,246 @@ impl Cad {
                 t.anchor,
                 t.color
             );
-            escape(&mut s, &t.value);
+            escape(s, &t.value);
             s.push_str("</text>");
         }
-        s.push_str("</g></svg>");
-        s
+    }
+}
+
+impl Reader<'_> {
+    /// Farbe und Strichmuster einer Entität. Ausgeblendete und gefrorene Layer liefern None.
+    fn style(&mut self, e: &EntityType) -> Option<(u32, Option<usize>)> {
+        let common = e.common();
+        let layer = self.doc.layers.get(&common.layer);
+        if layer.is_some_and(|l| l.is_off() || l.is_frozen()) || common.invisible {
+            return None;
+        }
+        let rgb = match common.color {
+            Color::ByLayer | Color::ByBlock => layer.and_then(|l| l.color.rgb()),
+            c => c.rgb(),
+        };
+        let (r, g, b) = rgb.unwrap_or((0, 0, 0));
+        // Weiß (ACI 7) auf weißem Grund als Schwarz, sehr helle Farben grau.
+        let v = (r as u32) << 16 | (g as u32) << 8 | b as u32;
+        let color = if v == 0xffffff { 0 } else if (r as u32 + g as u32 + b as u32) > 690 { 0x808080 } else { v };
+        let name = if common.linetype.eq_ignore_ascii_case("bylayer") || common.linetype.is_empty() {
+            layer.map(|l| l.line_type.as_str()).unwrap_or("")
+        } else {
+            common.linetype.as_str()
+        };
+        let scale = self.doc.header.linetype_scale * if common.linetype_scale > 0.0 { common.linetype_scale } else { 1.0 };
+        Some((color, self.pattern(name, scale)))
     }
 
-    /// BGRA (vormultipliziert) auf weißem Grund.
-    pub fn render(&self, w: u32, h: u32) -> Result<Vec<u8>, String> {
-        Svg::from_data(self.svg(w).as_bytes(), None)?.render(w, h)
+    /// Strichmuster eines Linientyps (Längen in Zeichnungseinheiten: + Strich, − Lücke, 0 Punkt).
+    fn pattern(&mut self, name: &str, scale: f64) -> Option<usize> {
+        if name.is_empty() || ["continuous", "byblock", "bylayer"].iter().any(|n| name.eq_ignore_ascii_case(n)) || !(scale > 0.0) {
+            return None;
+        }
+        let key = (name.to_ascii_lowercase(), scale.to_bits());
+        if let Some(id) = self.pattern_ids.get(&key) {
+            return *id;
+        }
+        let pat: Vec<f64> = self.doc.line_types.get(name).map(|t| t.elements.iter().map(|e| e.length * scale).collect()).unwrap_or_default();
+        let id = (pat.iter().any(|d| *d < 0.0) && pat.iter().all(|d| d.is_finite())).then(|| {
+            self.patterns.push(pat);
+            self.patterns.len() - 1
+        });
+        self.pattern_ids.insert(key, id);
+        id
     }
+
+    fn entity(&mut self, g: &mut Geo, e: &EntityType, depth: u32) {
+        if depth > MAX_DEPTH || g.points > MAX_POINTS {
+            return;
+        }
+        let doc = self.doc;
+        match e {
+            EntityType::Insert(i) => {
+                let Some((color, _)) = self.style(e) else { return };
+                for sub in i.explode_from_document(doc) {
+                    self.entity(g, &sub, depth + 1);
+                }
+                for a in &i.attributes {
+                    let at = if a.horizontal_alignment == acadrust::entities::HorizontalAlignment::Left { a.insertion_point } else { a.alignment_point };
+                    text(g, at, a.height, a.rotation, "start", &a.value, color);
+                }
+            }
+            EntityType::Dimension(d) => {
+                let Some(st) = self.style(e) else { return };
+                let block: Vec<&EntityType> = doc.entities_in_block(&d.base().block_name).collect();
+                if block.is_empty() {
+                    for sub in e.flatten() {
+                        primitive(g, &sub, st);
+                    }
+                } else {
+                    for sub in block {
+                        self.entity(g, sub, depth + 1);
+                    }
+                }
+            }
+            EntityType::Hatch(h) if h.is_solid => {
+                let Some((color, _)) = self.style(e) else { return };
+                let mirror = h.normal.z < 0.0;
+                let rings: Vec<Vec<P>> = h
+                    .paths
+                    .iter()
+                    .map(|p| boundary(p).into_iter().map(|(x, y)| (if mirror { -x } else { x }, y)).collect::<Vec<_>>())
+                    .filter(|r| r.len() > 2)
+                    .collect();
+                g.fill(color, rings);
+            }
+            EntityType::Solid(so) => {
+                let Some((color, _)) = self.style(e) else { return };
+                let m = if so.normal.z < 0.0 { -1.0 } else { 1.0 };
+                // Ecken 1, 2, 4, 3 ergeben das Viereck (DXF-Reihenfolge).
+                let ring = [so.first_corner, so.second_corner, so.fourth_corner, so.third_corner].iter().map(|v| (v.x * m, v.y)).collect();
+                g.fill(color, vec![ring]);
+            }
+            EntityType::Viewport(v) => {
+                // Nummer 1 ist das Fenster des Papierbereichs selbst, nicht der Modellausschnitt.
+                if v.id == 1 || v.status.is_off || !(v.width > 0.0 && v.height > 0.0 && v.view_height > 0.0) || self.style(e).is_none() {
+                    return;
+                }
+                let (cx, cy, w, h) = (v.center.x, v.center.y, v.width, v.height);
+                g.include(cx - w / 2.0, cy - h / 2.0);
+                g.include(cx + w / 2.0, cy + h / 2.0);
+                g.viewports.push(Viewport { center: (cx, cy), w, h, view_center: (v.view_center.x, v.view_center.y), scale: h / v.view_height, twist: v.twist_angle });
+            }
+            EntityType::RasterImage(im) => {
+                let Some((color, _)) = self.style(e) else { return };
+                let (o, u, vv, w, h) = (im.insertion_point, im.u_vector, im.v_vector, im.size.x, im.size.y);
+                let corners = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(i, j)| (o.x + u.x * i + vv.x * j, o.y + u.y * i + vv.y * j));
+                let file = if im.file_path.is_empty() {
+                    im.definition_handle.and_then(|hd| match doc.objects.get(&hd) {
+                        Some(ObjectType::ImageDefinition(d)) => Some(d.file_name.clone()),
+                        _ => None,
+                    })
+                } else {
+                    Some(im.file_path.clone())
+                };
+                match file.and_then(|f| self.find_image(&f)).filter(|_| w > 0.0 && h > 0.0) {
+                    // Pixel (i, j) von oben links; in der Zeichnung liegt der Ursprung unten links.
+                    Some(href) => {
+                        for c in corners {
+                            g.include(c.0, c.1);
+                        }
+                        g.images.push(Image { href, w, h, m: [u.x, u.y, -vv.x, -vv.y, o.x + vv.x * h, o.y + vv.y * h] });
+                    }
+                    // Bilddatei fehlt: nur der Rahmen.
+                    None => g.poly(color, None, corners.iter().chain(&corners[..1]).copied().collect()),
+                }
+            }
+            EntityType::AttributeDefinition(_) | EntityType::Ray(_) | EntityType::XLine(_) => {}
+            _ => {
+                let Some(st) = self.style(e) else { return };
+                match e {
+                    EntityType::Line(_) | EntityType::Arc(_) | EntityType::Text(_) | EntityType::Point(_) => primitive(g, e, st),
+                    // Musterschraffur: Musterlinien durchgezogen, sie bringen ihre eigenen Striche mit.
+                    EntityType::Hatch(_) => e.flatten().iter().for_each(|s| primitive(g, s, (st.0, None))),
+                    _ => {
+                        for sub in e.flatten() {
+                            // Ellipsen werden erst zu Splines, die noch einmal zerlegt werden.
+                            match sub {
+                                EntityType::Spline(_) => sub.flatten().iter().for_each(|s| primitive(g, s, st)),
+                                _ => primitive(g, &sub, st),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bilddatei suchen: gespeicherter Pfad, sonst derselbe Name neben der Zeichnung.
+    /// Nur Formate, die resvg einbinden kann.
+    fn find_image(&self, file: &str) -> Option<String> {
+        let p = Path::new(file);
+        let ext = p.extension()?.to_str()?.to_ascii_lowercase();
+        if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
+            return None;
+        }
+        let cands = [Some(p.to_path_buf()), self.dir.as_ref().map(|d| d.join(p)), self.dir.as_ref().zip(p.file_name()).map(|(d, n)| d.join(n))];
+        cands.into_iter().flatten().find(|c| c.is_file()).map(|c| c.to_string_lossy().into_owned())
+    }
+}
+
+/// Linie, Bogen, Punkt oder Text übernehmen.
+fn primitive(g: &mut Geo, e: &EntityType, (color, pattern): (u32, Option<usize>)) {
+    match e {
+        EntityType::Line(l) => g.poly(color, pattern, vec![(l.start.x, l.start.y), (l.end.x, l.end.y)]),
+        EntityType::Arc(a) => {
+            let mut span = a.end_angle - a.start_angle;
+            while span <= 0.0 {
+                span += std::f64::consts::TAU;
+            }
+            let n = ((span / (std::f64::consts::PI / 36.0)).ceil() as usize).clamp(2, 144);
+            let pts = (0..=n).map(|k| a.point_at_angle_wcs(a.start_angle + span * k as f64 / n as f64)).map(|p| (p.x, p.y)).collect();
+            g.poly(color, pattern, pts);
+        }
+        EntityType::Point(p) => g.include(p.location.x, p.location.y),
+        EntityType::Text(t) => {
+            let (at, anchor) = match t.horizontal_alignment {
+                HAlign::Left => (t.insertion_point, "start"),
+                HAlign::Right => (t.alignment_point.unwrap_or(t.insertion_point), "end"),
+                _ => (t.alignment_point.unwrap_or(t.insertion_point), "middle"),
+            };
+            let at = if t.normal.z < 0.0 { Vector3::new(-at.x, at.y, at.z) } else { at };
+            text(g, at, t.height, t.rotation, anchor, &t.value, color);
+        }
+        _ => {}
+    }
+}
+
+fn text(g: &mut Geo, at: Vector3, height: f64, rotation: f64, anchor: &'static str, value: &str, color: u32) {
+    let value = plain(value);
+    if value.trim().is_empty() || !(height > 0.0) {
+        return;
+    }
+    g.include(at.x, at.y);
+    g.include(at.x, at.y + height);
+    g.texts.push(Text { at: (at.x, at.y), height, rotation: rotation.to_degrees(), anchor, value, color });
+}
+
+/// Linienzug nach Strichmuster zerlegen (+ Strich, − Lücke, 0 Punkt). Das Muster beginnt an jedem
+/// Linienzug neu, wie in AutoCAD ohne fortlaufende Erzeugung.
+fn dash(pts: &[P], pat: &[f64]) -> Vec<Vec<P>> {
+    let total: f64 = pat.iter().map(|d| d.abs()).sum();
+    let dot = total * 0.002;
+    let mut out: Vec<Vec<P>> = Vec::new();
+    let (mut k, mut left) = (0usize, pat[0].abs().max(if pat[0] == 0.0 { dot } else { 0.0 }));
+    let mut on = pat[0] >= 0.0;
+    let mut cur: Vec<P> = if on { vec![pts[0]] } else { Vec::new() };
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let seg = (b.0 - a.0).hypot(b.1 - a.1);
+        let mut pos = 0.0;
+        while seg - pos > left {
+            pos += left;
+            let t = pos / seg;
+            let q = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            if on {
+                cur.push(q);
+                out.push(std::mem::take(&mut cur));
+            } else {
+                cur = vec![q];
+            }
+            k = (k + 1) % pat.len();
+            on = pat[k] >= 0.0;
+            left = if pat[k] == 0.0 { dot } else { pat[k].abs() };
+            if out.len() > 200_000 {
+                return vec![pts.to_vec()];
+            }
+        }
+        left -= seg - pos;
+        if on {
+            cur.push(b);
+        }
+    }
+    if on && cur.len() > 1 {
+        out.push(cur);
+    }
+    out
 }
 
 /// Ausdehnung ohne vereinzelte Ausreißer: Fern liegende Einzelpunkte (vergessene Objekte weit
@@ -467,15 +716,17 @@ mod tests {
     #[test]
     fn dxf_lines_circle_text() {
         let c = open_dxf(DXF);
-        assert_eq!(c.texts.len(), 1);
-        assert_eq!(c.texts[0].value, "A<B");
-        let n: usize = c.paths.iter().map(|(_, l)| l.len()).sum();
+        let g = &c.pages[0].geo;
+        assert_eq!(c.page_names(), ["Modell"]);
+        assert_eq!(g.texts.len(), 1);
+        assert_eq!(g.texts[0].value, "A<B");
+        let n: usize = g.paths.iter().map(|(_, l)| l.len()).sum();
         assert!(n >= 2, "Linie und Kreis erwartet, {n} Züge");
-        let (w, h) = c.size();
+        let (w, h) = c.size(0);
         assert!((w - 1600.0).abs() < 1.0 && h > 300.0 && h < 1600.0, "{w} × {h}");
-        let svg = c.svg(800);
+        let svg = c.svg(0, 800);
         assert!(svg.contains("A&lt;B"));
-        let px = c.render(400, (400.0 * h / w) as u32).unwrap();
+        let px = c.render(0, 400, (400.0 * h / w) as u32).unwrap();
         // Irgendetwas ist nicht weiß.
         assert!(px.chunks_exact(4).any(|p| p[0] < 128));
     }
@@ -488,6 +739,19 @@ mod tests {
         std::fs::write(&p, "0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").unwrap();
         assert!(Cad::open(&p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dashes() {
+        // 10 lang, Muster 2 Strich / 1 Lücke: Striche 0–2, 3–5, 6–8, 9–10.
+        let d = dash(&[(0.0, 0.0), (10.0, 0.0)], &[2.0, -1.0]);
+        assert_eq!(d.len(), 4);
+        assert!((d[1][0].0 - 3.0).abs() < 1e-9 && (d[1][1].0 - 5.0).abs() < 1e-9);
+        assert!((d[3][1].0 - 10.0).abs() < 1e-9);
+        // Über eine Ecke hinweg bleibt der Strich ein Linienzug.
+        let d = dash(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], &[3.0, -1.0]);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].len(), 3);
     }
 
     #[test]

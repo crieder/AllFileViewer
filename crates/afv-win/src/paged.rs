@@ -220,9 +220,13 @@ fn open<'a>(
             let drawn = if matches!(ext.as_str(), "dwg" | "dxf") { Some(Cad::open(path)) } else { None };
             match drawn {
                 Some(Ok(c)) => {
-                    let (w, h) = c.size();
-                    let info = vec![("Format".into(), format!("{} {}", ext.to_uppercase(), c.version)), ("Layer".into(), c.layers.to_string())];
-                    (Paged::Cad(c), vec![(w * PT_PER_PX, h * PT_PER_PX)], info)
+                    let sizes = (0..c.page_count()).map(|p| c.size(p)).map(|(w, h)| (w * PT_PER_PX, h * PT_PER_PX)).collect();
+                    let mut info = vec![("Format".into(), format!("{} {}", ext.to_uppercase(), c.version)), ("Layer".into(), c.layers.to_string())];
+                    if c.page_count() > 1 {
+                        // Seite 1 ist der Modellbereich, dann je Layout eine Seite (Bild ↓ blättert).
+                        info.push(("Seiten".into(), c.page_names().join(", ")));
+                    }
+                    (Paged::Cad(c), sizes, info)
                 }
                 drawn => {
                     let f = wic.ok_or("WIC nicht verfügbar")?;
@@ -255,7 +259,7 @@ fn render(p: &mut Paged<'_>, page: usize, w: u32, h: u32, wic: Option<&IWICImagi
     match p {
         Paged::Pdf(d) => d.render(page, w, h).map(|data| (w, h, data)),
         Paged::Svg(s) => s.render(w, h).map(|data| (w, h, data)),
-        Paged::Cad(c) => c.render(w, h).map(|data| (w, h, data)),
+        Paged::Cad(c) => c.render(page, w, h).map(|data| (w, h, data)),
         Paged::Text(t) => t.render(f()?, page, w, h).map(|data| (w, h, data)).map_err(err),
         Paged::Jxl(r) => {
             let f = f()?;
