@@ -70,7 +70,8 @@ fn load_obj(path: &Path) -> Result<Vec<Tri>, String> {
         let p = &m.mesh.positions;
         let at = |i: u32| -> Option<[f32; 3]> {
             let i = i as usize * 3;
-            Some([*p.get(i)?, *p.get(i + 1)?, *p.get(i + 2)?])
+            // OBJ hat üblicherweise y oben (Blender, Maya, 3ds-Max-Export); die Ansicht erwartet z oben.
+            Some([*p.get(i)?, -*p.get(i + 2)?, *p.get(i + 1)?])
         };
         for f in m.mesh.indices.chunks_exact(3) {
             if tris.len() >= MAX_TRIS {
@@ -351,7 +352,10 @@ mod tests {
         std::fs::write(&p, "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n").unwrap();
         let m = load(&p);
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(m.unwrap().triangles, 2);
+        let m = m.unwrap();
+        assert_eq!(m.triangles, 2);
+        // y oben in OBJ wird z oben: Die Fläche steht senkrecht, 1 breit und 1 hoch.
+        assert_eq!(m.size, [1.0, 0.0, 1.0]);
     }
 
     #[test]

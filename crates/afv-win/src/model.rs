@@ -29,7 +29,8 @@ pub struct Pose {
 
 impl Default for Pose {
     fn default() -> Pose {
-        Pose { yaw: 0.6, pitch: 0.45, zoom: 1.0 }
+        // Negative Neigung: leicht von oben, z oben (Gebäude, Bauteile).
+        Pose { yaw: 0.6, pitch: -0.45, zoom: 1.0 }
     }
 }
 
@@ -275,4 +276,27 @@ fn matrices(p: Pose, aspect: f32) -> [f32; 32] {
         out[i * 4..i * 4 + 4].copy_from_slice(row);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bildschirm-y und Tiefe eines Modellpunkts (z oben) in der Startansicht.
+    fn project(v: [f32; 3]) -> (f32, f32) {
+        let m = matrices(Pose::default(), 1.0);
+        let c = |j: usize| v[0] * m[j] + v[1] * m[4 + j] + v[2] * m[8 + j] + m[12 + j];
+        (c(1) / c(3), c(3))
+    }
+
+    #[test]
+    fn start_view_from_above() {
+        // Boden (z = 0): Der nähere Rand liegt im Bild tiefer als der fernere, man sieht also von oben.
+        let pts = [[1.0, 1.0, 0.0], [-1.0, -1.0, 0.0], [1.0, -1.0, 0.0], [-1.0, 1.0, 0.0]].map(project);
+        let near = pts.iter().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let far = pts.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        assert!(near.0 < far.0, "nah {near:?}, fern {far:?}");
+        // Die Spitze (z = 1) liegt über dem Fußpunkt.
+        assert!(project([0.0, 0.0, 1.0]).0 > project([0.0, 0.0, 0.0]).0);
+    }
 }
