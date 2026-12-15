@@ -169,7 +169,7 @@ impl Cad {
     }
 
     /// SVG einer Seite für die Zielbreite: Strichbreite = ein Bildschirmpixel.
-    fn svg(&self, page: usize, w: u32) -> String {
+    pub fn svg(&self, page: usize, w: u32) -> String {
         let p = &self.pages[page.min(self.pages.len() - 1)];
         let (dw, dh) = (p.max.0 - p.min.0, p.max.1 - p.min.1);
         let (pw, ph) = self.size(page);

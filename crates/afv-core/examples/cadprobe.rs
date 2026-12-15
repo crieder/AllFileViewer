@@ -73,6 +73,12 @@ fn main() {
                 Ok(px) => {
                     let ms = t.elapsed().as_secs_f64() * 1000.0;
                     std::fs::write(out.join(format!("{name}.{page}.bmp")), bmp(w, h, &px)).unwrap();
+                    if page > 0 {
+                        // Ohne Modell-Definitionen, nur Ansichtsfenster und Papierbereich.
+                        let svg = c.svg(page, w);
+                        let cut = svg.find("<clipPath").map(|i| svg[..80.min(i)].to_string() + &svg[i..]).unwrap_or(svg);
+                        std::fs::write(out.join(format!("{name}.{page}.svg")), cut).unwrap();
+                    }
                     let ink = px.chunks_exact(4).filter(|p| p[0] < 200 || p[1] < 200 || p[2] < 200).count();
                     println!("{name}\tok\t{}\tSeite {page} von [{names}]\t{w}x{h}\toeffnen {open_ms:.0} ms\tzeichnen {ms:.0} ms\tdeckung {:.2} %", c.version, 100.0 * ink as f64 / (w * h) as f64);
                 }
