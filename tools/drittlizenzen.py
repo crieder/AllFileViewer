@@ -9,7 +9,7 @@ import json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "THIRD-PARTY-NOTICES.txt")
-LIC = re.compile(r"^(licen[cs]e|copying|notice|copyright)([-_.].*)?$", re.I)
+LIC = re.compile(r"^(licen[cs]e|copying|notice|copyright|third[-_]party[-_]notices)([-_.].*)?$", re.I)
 # Lizenzen, bei denen der Lauf scheitert (Copyleft über die Datei hinaus oder nur nichtkommerziell)
 RISKY = re.compile(r"\b(A?GPL|LGPL)|\bNC\b|non-?commercial|CC-BY-NC", re.I)
 
@@ -46,7 +46,14 @@ def main():
         if p["source"] is None:  # eigene Crates
             continue
         lic = p.get("license") or "unbekannt"
-        rows.append((p["name"], p["version"], lic, p.get("repository") or "", license_files(os.path.dirname(p["manifest_path"]))))
+        files = license_files(os.path.dirname(p["manifest_path"]))
+        if "MPL" in lic:
+            # MPL-2.0: Urheber und Quelltext genau dieser Version nennen (Auflage Recht).
+            who = ", ".join(p.get("authors") or []) or "siehe Quelltext"
+            files.insert(0, f"{p['name']} {p['version']} (MPL-2.0), Urheber: {who}\n"
+                            f"Quelltext dieser Version: https://crates.io/api/v1/crates/{p['name']}/{p['version']}/download\n"
+                            f"Unverändert verwendet.")
+        rows.append((p["name"], p["version"], lic, p.get("repository") or "", files))
     rows.sort(key=lambda r: (r[0].lower(), r[1]))
     texts = {}
     for name, ver, _, _, files in rows:

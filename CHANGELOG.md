@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0] – unveröffentlicht
+
+### Deutsch
+- DWG- und DXF-Zeichnungen (DWG von R12 bis 2018): Der Modellbereich wird gezeichnet, mit Layerfarben, Blöcken, Bemaßungen, Texten und Volltonschraffuren; Linien bleiben bei jedem Zoom fein. Ausgeblendete und gefrorene Layer bleiben unsichtbar.
+- Eingebettete Vorschaubilder für DWG (wenn die Zeichnung nicht lesbar ist), SketchUp (.skp), Fusion (.f3d, .f3z) und DWF/DWFx; die Infoleiste zeigt dann „Vorschaubild“.
+- OBJ-Modelle in der 3D-Ansicht.
+
+### English
+- DWG and DXF drawings (DWG from R12 to 2018): the model space is drawn with layer colours, blocks, dimensions, text and solid hatches; lines stay fine at every zoom. Hidden and frozen layers stay invisible.
+- Embedded preview images for DWG (when the drawing cannot be read), SketchUp (.skp), Fusion (.f3d, .f3z) and DWF/DWFx; the info bar then shows "Vorschaubild".
+- OBJ models in the 3D view.
+
 ## [1.0.1] – 2026-12-15
 
 ### Deutsch

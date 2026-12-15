@@ -1,7 +1,7 @@
 # AllFileViewer
 
-Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellcode, Markdown, ZIP/CBZ, dazu Office-Dokumente und E-Mails über die Windows-Vorschau. GPU-beschleunigt, ohne WebView.
-*Fast file viewer for Windows: images, PDF, SVG, JPEG XL, text and source code, Markdown, ZIP/CBZ, plus Office documents and e-mails through the Windows preview. GPU-accelerated, no WebView.*
+Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellcode, Markdown, ZIP/CBZ, 3D-Modelle (STL, 3MF, OBJ), CAD-Zeichnungen (DWG, DXF), dazu Office-Dokumente und E-Mails über die Windows-Vorschau. GPU-beschleunigt, ohne WebView.
+*Fast file viewer for Windows: images, PDF, SVG, JPEG XL, text and source code, Markdown, ZIP/CBZ, 3D models (STL, 3MF, OBJ), CAD drawings (DWG, DXF), plus Office documents and e-mails through the Windows preview. GPU-accelerated, no WebView.*
 
 > Arbeitsname. Status: Meilenstein 6 (Release-Pipeline, Auto-Update, Handbuch) in Arbeit. / Working title. Status: milestone 6 (release pipeline, auto-update, manual) in progress.
 >
