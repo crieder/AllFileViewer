@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.0] – 2026-12-15
+
+### Deutsch
+- STEP-Modelle (.stp, .step; AP203, AP214, AP242) und IFC-Gebäudemodelle (.ifc; IFC2X3, IFC4, IFC4X3) in der 3D-Ansicht. IFC mit Fenster- und Türöffnungen.
+- Beide liest das neue Hilfsprogramm afv-cad.exe in einem eigenen Prozess mit Zeit- und Speichergrenze: Eine fehlerhafte Datei zeigt „nicht darstellbar“, der Viewer läuft weiter und startet so schnell wie bisher.
+
+### English
+- STEP models (.stp, .step; AP203, AP214, AP242) and IFC building models (.ifc; IFC2X3, IFC4, IFC4X3) in the 3D view. IFC with window and door openings.
+- Both are read by the new helper afv-cad.exe in a process of its own with time and memory limits: a faulty file shows "nicht darstellbar", the viewer keeps running and starts as fast as before.
+
 ## [1.1.1] – 2026-12-15
 
 ### Deutsch

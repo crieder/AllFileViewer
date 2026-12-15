@@ -93,6 +93,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
 | Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf, .ics u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers |
 | 3D-Modelle | .stl, .3mf, .obj | mit der Maus drehen, siehe unten |
+| CAD-Modelle | .stp, .step, .ifc | STEP-Bauteile und -Baugruppen, IFC-Gebäudemodelle mit Fenster- und Türöffnungen; Ansicht wie bei 3D-Modellen |
 | CAD-Zeichnungen | .dwg, .dxf | Modellbereich gezeichnet, bei jedem Zoom scharf; Layerfarben, Linientypen, Blöcke, Bemaßungen, Texte, Voll- und Musterschraffuren, Rasterbilder (liegt die Bilddatei nicht vor, nur ihr Rahmen). Eingerichtete Layouts folgen als weitere Seiten. Lässt sich eine Zeichnung nicht lesen, erscheint ihr eingebettetes Vorschaubild. |
 | CAD-Vorschaubilder | .skp, .f3d, .f3z, .dwf, .dwfx | das in der Datei eingebettete Vorschaubild; die Infoleiste zeigt dann „Vorschaubild“ |
 | Video | .mp4, .mov, .mkv, .avi, .wmv, .webm u. a. | spielt sofort; Größe und Dauer in der Infoleiste |
@@ -100,6 +101,10 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 
 **3D-Modelle:** Ziehen mit der Maus dreht, das Mausrad und + / − zoomen, ↑ / ↓ kippen, Umschalt+← / → drehen,
 Pos1 oder 0 stellt die Ansicht zurück. Die Infoleiste nennt Dreiecke und Abmessungen.
+
+**STEP und IFC** liest das Hilfsprogramm afv-cad.exe im Programmordner, getrennt vom Viewer und mit Zeit- und
+Speichergrenze. Lässt sich eine Datei nicht zerlegen (fehlerhaft, zu groß, nicht unterstützte Flächenart),
+erscheint „nicht darstellbar“ mit dem Grund; der Viewer läuft weiter.
 
 **I** blendet die Infoleiste ein (Ordner, Größe, Datum, EXIF, PDF-Angaben, Dauer …), **F** den Filmstreifen
 mit Vorschaubildern des Ordners.

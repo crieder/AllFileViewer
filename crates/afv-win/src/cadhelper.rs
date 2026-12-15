@@ -71,7 +71,7 @@ fn run(exe: &Path, path: &Path, out: &Path) -> Result<Mesh, String> {
     match status {
         _ if !finished => Err("Nicht darstellbar: Die Zerlegung dauert zu lange".into()),
         Some(s) if s.success() => afv_core::mesh::read_tris(&std::fs::read(out).map_err(|e| e.to_string())?),
-        _ if !msg.trim().is_empty() => Err(msg.trim().to_string()),
+        _ if !msg.trim().is_empty() => Err(format!("Nicht darstellbar: {}", msg.trim().trim_start_matches("Nicht darstellbar: "))),
         _ => Err("Nicht darstellbar: Die Datei ließ sich nicht zerlegen".into()),
     }
 }
