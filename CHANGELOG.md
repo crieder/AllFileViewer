@@ -3,13 +3,13 @@
 ## [0.1.0-rc.2] – 2026-12-15
 
 ### Deutsch
-- Dateisymbole in 24 px: Endung fett und größer (mindestens 7 px Versalhöhe) auf ganzen Pixeln; passt sie nicht, eine Zeile wie bei 16 und 20 px.
+- Dateisymbole: von 16 bis 31 px einheitlich die Zeile statt Schrift, ab 32 px die Endung, mit der Grundlinie auf ganzen Pixeln.
 - Beenden ohne Absturz: Bisher brach jedes Schließen mit einem Fehlerbericht von Windows ab (c0000409), weil beim Prozessende noch auf den bereits beendeten Schreib-Thread der Position gewartet wurde.
 - Versionsangaben in der Programmdatei: „Öffnen mit“ zeigt „AllFileViewer“ statt „allfileviewer.exe“, die Dateieigenschaften zeigen die Version.
 - Messung: Stufen des Bilddekodierens („dek-offen“, „dek-vorschau“, „dek-bild“) für die Ursachensuche.
 
 ### English
-- File icons at 24 px: extension in bold and larger (cap height at least 7 px), aligned to whole pixels; if it does not fit, a bar as at 16 and 20 px.
+- File icons: a bar instead of text from 16 to 31 px, the extension from 32 px, with the baseline on whole pixels.
 - Closing no longer crashes: every exit used to end in a Windows error report (c0000409) because shutdown waited for the position writer thread after Windows had already ended it.
 - Version information in the program file: "Open with" shows "AllFileViewer" instead of "allfileviewer.exe", file properties show the version.
 - Measurement: image decoding stages ("dek-offen", "dek-vorschau", "dek-bild") for finding causes.

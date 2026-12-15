@@ -75,32 +75,27 @@ impl Painter {
     }
 
     /// Endung als Textlayout, um `mid` zentriert, Grundlinie auf ganzem Pixel; Rückgabe: Layout und
-    /// y des Layout-Ursprungs. None: zu klein (unter 24 px, oder bei 24–31 px passen die höchstens
-    /// drei Zeichen in Fett mit 7 px Versalhöhe nicht ins Blatt).
+    /// y des Layout-Ursprungs. None unter 32 px: dort zeigt das Blatt nur die Zeile (Design: einheitlich
+    /// von 16 bis 31 px, Schrift erst ab 32 px).
     fn label(&self, label: &str, size: u32, width: f32, mid: f32) -> Result<Option<(IDWriteTextLayout, f32)>, String> {
         // Versalhöhe von Segoe UI: 0,70 em.
         const CAP: f32 = 0.70;
-        if size < 24 {
+        if size < 32 {
             return Ok(None);
         }
-        let small = size < 32;
-        let label: String = if small { label.chars().take(3).collect() } else { label.to_string() };
         let text: Vec<u16> = label.encode_utf16().collect();
         let room = width * 0.88;
-        let (weight, mut pt) = if small { (DWRITE_FONT_WEIGHT_BOLD, 7.0 / CAP) } else { (DWRITE_FONT_WEIGHT_SEMI_BOLD, size as f32 * 0.30) };
+        let mut pt = size as f32 * 0.30;
         unsafe {
             loop {
                 let fmt = self
                     .dw
-                    .CreateTextFormat(&self.font, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, pt, w!("de-at"))
+                    .CreateTextFormat(&self.font, None, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, pt, w!("de-at"))
                     .map_err(err)?;
                 let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                 let l = self.dw.CreateTextLayout(&text, &fmt, width, size as f32).map_err(err)?;
                 let mut m = DWRITE_TEXT_METRICS::default();
                 l.GetMetrics(&mut m).map_err(err)?;
-                if m.width > room && small {
-                    return Ok(None);
-                }
                 if m.width <= room || pt <= 5.0 {
                     let _ = l.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                     let mut line = [DWRITE_LINE_METRICS::default()];
