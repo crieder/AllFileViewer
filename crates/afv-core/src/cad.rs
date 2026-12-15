@@ -66,8 +66,8 @@ struct Geo {
     texts: Vec<Text>,
     images: Vec<Image>,
     viewports: Vec<Viewport>,
-    /// Erstes Ansichtsfenster gesehen (das des Papierbereichs).
-    paper_seen: bool,
+    /// Mögliche Kennungen des Papierbereichsfensters dieses Layouts.
+    paper: Vec<acadrust::Handle>,
     /// Alle Punkte für die Ausdehnung (ohne Ausreißer, siehe `bounds`), danach geleert.
     xs: Vec<f64>,
     ys: Vec<f64>,
@@ -129,7 +129,7 @@ impl Cad {
         layouts.sort_by_key(|l| l.tab_order);
         for l in layouts {
             let Some(block) = doc.block_records.iter().find(|b| b.handle == l.block_record) else { continue };
-            let mut g = Geo::default();
+            let mut g = Geo { paper: l.viewports.first().copied().into_iter().chain([l.viewport]).collect(), ..Geo::default() };
             for e in doc.entities_in_block(&block.name) {
                 r.entity(&mut g, e, 0);
             }
@@ -137,7 +137,8 @@ impl Cad {
         }
         let pages: Vec<Page> = pages
             .into_iter()
-            .filter(|(_, g)| !g.xs.is_empty())
+            // Nie eingerichtete Layouts (nur das Papierfenster) und Seiten ohne Sichtbares entfallen.
+            .filter(|(_, g)| !g.xs.is_empty() && g.drawable())
             .map(|(name, mut geo)| {
                 let (min, max) = bounds(&geo.xs, &geo.ys);
                 geo.xs = Vec::new();
@@ -222,6 +223,10 @@ impl Cad {
 }
 
 impl Geo {
+    fn drawable(&self) -> bool {
+        !(self.paths.is_empty() && self.dashed.is_empty() && self.fills.is_empty() && self.texts.is_empty() && self.images.is_empty() && self.viewports.is_empty())
+    }
+
     fn include(&mut self, x: f64, y: f64) {
         if x.is_finite() && y.is_finite() && x.abs() < 1e15 && y.abs() < 1e15 {
             self.xs.push(x);
@@ -415,12 +420,9 @@ impl Reader<'_> {
                 g.fill(color, vec![ring]);
             }
             EntityType::Viewport(v) => {
-                // Das Fenster des Papierbereichs selbst (Nummer 1, sonst das erste im Maßstab 1:1) zeigt
-                // nicht den Modellbereich. acadrust vergibt die Nummer beim Lesen von DWG nicht immer.
-                let first = !g.paper_seen;
-                g.paper_seen = true;
-                let paper = v.id == 1 || (first && v.view_height > 0.0 && (v.height / v.view_height - 1.0).abs() < 1e-6);
-                if paper || v.status.is_off || !(v.width > 0.0 && v.height > 0.0 && v.view_height > 0.0) || self.style(e).is_none() {
+                // Das Fenster des Papierbereichs selbst (Nummer 1, bei DWG das erste der Layout-Liste, sonst das
+                // zuletzt aktive) zeigt nicht den Modellbereich.
+                if v.id == 1 || g.paper.contains(&e.common().handle) || v.status.is_off || !(v.width > 0.0 && v.height > 0.0 && v.view_height > 0.0) || self.style(e).is_none() {
                     return;
                 }
                 let (cx, cy, w, h) = (v.center.x, v.center.y, v.width, v.height);
