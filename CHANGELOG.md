@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.1] – 2026-12-15
+
+### Deutsch
+- DWG und DXF: Linientypen werden gezeichnet (gestrichelt, strichpunktiert, gepunktet), mit dem Linientypfaktor der Zeichnung.
+- Musterschraffuren erscheinen mit ihrem Muster, zugeschnitten auf den Rand.
+- Layouts (Papierbereich): Jedes eingerichtete Layout ist eine eigene Seite nach dem Modellbereich, mit seinen Ansichtsfenstern; Bild ↓ blättert. Die Infoleiste nennt die Seiten.
+- Eingebundene Rasterbilder (PNG, JPEG, GIF, WebP) werden gezeigt, wenn die Bilddatei am gespeicherten Ort oder neben der Zeichnung liegt; sonst erscheint ihr Rahmen.
+
+### English
+- DWG and DXF: line types are drawn (dashed, dash-dot, dotted), using the drawing's line type scale.
+- Pattern hatches show their pattern, clipped to the boundary.
+- Layouts (paper space): every set-up layout is a page of its own after the model space, with its viewports; Page Down turns the page. The info bar lists the pages.
+- Attached raster images (PNG, JPEG, GIF, WebP) are shown when the image file is at its stored location or next to the drawing; otherwise their frame appears.
+
 ## [1.1.0] – 2026-12-15
 
 ### Deutsch

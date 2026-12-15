@@ -35,7 +35,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "afv-core"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "acadrust",
  "jxl-oxide",
@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "afv-win"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "afv-core",
  "windows",

@@ -93,7 +93,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
 | Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf, .ics u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers |
 | 3D-Modelle | .stl, .3mf, .obj | mit der Maus drehen, siehe unten |
-| CAD-Zeichnungen | .dwg, .dxf | Modellbereich gezeichnet, bei jedem Zoom scharf; Layerfarben, Blöcke, Bemaßungen, Texte, Volltonschraffuren. Lässt sich eine Zeichnung nicht lesen, erscheint ihr eingebettetes Vorschaubild. |
+| CAD-Zeichnungen | .dwg, .dxf | Modellbereich gezeichnet, bei jedem Zoom scharf; Layerfarben, Linientypen, Blöcke, Bemaßungen, Texte, Voll- und Musterschraffuren, Rasterbilder (liegt die Bilddatei nicht vor, nur ihr Rahmen). Eingerichtete Layouts folgen als weitere Seiten. Lässt sich eine Zeichnung nicht lesen, erscheint ihr eingebettetes Vorschaubild. |
 | CAD-Vorschaubilder | .skp, .f3d, .f3z, .dwf, .dwfx | das in der Datei eingebettete Vorschaubild; die Infoleiste zeigt dann „Vorschaubild“ |
 | Video | .mp4, .mov, .mkv, .avi, .wmv, .webm u. a. | spielt sofort; Größe und Dauer in der Infoleiste |
 | Audio | .mp3, .wav, .flac, .m4a, .ogg u. a. | spielt sofort, mit Wellenform und Abspielmarke; Dauer, Abtastrate |

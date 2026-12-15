@@ -879,6 +879,26 @@ mod tests {
     }
 
     #[test]
+    fn raster_image_drawn() {
+        // 1 × 1 Pixel rot, als Bild über die ganze Seite gestreckt.
+        const PNG: [u8; 69] = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 0, 0, 3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];
+        let dir = std::env::temp_dir().join(format!("afv-cad-i-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rot.png"), PNG).unwrap();
+        let r = Reader { doc: &CadDocument::new(), dir: Some(dir.clone()), patterns: Vec::new(), pattern_ids: HashMap::new() };
+        let href = r.find_image("C:/gibt/es/nicht/rot.png").expect("Bild neben der Zeichnung");
+        let mut g = Geo::default();
+        // 1 Pixel = 10 Einheiten, Ursprung unten links bei (0, 0).
+        g.images.push(Image { href, w: 1.0, h: 1.0, m: [10.0, 0.0, 0.0, -10.0, 0.0, 10.0] });
+        let c = Cad { pages: vec![Page { name: "Modell".into(), geo: g, min: (0.0, 0.0), max: (10.0, 10.0) }], version: String::new(), layers: 0 };
+        let px = c.render(0, 50, 50).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        // BGRA: Mitte rot.
+        let m = &px[(25 * 50 + 25) * 4..][..4];
+        assert!(m[2] > 200 && m[0] < 50 && m[1] < 50, "{m:?}");
+    }
+
+    #[test]
     fn dashes() {
         // 10 lang, Muster 2 Strich / 1 Lücke: Striche 0–2, 3–5, 6–8, 9–10.
         let d = dash(&[(0.0, 0.0), (10.0, 0.0)], &[2.0, -1.0]);
