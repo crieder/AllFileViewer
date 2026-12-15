@@ -9,8 +9,12 @@ pub fn extract(ext: &str, data: &[u8]) -> Option<Vec<u8>> {
     match ext {
         "dwg" => dwg(data),
         "skp" => skp(data),
-        "f3d" | "f3z" | "dwfx" => zip_image(data),
-        "dwf" => zip_image(data.get(data.windows(2).position(|w| w == b"PK")?..)?),
+        "f3d" | "dwfx" => zip_image(data, false),
+        // F3Z: Archiv aus mehreren F3D; das Bild steckt im ersten F3D.
+        "f3z" => zip_image(data, true),
+        // DWF 6: „(DWF V06.00)“, danach ein ZIP. Je nach Schreiber zählen die Offsets ab Dateianfang
+        // oder ab dem ZIP; beides versuchen.
+        "dwf" => zip_image(data, false).or_else(|| zip_image(data.get(data.windows(4).position(|w| w == b"PK\x03\x04")?..)?, false)),
         _ => None,
     }
 }
@@ -81,13 +85,20 @@ fn skp(d: &[u8]) -> Option<Vec<u8>> {
 
 /// ZIP-Container (F3D/F3Z, DWF, DWFx): bevorzugt ein Eintrag mit „thumbnail“ oder „preview“
 /// im Namen, sonst das größte PNG/JPEG.
-fn zip_image(d: &[u8]) -> Option<Vec<u8>> {
+fn zip_image(d: &[u8], nested: bool) -> Option<Vec<u8>> {
     let mut z = zip::ZipArchive::new(Cursor::new(d)).ok()?;
     let mut pick: Option<(bool, u64, usize)> = None;
+    let mut inner = None;
     for i in 0..z.len() {
         let f = z.by_index_raw(i).ok()?;
         let name = f.name().map(|n| n.to_ascii_lowercase()).unwrap_or_default();
+        if nested && inner.is_none() && name.ends_with(".f3d") {
+            inner = Some(i);
+        }
         if !(name.ends_with(".png") || name.ends_with(".jpg") || name.ends_with(".jpeg")) {
+            continue;
+        }
+        if f.size() == 0 {
             continue;
         }
         let named = name.contains("thumbnail") || name.contains("preview");
@@ -96,10 +107,17 @@ fn zip_image(d: &[u8]) -> Option<Vec<u8>> {
             pick = Some(key);
         }
     }
-    let mut f = z.by_index(pick?.2).ok()?;
-    let mut out = Vec::with_capacity(f.size() as usize);
-    f.read_to_end(&mut out).ok()?;
-    Some(out)
+    let read = |z: &mut zip::ZipArchive<Cursor<&[u8]>>, i: usize| -> Option<Vec<u8>> {
+        let mut f = z.by_index(i).ok()?;
+        let mut out = Vec::with_capacity(f.size() as usize);
+        f.read_to_end(&mut out).ok()?;
+        Some(out)
+    };
+    match (pick, inner) {
+        (Some(p), _) => read(&mut z, p.2),
+        (None, Some(i)) => zip_image(&read(&mut z, i)?, false),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
