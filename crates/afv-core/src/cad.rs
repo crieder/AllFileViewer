@@ -135,7 +135,7 @@ impl Cad {
             }
             pages.push((l.name.clone(), g));
         }
-        let pages: Vec<Page> = pages
+        let mut pages: Vec<Page> = pages
             .into_iter()
             // Nie eingerichtete Layouts (nur das Papierfenster) und Seiten ohne Sichtbares entfallen.
             .filter(|(_, g)| !g.xs.is_empty() && g.drawable())
@@ -148,6 +148,16 @@ impl Cad {
                 Page { name, geo, min, max }
             })
             .collect();
+        // Ansichtsfenster, die neben die Modellzeichnung schauen (nie eingerichtete Layouts), entfallen,
+        // und mit ihnen Layouts, auf denen dann nichts mehr zu sehen ist.
+        let model = (pages.first().filter(|p| p.name == "Modell")).map(|p| (p.min, p.max));
+        for p in pages.iter_mut().skip(1) {
+            p.geo.viewports.retain(|v| {
+                let r = v.w.hypot(v.h) / 2.0 / v.scale;
+                model.is_some_and(|(min, max)| v.view_center.0 + r > min.0 && v.view_center.0 - r < max.0 && v.view_center.1 + r > min.1 && v.view_center.1 - r < max.1)
+            });
+        }
+        pages.retain(|p| p.geo.drawable());
         if pages.is_empty() {
             return Err("Die Zeichnung enthält nichts Darstellbares".into());
         }
@@ -428,7 +438,13 @@ impl Reader<'_> {
                 let (cx, cy, w, h) = (v.center.x, v.center.y, v.width, v.height);
                 g.include(cx - w / 2.0, cy - h / 2.0);
                 g.include(cx + w / 2.0, cy + h / 2.0);
-                g.viewports.push(Viewport { center: (cx, cy), w, h, view_center: (v.view_center.x, v.view_center.y), scale: h / v.view_height, twist: v.twist_angle });
+                // Nur Draufsichten; die Mitte zählt relativ zum Zielpunkt der Ansicht.
+                let d = v.view_direction;
+                if d.x.abs() > 1e-6 || d.y.abs() > 1e-6 {
+                    return;
+                }
+                let view_center = (v.view_center.x + v.view_target.x, v.view_center.y + v.view_target.y);
+                g.viewports.push(Viewport { center: (cx, cy), w, h, view_center, scale: h / v.view_height, twist: v.twist_angle });
             }
             EntityType::RasterImage(im) => {
                 let Some((color, _)) = self.style(e) else { return };
