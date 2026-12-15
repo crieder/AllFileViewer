@@ -15,6 +15,7 @@ RISKY = re.compile(r"\b(A?GPL|LGPL)|\bNC\b|non-?commercial|CC-BY-NC", re.I)
 
 # Urheberangaben laut Recht (die authors-Felder der Crates sind dafür zu ungenau).
 GIT_AUTHORS = {"truck": "RICOS Co. Ltd. and truck contributors"}
+GIT_LICENSES = {"truck": "Apache-2.0"}
 MPL_AUTHORS = {"ifc-lite-core": "LTplus AG and ifc-lite contributors", "ifc-lite-geometry": "LTplus AG and ifc-lite contributors"}
 
 
@@ -59,9 +60,13 @@ def main():
                 up = os.path.dirname(up)
                 files = license_files(up)
             url, _, commit = src[4:].partition("#")
+            url = url.split("?")[0]
+            # Ohne eigenes license-Feld gilt die Lizenz des Repos (bei truck: LICENSE im Wurzelordner, Apache-2.0).
+            lic = p.get("license") or GIT_LICENSES.get(p["name"].split("-")[0], lic)
+            p["repository"] = p.get("repository") or url
             who = GIT_AUTHORS.get(p["name"].split("-")[0], ", ".join(p.get("authors") or []) or "siehe Quelltext")
             files.insert(0, f"{p['name']} {p['version']} ({lic}), Urheber: {who}\n"
-                            f"Quelltext: {url.split('?')[0]}, Commit {commit}\nUnverändert verwendet.")
+                            f"Quelltext: {url}, Commit {commit}\nUnverändert verwendet.")
         if "MPL" in lic:
             # MPL-2.0: Urheber und Quelltext genau dieser Version nennen (Auflage Recht).
             who = MPL_AUTHORS.get(p["name"]) or ", ".join(p.get("authors") or []) or "siehe Quelltext"
