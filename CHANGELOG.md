@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.1.0] – 2026-12-15
+## [1.0.0] – 2026-12-15
 
 ### Deutsch
 - ESC beendet auch nach einem einzelnen Druck auf Alt sofort. Bisher hielt Alt das Fenster im Menümodus, und das erste ESC beendete nur diesen.
