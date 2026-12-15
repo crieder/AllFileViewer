@@ -67,7 +67,7 @@ impl Cad {
             min: (f64::MAX, f64::MAX),
             max: (f64::MIN, f64::MIN),
             points: 0,
-            version: format!("{:?}", doc.version),
+            version: version_name(&format!("{:?}", doc.version)),
             layers: doc.layers.iter().count(),
         };
         for e in doc.model_space_entities() {
@@ -408,6 +408,24 @@ fn bulge(out: &mut Vec<(f64, f64)>, a: (f64, f64), b: (f64, f64), bulge: f64) {
     }));
 }
 
+/// „AC1032“ → „2018 (AC1032)“: Die interne Kennung allein sagt Anwendern wenig.
+fn version_name(code: &str) -> String {
+    let year = match code {
+        "AC1006" => "R10",
+        "AC1009" => "R12",
+        "AC1012" => "R13",
+        "AC1014" => "R14",
+        "AC1015" => "2000",
+        "AC1018" => "2004",
+        "AC1021" => "2007",
+        "AC1024" => "2010",
+        "AC1027" => "2013",
+        "AC1032" => "2018",
+        _ => return code.to_string(),
+    };
+    format!("{year} ({code})")
+}
+
 /// MTEXT-Steuerzeichen (nach dem Zerlegen bleiben sie im Text) und %%-Codes entfernen.
 fn plain(s: &str) -> String {
     let s = s.replace("%%c", "Ø").replace("%%C", "Ø").replace("%%d", "°").replace("%%D", "°").replace("%%p", "±").replace("%%P", "±");
@@ -496,5 +514,6 @@ mod tests {
     fn plain_text() {
         assert_eq!(plain("%%c20"), "Ø20");
         assert_eq!(plain("abc"), "abc");
+        assert_eq!(version_name("AC1032"), "2018 (AC1032)");
     }
 }
