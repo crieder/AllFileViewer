@@ -133,6 +133,9 @@ function Get-Median($k) {
         $m["$($_.Group[0].Datei) $($_.Group[0].Was)"] = $v[[int][math]::Floor($v.Count / 2)]
     }
     $m['allfileviewer.exe groesse'] = (Get-Item $exes[$k]).Length / 1KB
+    # Hilfsprogramm für STEP/IFC (ab 1.2.0) getrennt; fehlt es beim Vorgänger, erscheint es als NEU.
+    $cad = Join-Path (Split-Path $exes[$k]) 'afv-cad.exe'
+    if (Test-Path $cad) { $m['afv-cad.exe groesse'] = (Get-Item $cad).Length / 1KB }
     $m
 }
 function Write-Median {

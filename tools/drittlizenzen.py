@@ -1,6 +1,6 @@
 """Lizenzen der Rust-Abhängigkeiten an dist/THIRD-PARTY-NOTICES.txt anhängen (läuft in der Release-Pipeline).
 
-Erfasst werden nur Crates, die in der Exe landen: normale Abhängigkeiten von afv-win für Windows (nicht dev/build).
+Erfasst werden nur Crates, die in den Exen landen: normale Abhängigkeiten von afv-win und afv-cad für Windows (nicht dev/build).
 Je Crate Name, Version, Lizenz und Quelle, danach die Lizenztexte (gleiche Texte nur einmal, mit Liste der Crates).
 Ohne Zusatzwerkzeuge: nutzt cargo metadata und die Dateien in ~/.cargo/registry (nach dem Build vorhanden).
 Aufruf: python tools/drittlizenzen.py [Zieldatei]
@@ -12,6 +12,10 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "THIRD-PA
 LIC = re.compile(r"^(licen[cs]e|copying|notice|copyright|third[-_]party[-_]notices)([-_.].*)?$", re.I)
 # Lizenzen, bei denen der Lauf scheitert (Copyleft über die Datei hinaus oder nur nichtkommerziell)
 RISKY = re.compile(r"\b(A?GPL|LGPL)|\bNC\b|non-?commercial|CC-BY-NC", re.I)
+
+# Urheberangaben laut Recht (die authors-Felder der Crates sind dafür zu ungenau).
+GIT_AUTHORS = {"truck": "RICOS Co. Ltd. and truck contributors"}
+MPL_AUTHORS = {"ifc-lite-core": "LTplus AG and ifc-lite contributors", "ifc-lite-geometry": "LTplus AG and ifc-lite contributors"}
 
 
 def license_files(folder):
@@ -32,8 +36,7 @@ def main():
         cwd=ROOT, encoding="utf-8"))
     pk = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    root = next(i for i, p in pk.items() if p["name"] == "afv-win")
-    seen, todo = set(), [root]
+    seen, todo = set(), [i for i, p in pk.items() if p["name"] in ("afv-win", "afv-cad")]
     while todo:
         i = todo.pop()
         if i in seen:
@@ -46,10 +49,22 @@ def main():
         if p["source"] is None:  # eigene Crates
             continue
         lic = p.get("license") or "unbekannt"
-        files = license_files(os.path.dirname(p["manifest_path"]))
+        folder = os.path.dirname(p["manifest_path"])
+        files = license_files(folder)
+        src = p["source"]
+        if src.startswith("git+"):
+            # Aus git (Commit gepinnt): Lizenz liegt meist nur im Wurzelordner des Repos.
+            up = folder
+            while not files and os.path.dirname(up) != up and os.path.basename(os.path.dirname(up)) != "checkouts":
+                up = os.path.dirname(up)
+                files = license_files(up)
+            url, _, commit = src[4:].partition("#")
+            who = GIT_AUTHORS.get(p["name"].split("-")[0], ", ".join(p.get("authors") or []) or "siehe Quelltext")
+            files.insert(0, f"{p['name']} {p['version']} ({lic}), Urheber: {who}\n"
+                            f"Quelltext: {url.split('?')[0]}, Commit {commit}\nUnverändert verwendet.")
         if "MPL" in lic:
             # MPL-2.0: Urheber und Quelltext genau dieser Version nennen (Auflage Recht).
-            who = ", ".join(p.get("authors") or []) or "siehe Quelltext"
+            who = MPL_AUTHORS.get(p["name"]) or ", ".join(p.get("authors") or []) or "siehe Quelltext"
             files.insert(0, f"{p['name']} {p['version']} (MPL-2.0), Urheber: {who}\n"
                             f"Quelltext dieser Version: https://crates.io/api/v1/crates/{p['name']}/{p['version']}/download\n"
                             f"Unverändert verwendet.")

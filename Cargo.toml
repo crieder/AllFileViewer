@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/afv-core", "crates/afv-win"]
+members = ["crates/afv-core", "crates/afv-win", "crates/afv-cad"]
 
 [workspace.package]
 version = "1.1.1"

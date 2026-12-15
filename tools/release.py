@@ -2,7 +2,7 @@
 
 Aufruf: python tools/release.py <schlüssel.pem> <ausgabeordner>
   - Produktname und Dateiname aus crates/afv-core/src/lib.rs (product_name!/product_file!), Version aus Cargo.toml
-  - Paket: <ausgabe>/<version>/<Produkt>-<version>-win-x64.zip (Exe, pdfium.dll, LICENSE.txt, THIRD-PARTY-NOTICES.txt)
+  - Paket: <ausgabe>/<version>/<Produkt>-<version>-win-x64.zip (Exe, afv-cad.exe, pdfium.dll, LICENSE.txt, THIRD-PARTY-NOTICES.txt)
   - Signatur: ECDSA P-256 über SHA-256 von „<version>\n<sha256 der ZIP>“, als r‖s Base64
     (prüft die App mit Windows CNG, siehe Release::signed_message)
   - Der öffentliche Teil des Schlüssels muss PUBLIC_KEY in crates/afv-win/src/update.rs entsprechen
@@ -78,7 +78,7 @@ def main():
     zpath = os.path.join(vdir, pkg)
     dist = os.path.join(ROOT, "dist")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for f in (f"{file}.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
+        for f in (f"{file}.exe", "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
             z.write(os.path.join(dist, f), f)
     data = open(zpath, "rb").read()
     digest = hashlib.sha256(data).hexdigest()

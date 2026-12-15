@@ -18,33 +18,44 @@ pub struct Mesh {
     pub size: [f32; 3],
 }
 
-pub(crate) type Tri = [[f32; 3]; 3];
+pub type Tri = [[f32; 3]; 3];
 
 pub fn load(path: &Path) -> Result<Mesh, String> {
+    build(load_tris(path)?)
+}
+
+/// Dreiecke einer Datei, noch nicht normiert. STEP und IFC nur mit den Features `step` und `ifc`
+/// (im Hilfsprogramm afv-cad); der Viewer selbst holt sie über `read_tris` aus dessen Ausgabe.
+pub fn load_tris(path: &Path) -> Result<Vec<Tri>, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let tris = if ext == "3mf" {
-        load_3mf(path)?
-    } else if ext == "obj" {
-        load_obj(path)?
-    } else if matches!(ext.as_str(), "stp" | "step") {
+    match ext.as_str() {
+        "3mf" => load_3mf(path),
+        "obj" => load_obj(path),
         #[cfg(feature = "step")]
-        {
-            crate::mesh_step::load(path)?
-        }
-        #[cfg(not(feature = "step"))]
-        return Err("STEP wird in diesem Build nicht unterstützt".into());
-    } else if ext == "ifc" {
+        "stp" | "step" => crate::mesh_step::load(path),
         #[cfg(feature = "ifc")]
-        {
-            crate::mesh_ifc::load(path)?
-        }
-        #[cfg(not(feature = "ifc"))]
-        return Err("IFC wird in diesem Build nicht unterstützt".into());
-    } else {
-        let data = std::fs::read(path).map_err(|e| e.to_string())?;
-        parse_stl(&data)?
-    };
-    build(tris)
+        "ifc" => crate::mesh_ifc::load(path),
+        "stp" | "step" | "ifc" => Err("Dieses Format liest das Hilfsprogramm afv-cad".into()),
+        _ => parse_stl(&std::fs::read(path).map_err(|e| e.to_string())?),
+    }
+}
+
+/// STEP und IFC liest das Hilfsprogramm afv-cad in einem eigenen Prozess.
+pub fn needs_helper(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| ["stp", "step", "ifc"].iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// Ausgabe von afv-cad (je Dreieck 9 × f32, little endian) als fertiges Modell.
+pub fn read_tris(data: &[u8]) -> Result<Mesh, String> {
+    if data.is_empty() || data.len() % 36 != 0 || data.len() / 36 > MAX_TRIS {
+        return Err("Ausgabe des Hilfsprogramms unbrauchbar".into());
+    }
+    let f = |i: usize| f32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+    let tris = data.chunks_exact(36).enumerate().map(|(k, _)| {
+        let b = k * 36;
+        [[f(b), f(b + 4), f(b + 8)], [f(b + 12), f(b + 16), f(b + 20)], [f(b + 24), f(b + 28), f(b + 32)]]
+    });
+    build(tris.collect())
 }
 
 /// OBJ über tobj, in Dreiecke zerlegt; Materialien und Texturen bleiben außen vor.
@@ -317,6 +328,17 @@ mod tests {
     }
 
     const T: Tri = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 20.0, 0.0]];
+
+    #[test]
+    fn helper_output_roundtrip() {
+        let mut b = Vec::new();
+        for v in T.iter().flatten() {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        assert_eq!(read_tris(&b).unwrap().triangles, 1);
+        assert!(read_tris(&b[..35]).is_err() && read_tris(&[]).is_err());
+        assert!(needs_helper(Path::new("a.STEP")) && !needs_helper(Path::new("a.stl")));
+    }
 
     #[test]
     fn obj_quad_becomes_two_triangles() {

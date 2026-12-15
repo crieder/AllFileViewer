@@ -35,7 +35,7 @@ const OLD_SPACE_SETTING: &str = "Leertaste";
 const OLD_SPACE_CLASS: &str = concat!(afv_core::product_name!(), "-Leertaste");
 const PUBLISHER: &str = "Software.Solutions.ForYou.at";
 /// Dateien, die zur Installation gehören.
-const FILES: [&str; 4] = [afv_core::EXE_NAME, "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"];
+const FILES: [&str; 5] = [afv_core::EXE_NAME, "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"];
 
 /// Programmordner: %LOCALAPPDATA%\Programs\AllFileViewer
 pub fn install_dir() -> PathBuf {

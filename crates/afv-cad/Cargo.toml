@@ -1,0 +1,17 @@
+[package]
+name = "afv-cad"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Hilfsprogramm für STEP und IFC: Der Viewer startet es nur für diese Formate, mit Zeit- und
+# Speichergrenze. Stürzt es bei einer fehlerhaften Datei ab, bleibt der Viewer davon unberührt,
+# und die großen Bibliotheken (truck, ifc-lite) belasten weder Größe noch Start der Haupt-Exe.
+[[bin]]
+name = "afv-cad"
+path = "src/main.rs"
+
+[dependencies]
+afv-core = { path = "../afv-core", default-features = false, features = ["step", "ifc"] }

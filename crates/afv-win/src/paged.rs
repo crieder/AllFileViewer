@@ -87,7 +87,7 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
         while let Some((doc, job)) = qq.pop() {
             let find = |docs: &Vec<(DocId, Paged<'_>)>| docs.iter().position(|(id, _)| *id == doc);
             match job {
-                DocJob::Open { path, kind: Kind::Model } => match afv_core::mesh::load(&path) {
+                DocJob::Open { path, kind: Kind::Model } => match if afv_core::mesh::needs_helper(&path) { crate::cadhelper::load(&path) } else { afv_core::mesh::load(&path) } {
                     Ok(m) => {
                         let [x, y, z] = m.size;
                         let lines = vec![

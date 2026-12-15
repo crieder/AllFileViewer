@@ -4,6 +4,7 @@
 mod about;
 mod actions;
 mod app;
+mod cadhelper;
 mod decode;
 mod explorer;
 mod gpu;
