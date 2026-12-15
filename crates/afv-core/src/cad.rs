@@ -475,8 +475,18 @@ impl Reader<'_> {
                 let Some(st) = self.style(e) else { return };
                 match e {
                     EntityType::Line(_) | EntityType::Arc(_) | EntityType::Text(_) | EntityType::Point(_) => primitive(g, e, st),
-                    // Musterschraffur: Musterlinien durchgezogen, sie bringen ihre eigenen Striche mit.
-                    EntityType::Hatch(_) => e.flatten().iter().for_each(|s| primitive(g, s, (st.0, None))),
+                    // Musterschraffur: Musterlinien innerhalb des Randes; zu dichte Muster nur als Rand.
+                    EntityType::Hatch(h) => {
+                        let mirror = h.normal.z < 0.0;
+                        let rings: Vec<Vec<P>> = h.paths.iter().map(boundary).filter(|r| r.len() > 2).collect();
+                        match hatch_lines(&rings, &h.pattern.lines) {
+                            Some(lines) => lines.into_iter().for_each(|(a, b)| {
+                                let m = |p: P| if mirror { (-p.0, p.1) } else { p };
+                                g.poly(st.0, None, vec![m(a), m(b)]);
+                            }),
+                            None => e.flatten().iter().for_each(|s| primitive(g, s, (st.0, None))),
+                        }
+                    }
                     _ => {
                         for sub in e.flatten() {
                             // Ellipsen werden erst zu Splines, die noch einmal zerlegt werden.
@@ -539,6 +549,80 @@ fn text(g: &mut Geo, at: Vector3, height: f64, rotation: f64, anchor: &'static s
     g.include(at.x, at.y);
     g.include(at.x, at.y + height);
     g.texts.push(Text { at: (at.x, at.y), height, rotation: rotation.to_degrees(), anchor, value, color });
+}
+
+/// Musterlinien einer Schraffur, beschnitten auf die Ränder (gerade/ungerade). Jede Musterlinie ist
+/// eine Schar paralleler Linien durch `base_point + k · offset`, gestrichelt nach `dash_lengths`.
+/// None, wenn das Muster leer ist oder zu dicht wäre (mehr als `MAX_HATCH` Striche).
+fn hatch_lines(rings: &[Vec<P>], pattern: &[acadrust::entities::HatchPatternLine]) -> Option<Vec<(P, P)>> {
+    const MAX_HATCH: usize = 100_000;
+    let pts = rings.iter().flatten();
+    let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for &(x, y) in pts {
+        lo = (lo.0.min(x), lo.1.min(y));
+        hi = (hi.0.max(x), hi.1.max(y));
+    }
+    if pattern.is_empty() || !(hi.0 >= lo.0) {
+        return None;
+    }
+    let corners = [lo, (hi.0, lo.1), hi, (lo.0, hi.1)];
+    let mut out = Vec::new();
+    for pl in pattern {
+        let (d, n) = ((pl.angle.cos(), pl.angle.sin()), (-pl.angle.sin(), pl.angle.cos()));
+        let b = (pl.base_point.x, pl.base_point.y);
+        let (o, step) = ((pl.offset.x, pl.offset.y), n.0 * pl.offset.x + n.1 * pl.offset.y);
+        if !(step.abs() > 1e-12) {
+            return None;
+        }
+        let s: Vec<f64> = corners.iter().map(|c| (n.0 * (c.0 - b.0) + n.1 * (c.1 - b.1)) / step).collect();
+        let (k0, k1) = (s.iter().copied().fold(f64::MAX, f64::min).floor() as i64, s.iter().copied().fold(f64::MIN, f64::max).ceil() as i64);
+        if (k1 - k0) as usize > MAX_HATCH {
+            return None;
+        }
+        let period: f64 = pl.dash_lengths.iter().map(|x| x.abs()).sum();
+        for k in k0..=k1 {
+            let org = (b.0 + o.0 * k as f64, b.1 + o.1 * k as f64);
+            // Schnittpunkte der Geraden org + t·d mit allen Randkanten.
+            let mut ts: Vec<f64> = Vec::new();
+            for r in rings {
+                for (i, &p) in r.iter().enumerate() {
+                    let q = r[(i + 1) % r.len()];
+                    let (sp, sq) = (n.0 * (p.0 - org.0) + n.1 * (p.1 - org.1), n.0 * (q.0 - org.0) + n.1 * (q.1 - org.1));
+                    if (sp > 0.0) != (sq > 0.0) {
+                        let x = (p.0 + (q.0 - p.0) * sp / (sp - sq), p.1 + (q.1 - p.1) * sp / (sp - sq));
+                        ts.push(d.0 * (x.0 - org.0) + d.1 * (x.1 - org.1));
+                    }
+                }
+            }
+            ts.sort_by(f64::total_cmp);
+            let at = |t: f64| (org.0 + d.0 * t, org.1 + d.1 * t);
+            for w in ts.chunks_exact(2) {
+                let (a, z) = (w[0], w[1]);
+                if !(period > 1e-12) || pl.dash_lengths.iter().all(|x| *x >= 0.0) {
+                    out.push((at(a), at(z)));
+                } else {
+                    // Striche im Takt des Musters, Phase ab dem Ursprung der Linie.
+                    let mut t = (a / period).floor() * period;
+                    'dash: loop {
+                        for &len in &pl.dash_lengths {
+                            let e = t + len.abs().max(if len == 0.0 { period * 0.002 } else { 0.0 });
+                            if len >= 0.0 && e > a && t < z {
+                                out.push((at(t.max(a)), at(e.min(z))));
+                            }
+                            t = e;
+                            if t >= z {
+                                break 'dash;
+                            }
+                        }
+                    }
+                }
+                if out.len() > MAX_HATCH {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(out)
 }
 
 /// Linienzug nach Strichmuster zerlegen (+ Strich, − Lücke, 0 Punkt). Das Muster beginnt an jedem
@@ -777,6 +861,21 @@ mod tests {
         let px = c.render(1, 200, 200).unwrap();
         let ink = px.chunks_exact(4).filter(|p| p[0] < 128).count();
         assert!(ink > 100, "Ansichtsfenster leer: {ink} Pixel\n{}", c.svg(1, 200));
+    }
+
+    #[test]
+    fn hatch_pattern_clipped() {
+        use acadrust::entities::HatchPatternLine;
+        use acadrust::Vector2;
+        // Quadrat 0..10, waagrechte Linien im Abstand 1, durchgezogen: 9 bis 11 Linien, alle innen.
+        let sq = vec![vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]];
+        let line = HatchPatternLine { angle: 0.0, base_point: Vector2::new(0.0, 0.5), offset: Vector2::new(0.0, 1.0), dash_lengths: vec![] };
+        let l = hatch_lines(&sq, std::slice::from_ref(&line)).unwrap();
+        assert_eq!(l.len(), 10);
+        assert!(l.iter().all(|(a, b)| a.0.abs() < 1e-9 && (b.0 - 10.0).abs() < 1e-9));
+        // Gestrichelt 2 / Lücke 1: je Linie 4 Striche (0–2, 3–5, 6–8, 9–10).
+        let dashed = HatchPatternLine { dash_lengths: vec![2.0, -1.0], ..line };
+        assert_eq!(hatch_lines(&sq, &[dashed]).unwrap().len(), 40);
     }
 
     #[test]
