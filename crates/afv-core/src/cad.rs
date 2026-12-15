@@ -30,6 +30,11 @@ struct Text {
 pub struct Cad {
     /// Linienzüge je Farbe (0xRRGGBB): Liste von Punktfolgen.
     paths: Vec<(u32, Vec<Vec<(f64, f64)>>)>,
+    /// Gefüllte Flächen (SOLID, Volltonschraffur) je Farbe, gerade/ungerade gefüllt.
+    fills: Vec<(u32, Vec<Vec<(f64, f64)>>)>,
+    /// Alle Punkte für die Ausdehnung (ohne Ausreißer, siehe `bounds`).
+    xs: Vec<f64>,
+    ys: Vec<f64>,
     texts: Vec<Text>,
     min: (f64, f64),
     max: (f64, f64),
@@ -55,6 +60,9 @@ impl Cad {
     fn from_doc(doc: &CadDocument) -> Result<Cad, String> {
         let mut c = Cad {
             paths: Vec::new(),
+            fills: Vec::new(),
+            xs: Vec::new(),
+            ys: Vec::new(),
             texts: Vec::new(),
             min: (f64::MAX, f64::MAX),
             max: (f64::MIN, f64::MIN),
@@ -65,9 +73,12 @@ impl Cad {
         for e in doc.model_space_entities() {
             c.entity(doc, e, 0);
         }
-        if c.min.0 > c.max.0 {
+        if c.xs.is_empty() {
             return Err("Die Zeichnung enthält im Modellbereich nichts Darstellbares".into());
         }
+        (c.min, c.max) = bounds(&c.xs, &c.ys);
+        c.xs = Vec::new();
+        c.ys = Vec::new();
         // Rand von 2 %, damit Linien am Rand nicht angeschnitten werden.
         let m = ((c.max.0 - c.min.0).max(c.max.1 - c.min.1) * 0.02).max(1e-9);
         c.min = (c.min.0 - m, c.min.1 - m);
@@ -123,6 +134,24 @@ impl Cad {
                         self.entity(doc, sub, depth + 1);
                     }
                 }
+            }
+            EntityType::Hatch(h) if h.is_solid => {
+                let Some(color) = Cad::color(doc, e) else { return };
+                let mirror = h.normal.z < 0.0;
+                let rings: Vec<Vec<(f64, f64)>> = h
+                    .paths
+                    .iter()
+                    .map(|p| boundary(p).into_iter().map(|(x, y)| (if mirror { -x } else { x }, y)).collect::<Vec<_>>())
+                    .filter(|r| r.len() > 2)
+                    .collect();
+                self.fill(color, rings);
+            }
+            EntityType::Solid(so) => {
+                let Some(color) = Cad::color(doc, e) else { return };
+                let m = if so.normal.z < 0.0 { -1.0 } else { 1.0 };
+                // Ecken 1, 2, 4, 3 ergeben das Viereck (DXF-Reihenfolge).
+                let ring = [so.first_corner, so.second_corner, so.fourth_corner, so.third_corner].iter().map(|v| (v.x * m, v.y)).collect();
+                self.fill(color, vec![ring]);
             }
             EntityType::AttributeDefinition(_) | EntityType::Viewport(_) | EntityType::Ray(_) | EntityType::XLine(_) => {}
             _ => {
@@ -197,10 +226,24 @@ impl Cad {
         }
     }
 
+    fn fill(&mut self, color: u32, rings: Vec<Vec<(f64, f64)>>) {
+        if rings.is_empty() || rings.iter().flatten().any(|p| !p.0.is_finite() || !p.1.is_finite()) {
+            return;
+        }
+        for &(x, y) in rings.iter().flatten() {
+            self.include(x, y);
+        }
+        self.points += rings.iter().map(Vec::len).sum::<usize>();
+        match self.fills.iter_mut().find(|(c, _)| *c == color) {
+            Some((_, list)) => list.extend(rings),
+            None => self.fills.push((color, rings)),
+        }
+    }
+
     fn include(&mut self, x: f64, y: f64) {
         if x.is_finite() && y.is_finite() && x.abs() < 1e15 && y.abs() < 1e15 {
-            self.min = (self.min.0.min(x), self.min.1.min(y));
-            self.max = (self.max.0.max(x), self.max.1.max(y));
+            self.xs.push(x);
+            self.ys.push(y);
         }
     }
 
@@ -223,6 +266,16 @@ impl Cad {
             -self.min.0,
             self.max.1
         );
+        for (color, list) in &self.fills {
+            let _ = write!(s, r##"<path fill="#{color:06x}" fill-rule="evenodd" stroke="none" d=""##);
+            for pts in list {
+                for (k, (x, y)) in pts.iter().enumerate() {
+                    let _ = write!(s, "{}{x} {y}", if k == 0 { 'M' } else { 'L' });
+                }
+                s.push('Z');
+            }
+            s.push_str(r#""/>"#);
+        }
         for (color, list) in &self.paths {
             let _ = write!(s, r##"<path stroke="#{color:06x}" d=""##);
             for pts in list {
@@ -254,6 +307,105 @@ impl Cad {
     pub fn render(&self, w: u32, h: u32) -> Result<Vec<u8>, String> {
         Svg::from_data(self.svg(w).as_bytes(), None)?.render(w, h)
     }
+}
+
+/// Ausdehnung ohne vereinzelte Ausreißer: Fern liegende Einzelpunkte (vergessene Objekte weit
+/// außerhalb) würden die Zeichnung sonst winzig machen. Maßgeblich ist das Fenster um 1.–99. Perzentil,
+/// um ein Viertel seiner Größe erweitert; darin liegende Punkte bestimmen den Rahmen. Dazu 2 % Rand.
+fn bounds(xs: &[f64], ys: &[f64]) -> ((f64, f64), (f64, f64)) {
+    let window = |v: &[f64]| -> (f64, f64) {
+        let mut v = v.to_vec();
+        let n = v.len();
+        if n < 200 {
+            return (f64::MIN, f64::MAX);
+        }
+        let lo = *v.select_nth_unstable_by(n / 100, f64::total_cmp).1;
+        let hi = *v.select_nth_unstable_by(n - 1 - n / 100, f64::total_cmp).1;
+        let r = (hi - lo).max(1e-9) * 0.25;
+        (lo - r, hi + r)
+    };
+    let (wx, wy) = (window(xs), window(ys));
+    let (mut min, mut max) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for (&x, &y) in xs.iter().zip(ys) {
+        if x >= wx.0 && x <= wx.1 && y >= wy.0 && y <= wy.1 {
+            min = (min.0.min(x), min.1.min(y));
+            max = (max.0.max(x), max.1.max(y));
+        }
+    }
+    let m = ((max.0 - min.0).max(max.1 - min.1) * 0.02).max(1e-9);
+    ((min.0 - m, min.1 - m), (max.0 + m, max.1 + m))
+}
+
+/// Rand einer Schraffur als Punktfolge. Bögen im Uhrzeigersinn sind mit verneinten Winkeln
+/// gespeichert (DXF-Konvention); Splines werden über ihre Kontrollpunkte angenähert.
+fn boundary(p: &acadrust::entities::BoundaryPath) -> Vec<(f64, f64)> {
+    use acadrust::entities::BoundaryEdge as E;
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let arc = |out: &mut Vec<(f64, f64)>, a0: f64, a1: f64, ccw: bool, at: &dyn Fn(f64) -> (f64, f64)| {
+        let (a0, a1) = if ccw { (a0, a1) } else { (-a0, -a1) };
+        let mut sweep = if ccw { a1 - a0 } else { a0 - a1 };
+        sweep = sweep.rem_euclid(std::f64::consts::TAU);
+        if sweep < 1e-9 {
+            sweep = std::f64::consts::TAU;
+        }
+        let n = ((sweep / (std::f64::consts::PI / 36.0)).ceil() as usize).clamp(2, 144);
+        let dir = if ccw { 1.0 } else { -1.0 };
+        out.extend((0..=n).map(|k| at(a0 + dir * sweep * k as f64 / n as f64)));
+    };
+    for e in &p.edges {
+        match e {
+            E::Line(l) => out.extend([(l.start.x, l.start.y), (l.end.x, l.end.y)]),
+            E::CircularArc(c) => {
+                let (cx, cy, r) = (c.center.x, c.center.y, c.radius);
+                arc(&mut out, c.start_angle, c.end_angle, c.counter_clockwise, &|t| (cx + r * t.cos(), cy + r * t.sin()));
+            }
+            E::EllipticArc(el) => {
+                let (cx, cy) = (el.center.x, el.center.y);
+                let (mx, my) = (el.major_axis_endpoint.x, el.major_axis_endpoint.y);
+                let k = el.minor_axis_ratio;
+                arc(&mut out, el.start_angle, el.end_angle, el.counter_clockwise, &|t| {
+                    (cx + mx * t.cos() - my * k * t.sin(), cy + my * t.cos() + mx * k * t.sin())
+                });
+            }
+            E::Spline(sp) => out.extend(sp.control_points.iter().map(|v| (v.x, v.y))),
+            E::Polyline(pl) => {
+                let v = &pl.vertices;
+                let segs = if pl.is_closed { v.len() } else { v.len().saturating_sub(1) };
+                for i in 0..segs {
+                    let (a, b) = (v[i], v[(i + 1) % v.len()]);
+                    bulge(&mut out, (a.x, a.y), (b.x, b.y), a.z);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Polyliniensegment mit Wölbung (bulge = tan(Öffnungswinkel / 4)) als Punktfolge, ohne Endpunkt
+/// bei gerader Strecke außer dem Start.
+fn bulge(out: &mut Vec<(f64, f64)>, a: (f64, f64), b: (f64, f64), bulge: f64) {
+    if bulge.abs() < 1e-9 {
+        out.extend([a, b]);
+        return;
+    }
+    let theta = 4.0 * bulge.atan();
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let chord = (dx * dx + dy * dy).sqrt();
+    if chord < 1e-12 {
+        return;
+    }
+    let r = chord / (2.0 * (theta / 2.0).sin());
+    // Mittelpunkt: von der Sehnenmitte senkrecht um r·cos(θ/2) versetzt.
+    let h = r * (theta / 2.0).cos();
+    let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    let (cx, cy) = (mx - h * dy / chord, my + h * dx / chord);
+    let a0 = (a.1 - cy).atan2(a.0 - cx);
+    let n = ((theta.abs() / (std::f64::consts::PI / 36.0)).ceil() as usize).clamp(2, 144);
+    let rr = r.abs();
+    out.extend((0..=n).map(|k| {
+        let t = a0 + theta * k as f64 / n as f64;
+        (cx + rr * t.cos(), cy + rr * t.sin())
+    }));
 }
 
 /// MTEXT-Steuerzeichen (nach dem Zerlegen bleiben sie im Text) und %%-Codes entfernen.
@@ -318,6 +470,26 @@ mod tests {
         std::fs::write(&p, "0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n").unwrap();
         assert!(Cad::open(&p).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bulge_half_circle() {
+        let mut v = Vec::new();
+        bulge(&mut v, (0.0, 0.0), (2.0, 0.0), 1.0);
+        // Halbkreis gegen den Uhrzeigersinn von (0,0) nach (2,0): Scheitel bei (1,-1).
+        let low = v.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+        assert!((low + 1.0).abs() < 1e-3, "{low}");
+        assert!((v.last().unwrap().0 - 2.0).abs() < 1e-9 && v.last().unwrap().1.abs() < 1e-9);
+    }
+
+    #[test]
+    fn outliers_ignored() {
+        let mut xs: Vec<f64> = (0..1000).map(|i| (i % 100) as f64).collect();
+        let mut ys: Vec<f64> = (0..1000).map(|i| (i / 10) as f64).collect();
+        xs.push(1e7);
+        ys.push(1e7);
+        let (min, max) = bounds(&xs, &ys);
+        assert!(max.0 < 110.0 && max.1 < 110.0 && min.0 > -10.0, "{min:?} {max:?}");
     }
 
     #[test]
