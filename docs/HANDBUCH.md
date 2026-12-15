@@ -56,8 +56,9 @@ Nachbardateien werden im Hintergrund vorgeladen; PDFs erscheinen erst grob, glei
 4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Im Kontextmenü stehen sie unter **Rasteransicht** als Zeilen × Spalten
 (1, 1 × 2, 1 × 3, 2 × 2, 2 × 3, 3 × 3), dazu 4 × 4 mit 16 Seiten; die aktive Ansicht ist abgehakt. Bei mehrseitigen Dokumenten sind es die Seiten der Datei, bei Fotos
 und einseitigen Dokumenten die nächsten Dateien vom gleichen Typ, jeweils mit Namen. Leertaste, Bild ↓ / ↑,
-Pfeiltasten und Mausrad blättern um eine ganze Ansicht; ein Klick zeigt die Seite bzw. Datei einzeln, **1**
-oder **Esc** kehrt zu einer Seite zurück.
+Pfeiltasten und Mausrad blättern um eine ganze Ansicht. Die Kachel unter dem Mauszeiger ist umrandet; ein Klick zeigt
+die Seite bzw. Datei einzeln, ein Doppelklick öffnet sie im Standardprogramm. Die Taste der Rasteransicht führt ab der
+aktuellen Seite zurück ins Raster; **1** oder **Esc** kehrt zu einer Seite zurück.
 
 **Video und Audio** spielen beim Öffnen sofort. Die **Leertaste** hält an und spielt weiter; ist die Datei zu
 Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur vorigen.

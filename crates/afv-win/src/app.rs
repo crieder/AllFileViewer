@@ -140,6 +140,8 @@ pub struct App {
     grid_wheel_acc: f32,
     /// Zeitpunkt des letzten Klicks auf eine Zelle (der Doppelklick danach öffnet keinen Editor).
     grid_click_at: Option<Instant>,
+    /// Mauszeiger über der Mehrfachansicht (für den Rahmen der Kachel darunter).
+    grid_hover: Option<(f32, f32)>,
     /// Wiedergabe von Video bzw. Audio des aktuellen Dokuments; `Err` = nicht möglich (kein neuer Versuch).
     player: Option<(DocId, Result<crate::media::Player, ()>)>,
     /// Gefundenes Update (Strg+U installiert es).
@@ -211,6 +213,7 @@ impl App {
             grid_hits: Vec::new(),
             grid_wheel_acc: 0.0,
             grid_click_at: None,
+            grid_hover: None,
             start_pressed: None,
             preview: None,
             preview_pending: false,
@@ -938,10 +941,11 @@ impl App {
             }
             WM_LBUTTONDBLCLK => {
                 let (x, y) = mouse_pos(lp);
-                // Klick auf Knopf, Filmstreifen oder Zelle der Mehrfachansicht hat schon
-                // WM_LBUTTONDOWN erledigt.
+                // Klick auf Knopf oder Filmstreifen hat schon WM_LBUTTONDOWN erledigt. Eine Kachel der
+                // Mehrfachansicht hat der erste Klick schon einzeln gezeigt: der Doppelklick öffnet
+                // diese Datei im Standardprogramm, ohne die Ansicht noch einmal zu wechseln.
                 let grid_click = self.grid_click_at.take().is_some_and(|t| t.elapsed() < Duration::from_millis(unsafe { GetDoubleClickTime() } as u64));
-                if !grid_click && !self.hit_overlay(x, y) {
+                if grid_click || !self.hit_overlay(x, y) {
                     self.edit();
                 }
             }
@@ -1030,6 +1034,10 @@ impl App {
                 }
             }
             WM_MOUSEMOVE => {
+                if self.drag.is_none() {
+                    let (x, y) = mouse_pos(lp);
+                    self.grid_hover_at(Some((x as f32, y as f32)));
+                }
                 if let Some((x0, y0)) = self.drag {
                     let (x, y) = mouse_pos(lp);
                     self.drag = Some((x, y));
@@ -1044,6 +1052,7 @@ impl App {
                     }
                 }
             }
+            WM_MOUSELEAVE => self.grid_hover_at(None),
             WM_LBUTTONUP => {
                 let (x, y) = mouse_pos(lp);
                 self.release(x, y);

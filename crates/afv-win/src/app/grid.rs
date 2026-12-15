@@ -181,6 +181,23 @@ impl App {
         self.open(p, None);
     }
 
+    /// Zeiger bewegt bzw. verlassen: Rahmen um die Kachel darunter nachführen.
+    pub(super) fn grid_hover_at(&mut self, at: Option<(f32, f32)>) {
+        let cell_of = |s: &Self, at: Option<(f32, f32)>| at.and_then(|(x, y)| s.grid_hits.iter().position(|(_, r)| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h));
+        let before = cell_of(self, self.grid_hover);
+        if at.is_some() && self.grid_hover.is_none() {
+            // Einmal je Eintritt anmelden, damit WM_MOUSELEAVE den Rahmen wieder entfernt.
+            let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 };
+            unsafe {
+                let _ = TrackMouseEvent(&mut t);
+            }
+        }
+        self.grid_hover = at;
+        if self.grid_mode().is_some() && cell_of(self, at) != before {
+            self.dirty = true;
+        }
+    }
+
     /// Klick auf eine Zelle: diese Seite bzw. Datei einzeln zeigen. true = verbraucht.
     pub(super) fn grid_click(&mut self, x: f32, y: f32) -> bool {
         if self.grid_mode().is_none() {
@@ -323,6 +340,12 @@ impl App {
                         hits.push((Cell::File(*i), *cell));
                     }
                 }
+            }
+        }
+        // Dezenter Rahmen um die Kachel unter dem Zeiger: ein Klick zeigt sie einzeln.
+        if let Some((x, y)) = self.grid_hover {
+            if let Some((_, r)) = hits.iter().find(|(_, r)| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
+                gpu.outline(rect(r.x + 0.5 * u, r.y + 0.5 * u, r.w - u, r.h - u), ACCENT, u);
             }
         }
         self.grid_hits = hits;

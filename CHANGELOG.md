@@ -1,17 +1,19 @@
 # Changelog
 
-## [Unveröffentlicht]
+## [1.0.1] – 2026-12-15
 
 ### Deutsch
 - Neue Tastenkürzel: Alt+Enter öffnet die Eigenschaften der Datei, Umschalt+Enter „Öffnen mit“, E zeigt die Datei markiert im Explorer.
 - Kontextmenü nach Gruppen geordnet: Öffnen, Ansicht, Datei, Standardviewer, Hilfe; jeder Eintrag zeigt sein Tastenkürzel.
 - Untermenü „Rasteransicht“ mit 1, 1 × 2, 1 × 3, 2 × 2, 2 × 3, 3 × 3 und neu 4 × 4 (16 Seiten); die aktive Ansicht ist abgehakt. Untermenü „Zoom“ mit Vergrößern, Verkleinern, Einpassen, Originalgröße und Seitenbreite.
+- Rasteransicht: Ein Klick auf eine Kachel zeigt diese Seite bzw. Datei einzeln, ein Doppelklick öffnet sie im Standardprogramm; die Kachel unter dem Mauszeiger bekommt einen dezenten Rahmen. Mit der Taste der Rasteransicht geht es ab der aktuellen Seite zurück ins Raster.
 - Das Über-Fenster (F1) listet die Tastenkürzel.
 
 ### English
 - New shortcuts: Alt+Enter opens the file properties, Shift+Enter "Open with", E shows the file selected in File Explorer.
 - Context menu grouped: open, view, file, default viewer, help; every item shows its shortcut.
 - Submenu "Rasteransicht" (grid view) with 1, 1 × 2, 1 × 3, 2 × 2, 2 × 3, 3 × 3 and new 4 × 4 (16 pages); the active view is checked. Submenu "Zoom" with zoom in, zoom out, fit, actual size and fit width.
+- Grid view: a click on a tile shows that page or file on its own, a double click opens it in the default app; the tile under the pointer gets a subtle frame. The grid key returns to the grid from the current page.
 - The About window (F1) lists the keyboard shortcuts.
 
 ## [1.0.0] – 2026-12-15
