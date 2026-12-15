@@ -537,7 +537,7 @@ impl App {
                 }
             }
             Output::UpdateAvailable(r) => {
-                self.toast(format!("Version {} ist verfügbar – Strg+U aktualisiert.", r.version));
+                self.toast_update(format!("Version {} ist verfügbar – Strg+U aktualisiert.", r.version));
                 self.update = Some(r);
             }
             Output::Notice { text, error } => {

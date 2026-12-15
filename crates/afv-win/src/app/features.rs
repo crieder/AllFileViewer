@@ -14,6 +14,8 @@ use crate::actions;
 pub const TIMER_TOAST: usize = 2;
 const TOAST_TIME: u32 = 2500;
 const ERROR_TIME: u32 = 6000;
+/// Update-Hinweis: kommt erst Sekunden nach dem Start, darf nicht übersehen werden.
+const UPDATE_TIME: u32 = 10_000;
 /// Größte Pixelzahl beim Kopieren eines Bildes in die Zwischenablage.
 const COPY_MAX_PX: u64 = 50_000_000;
 /// Auflösung beim Kopieren einer PDF-Seite.
@@ -66,18 +68,22 @@ impl App {
     }
 
     pub(super) fn toast(&mut self, msg: impl Into<String>) {
-        self.show_toast(msg.into(), false);
+        self.show_toast(msg.into(), false, TOAST_TIME);
+    }
+
+    pub(super) fn toast_update(&mut self, msg: impl Into<String>) {
+        self.show_toast(msg.into(), false, UPDATE_TIME);
     }
 
     /// Fehler nie als Dialog: Hinweis im Fenster, verschwindet von selbst oder mit ESC.
     pub(crate) fn toast_error(&mut self, msg: impl Into<String>) {
-        self.show_toast(msg.into(), true);
+        self.show_toast(msg.into(), true, ERROR_TIME);
     }
 
-    fn show_toast(&mut self, msg: String, error: bool) {
+    fn show_toast(&mut self, msg: String, error: bool, ms: u32) {
         self.toast = Some((msg, error));
         unsafe {
-            SetTimer(Some(self.hwnd), TIMER_TOAST, if error { ERROR_TIME } else { TOAST_TIME }, None);
+            SetTimer(Some(self.hwnd), TIMER_TOAST, ms, None);
         }
         self.dirty = true;
     }
