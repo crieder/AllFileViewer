@@ -18,6 +18,17 @@ quick-xml = "0.42"
 acadrust = { version = "=0.6.9", default-features = false }
 # OBJ (MIT), ohne ahash.
 tobj = { version = "4.0", default-features = false }
+# Prototyp: STEP über truck (Apache-2.0, git-Stand gepinnt), IFC über ifc-lite (MPL-2.0).
+truck-stepio = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", default-features = false, features = ["in"], optional = true }
+truck-meshalgo = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", default-features = false, features = ["tessellation"], optional = true }
+truck-assembly = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", optional = true }
+ifc-lite-core = { version = "=35.0.0", optional = true }
+ifc-lite-geometry = { version = "=35.0.0", optional = true }
+rustc-hash = { version = "2.1", optional = true }
 # Nur Features: Protokollaufrufe in jxl-oxide (tracing) und resvg (log) fallen im Release-Build weg.
 tracing = { version = "0.1", default-features = false, features = ["release_max_level_off"] }
 log = { version = "0.4", features = ["release_max_level_off"] }
+
+[features]
+step = ["dep:truck-stepio", "dep:truck-meshalgo", "dep:truck-assembly"]
+ifc = ["dep:ifc-lite-core", "dep:ifc-lite-geometry", "dep:rustc-hash"]

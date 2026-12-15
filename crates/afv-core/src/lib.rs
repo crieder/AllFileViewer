@@ -33,6 +33,10 @@ pub mod formats;
 pub mod grid;
 pub mod jxl;
 pub mod mesh;
+#[cfg(feature = "ifc")]
+mod mesh_ifc;
+#[cfg(feature = "step")]
+mod mesh_step;
 pub mod pdf;
 pub mod state;
 pub mod svg;

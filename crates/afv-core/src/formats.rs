@@ -111,7 +111,7 @@ static KINDS: [(Kind, &[&str]); 12] = [
     (Kind::Preview, PREVIEW_EXT),
     (Kind::Video, &["mp4", "m4v", "mov", "mkv", "avi", "wmv", "webm", "mpg", "mpeg", "m2ts", "mts", "3gp", "3g2", "asf"]),
     (Kind::Audio, &["mp3", "wav", "flac", "m4a", "aac", "wma", "ogg", "opus", "aiff", "aif", "amr"]),
-    (Kind::Model, &["stl", "3mf", "obj"]),
+    (Kind::Model, &["stl", "3mf", "obj", "stp", "step", "ifc"]),
     (Kind::Cad, &["dwg", "dxf", "skp", "f3d", "f3z", "dwf", "dwfx"]),
 ];
 

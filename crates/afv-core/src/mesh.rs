@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::Path;
 
 /// Höchstens so viele Dreiecke (10 Mio. ≈ 720 MB in der GPU).
-const MAX_TRIS: usize = 10_000_000;
+pub(crate) const MAX_TRIS: usize = 10_000_000;
 
 pub struct Mesh {
     /// Je Ecke: x, y, z, nx, ny, nz.
@@ -18,7 +18,7 @@ pub struct Mesh {
     pub size: [f32; 3],
 }
 
-type Tri = [[f32; 3]; 3];
+pub(crate) type Tri = [[f32; 3]; 3];
 
 pub fn load(path: &Path) -> Result<Mesh, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -26,6 +26,20 @@ pub fn load(path: &Path) -> Result<Mesh, String> {
         load_3mf(path)?
     } else if ext == "obj" {
         load_obj(path)?
+    } else if matches!(ext.as_str(), "stp" | "step") {
+        #[cfg(feature = "step")]
+        {
+            crate::mesh_step::load(path)?
+        }
+        #[cfg(not(feature = "step"))]
+        return Err("STEP wird in diesem Build nicht unterstützt".into());
+    } else if ext == "ifc" {
+        #[cfg(feature = "ifc")]
+        {
+            crate::mesh_ifc::load(path)?
+        }
+        #[cfg(not(feature = "ifc"))]
+        return Err("IFC wird in diesem Build nicht unterstützt".into());
     } else {
         let data = std::fs::read(path).map_err(|e| e.to_string())?;
         parse_stl(&data)?
