@@ -21,6 +21,10 @@ if (-not (Test-Path $stamp) -or (Get-Content $stamp) -ne $PdfiumTag) {
     Set-Content $stamp $PdfiumTag
 }
 
+# Warnungen sind Fehler (VM- und Release-Build): eine Warnung kann ein echter Fehler sein, etwa ein
+# nicht importierter Name, der in einem match zur Bindung wird und alle folgenden Zweige schluckt.
+# Fremde Crates betrifft das nicht, cargo deckelt ihre Lints.
+$env:RUSTFLAGS = '-D warnings'
 # cargo schreibt Fortschritt nach stderr; über cmd aufrufen, sonst bricht PowerShell 5 bei 'Stop' ab.
 if (-not $SkipTests) { cmd /c "cargo test -p afv-core --release 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
 cmd /c "cargo build -p afv-win --release 2>&1"
