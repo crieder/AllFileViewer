@@ -389,11 +389,17 @@ impl Reader<'_> {
         let doc = self.doc;
         match e {
             EntityType::Insert(i) => {
-                let Some((color, _)) = self.style(e) else { return };
+                // Auf ausgeblendetem Layer verschwindet der ganze Block; tiefer verschachtelte Blöcke
+                // zeigen ihre Inhalte nach deren eigenen Layern.
+                let style = self.style(e);
+                if style.is_none() && depth == 0 {
+                    return;
+                }
                 for sub in i.explode_from_document(doc) {
                     self.entity(g, &sub, depth + 1);
                 }
-                for a in &i.attributes {
+                for a in i.attributes.iter().filter(|_| style.is_some()) {
+                    let color = style.map_or(0, |s| s.0);
                     let at = if a.horizontal_alignment == acadrust::entities::HorizontalAlignment::Left { a.insertion_point } else { a.alignment_point };
                     text(g, at, a.height, a.rotation, "start", &a.value, color);
                 }
@@ -576,7 +582,9 @@ fn hatch_lines(rings: &[Vec<P>], pattern: &[acadrust::entities::HatchPatternLine
         }
         let s: Vec<f64> = corners.iter().map(|c| (n.0 * (c.0 - b.0) + n.1 * (c.1 - b.1)) / step).collect();
         let (k0, k1) = (s.iter().copied().fold(f64::MAX, f64::min).floor() as i64, s.iter().copied().fold(f64::MIN, f64::max).ceil() as i64);
-        if (k1 - k0) as usize > MAX_HATCH {
+        // Rechenaufwand begrenzen: jede Linie wird mit jeder Randkante geschnitten.
+        let edges: usize = rings.iter().map(Vec::len).sum();
+        if (k1 - k0) as usize > MAX_HATCH || (k1 - k0) as usize * edges > 20_000_000 {
             return None;
         }
         let period: f64 = pl.dash_lengths.iter().map(|x| x.abs()).sum();
