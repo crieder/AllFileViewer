@@ -21,7 +21,8 @@ pub fn event(what: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(target) {
         use std::io::Write;
         let raster = std::env::var("AFV_RASTER").unwrap_or_default();
-        let _ = writeln!(f, "{what}{raster}	{ms:.1}	{file}");
+        // Eine Zeile in einem Schreibaufruf, sonst mischen sich Ereignisse aus zwei Threads.
+        let _ = f.write_all(format!("{what}{raster}\t{ms:.1}\t{file}\n").as_bytes());
     }
 }
 

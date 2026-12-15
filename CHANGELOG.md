@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unveröffentlicht]
+
+### Deutsch
+- ESC beendet auch nach einem einzelnen Druck auf Alt sofort. Bisher hielt Alt das Fenster im Menümodus, und das erste ESC beendete nur diesen.
+- Messung: Die Regressionsschranke vergleicht im selben Lauf abwechselnd mit dem Vorgänger, nach einer Ruhephase des Rechners; Messzeilen aus zwei Threads mischen sich nicht mehr.
+
+### English
+- Esc now quits right away even after a single press of Alt, which used to leave the window in menu mode so that the first Esc only left that mode.
+- Measurement: the regression gate compares against the previous build alternately in the same run, after the machine has settled; measurement lines from two threads no longer mix.
+
 ## [0.1.0-rc.2] – 2026-12-15
 
 ### Deutsch

@@ -926,6 +926,9 @@ impl App {
                     return None;
                 }
             }
+            // Alt allein antippen öffnet kein Menü: sonst wartet das Fenster im Menümodus und das
+            // nächste ESC beendet nur diesen statt den Viewer. Alt+Leertaste (Systemmenü) bleibt.
+            WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_KEYMENU as usize && lp.0 == 0 => return Some(LRESULT(0)),
             // Alt+Ziffer (Verschieben) ohne Warnton für eine fehlende Menü-Kurztaste.
             WM_SYSCHAR if (0x31..=0x39).contains(&wp.0) => {}
             WM_CHAR if self.search.is_some() => {
