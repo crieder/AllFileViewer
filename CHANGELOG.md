@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.0] – unveröffentlicht
+## [1.1.0] – 2026-12-15
 
 ### Deutsch
 - DWG- und DXF-Zeichnungen (DWG von R12 bis 2018): Der Modellbereich wird gezeichnet, mit Layerfarben, Blöcken, Bemaßungen, Texten und Volltonschraffuren; Linien bleiben bei jedem Zoom fein. Ausgeblendete und gefrorene Layer bleiben unsichtbar.
