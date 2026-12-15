@@ -1,5 +1,5 @@
 //! Prüfwerkzeug für CAD-Dateien (nur Entwicklung, nicht im Paket):
-//! `cargo run --release -p afv-core --example cadprobe -- <Ausgabeordner> <Dateien…>`
+//! `cargo run --release -p afv-core --example cadprobe -- <Ausgabeordner> <Dateien oder Ordner…>`
 //! Zeichnet jede DWG/DXF in 1600 px als BMP, schreibt eingebettete Vorschaubilder heraus
 //! und meldet Zeiten und Fehler je Datei.
 
@@ -29,8 +29,18 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let out = PathBuf::from(args.next().expect("Ausgabeordner"));
     std::fs::create_dir_all(&out).unwrap();
-    for f in args {
-        let p = Path::new(&f);
+    // Ordner werden aufgelöst (cmd erweitert keine Platzhalter).
+    let mut files: Vec<PathBuf> = Vec::new();
+    for a in args {
+        let p = PathBuf::from(a);
+        match std::fs::read_dir(&p) {
+            Ok(rd) => files.extend(rd.flatten().map(|e| e.path()).filter(|p| p.is_file())),
+            Err(_) => files.push(p),
+        }
+    }
+    files.sort();
+    for f in &files {
+        let p = f.as_path();
         let name = p.file_name().unwrap().to_string_lossy().to_string();
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         let data = std::fs::read(p).unwrap_or_default();
