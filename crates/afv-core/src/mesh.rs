@@ -35,7 +35,10 @@ pub fn load_tris(path: &Path) -> Result<Vec<Tri>, String> {
         "stp" | "step" => crate::mesh_step::load(path),
         #[cfg(feature = "ifc")]
         "ifc" => crate::mesh_ifc::load(path),
-        "stp" | "step" | "ifc" => Err("Dieses Format liest das Hilfsprogramm afv-cad".into()),
+        #[cfg(not(feature = "step"))]
+        "stp" | "step" => Err("Dieses Format liest das Hilfsprogramm afv-cad".into()),
+        #[cfg(not(feature = "ifc"))]
+        "ifc" => Err("Dieses Format liest das Hilfsprogramm afv-cad".into()),
         _ => parse_stl(&std::fs::read(path).map_err(|e| e.to_string())?),
     }
 }
