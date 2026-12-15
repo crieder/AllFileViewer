@@ -5,7 +5,7 @@ use ifc_lite_core::{has_geometry_by_name, EntityDecoder, EntityScanner};
 use ifc_lite_geometry::GeometryRouter;
 use rustc_hash::FxHashMap;
 
-use super::Tri;
+use crate::mesh::{Tri, MAX_TRIS};
 
 pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
     let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -36,7 +36,7 @@ pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
             Some([*p.get(i)?, *p.get(i + 1)?, *p.get(i + 2)?])
         };
         for f in mesh.indices.chunks_exact(3) {
-            if tris.len() >= super::MAX_TRIS {
+            if tris.len() >= MAX_TRIS {
                 return Err("Modell zu groß".into());
             }
             if let (Some(a), Some(b), Some(c)) = (at(f[0]), at(f[1]), at(f[2])) {

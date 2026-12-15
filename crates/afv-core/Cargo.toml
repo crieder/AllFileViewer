@@ -19,7 +19,7 @@ acadrust = { version = "=0.6.9", default-features = false }
 # OBJ (MIT), ohne ahash.
 tobj = { version = "4.0", default-features = false }
 # Prototyp: STEP über truck (Apache-2.0, git-Stand gepinnt), IFC über ifc-lite (MPL-2.0).
-truck-stepio = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", default-features = false, features = ["in"], optional = true }
+truck-stepio = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", default-features = false, features = ["in", "derive"], optional = true }
 truck-meshalgo = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", default-features = false, features = ["tessellation"], optional = true }
 truck-assembly = { git = "https://github.com/ricosjp/truck", rev = "f635820ab7e4bbdaeaf8eca44586fd7ef6b8d0c4", optional = true }
 ifc-lite-core = { version = "=35.0.0", optional = true }

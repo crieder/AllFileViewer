@@ -6,7 +6,7 @@ use truck_assembly::assy::*;
 use truck_meshalgo::prelude::*;
 use truck_stepio::r#in::{convert::*, *};
 
-use super::Tri;
+use crate::mesh::{Tri, MAX_TRIS};
 
 pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
@@ -43,7 +43,7 @@ pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
             for poly in p.terminal_node().shape().iter().flatten() {
                 let pos = poly.positions();
                 for t in poly.faces().triangle_iter() {
-                    if tris.len() >= super::MAX_TRIS {
+                    if tris.len() >= MAX_TRIS {
                         return Err("Modell zu groß".into());
                     }
                     let q = |i: usize| {
