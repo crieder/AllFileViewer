@@ -28,6 +28,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod update;
 
 pub mod archive;
+pub mod cad;
 pub mod formats;
 pub mod grid;
 pub mod jxl;
@@ -36,5 +37,6 @@ pub mod pdf;
 pub mod state;
 pub mod svg;
 pub mod text;
+pub mod thumb;
 pub mod view;
 pub mod wave;

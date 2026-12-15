@@ -1,5 +1,5 @@
 //! Dokument-Thread: alle seitenweisen Formate (PDF, SVG, JPEG XL, ZIP/CBZ, Text, Markdown,
-//! Video als erstes Bild, Audio als Wellenform); 3D-Modelle werden hier nur gelesen.
+//! Video als erstes Bild, Audio als Wellenform, CAD-Zeichnungen); 3D-Modelle werden hier nur gelesen.
 //!
 //! Jedes Dokument liefert Seitengrößen in Punkt und rendert eine Seite in beliebiger
 //! Pixelgröße. So teilen sich alle Formate Vorladen, „grob, dann scharf“ und Zoom.
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use afv_core::archive::{Archive, image_size};
+use afv_core::cad::Cad;
 use afv_core::formats::Kind;
 use afv_core::jxl::Jxl;
 use afv_core::pdf::{Document, Pdfium};
@@ -42,14 +43,16 @@ enum Paged<'a> {
     /// ZIP mit Bildern als Seiten.
     Archive(Archive),
     Text(TextDoc),
-    /// Erstes Videobild.
+    /// Erstes Videobild, eingebettetes CAD-Vorschaubild.
     Frame(IWICBitmap),
+    /// DWG/DXF, als Vektor bei jeder Größe neu gezeichnet.
+    Cad(Cad),
     Audio(Audio),
 }
 
 impl Paged<'_> {
     fn needs_wic(&self) -> bool {
-        !matches!(self, Paged::Pdf(_) | Paged::Svg(_) | Paged::Audio(_))
+        !matches!(self, Paged::Pdf(_) | Paged::Svg(_) | Paged::Audio(_) | Paged::Cad(_))
     }
 }
 
@@ -211,6 +214,33 @@ fn open<'a>(
             let bmp = unsafe { f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppPBGRA, w * 4, &data).map_err(err)? };
             (Paged::Frame(bmp), vec![px(w, h)], info)
         }
+        Kind::Cad => {
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            // DWG/DXF zeichnen; scheitert das, bleibt das eingebettete Vorschaubild.
+            let drawn = if matches!(ext.as_str(), "dwg" | "dxf") { Some(Cad::open(path)) } else { None };
+            match drawn {
+                Some(Ok(c)) => {
+                    let (w, h) = c.size();
+                    let info = vec![("Format".into(), format!("{} {}", ext.to_uppercase(), c.version)), ("Layer".into(), c.layers.to_string())];
+                    (Paged::Cad(c), vec![(w * PT_PER_PX, h * PT_PER_PX)], info)
+                }
+                drawn => {
+                    let f = wic.ok_or("WIC nicht verfügbar")?;
+                    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+                    let Some(img) = afv_core::thumb::extract(&ext, &data) else {
+                        return Err(match drawn {
+                            Some(Err(e)) => e,
+                            _ => "Kein Vorschaubild in der Datei".into(),
+                        });
+                    };
+                    let src = decode_bytes(f, &img, "vorschau")?;
+                    // Eigene Kopie der Pixel, damit `img` gehen darf.
+                    let bmp = unsafe { f.CreateBitmapFromSource(&src, WICBitmapCacheOnLoad).map_err(err)? };
+                    let (w, h) = source_dims(&bmp.cast().map_err(err)?).map_err(err)?;
+                    (Paged::Frame(bmp), vec![px(w, h)], vec![("Ansicht".into(), "Vorschaubild".into())])
+                }
+            }
+        }
         Kind::Audio => {
             let a = Audio::start(path, doc, sink.clone())?;
             (Paged::Audio(a), vec![px(WAVE_PX.0, WAVE_PX.1)], Vec::new())
@@ -225,6 +255,7 @@ fn render(p: &mut Paged<'_>, page: usize, w: u32, h: u32, wic: Option<&IWICImagi
     match p {
         Paged::Pdf(d) => d.render(page, w, h).map(|data| (w, h, data)),
         Paged::Svg(s) => s.render(w, h).map(|data| (w, h, data)),
+        Paged::Cad(c) => c.render(w, h).map(|data| (w, h, data)),
         Paged::Text(t) => t.render(f()?, page, w, h).map(|data| (w, h, data)).map_err(err),
         Paged::Jxl(r) => {
             let f = f()?;

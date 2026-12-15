@@ -1,4 +1,4 @@
-//! 3D-Modelle (STL binär und ASCII, 3MF) als Dreiecksliste für die GPU.
+//! 3D-Modelle (STL binär und ASCII, 3MF, OBJ) als Dreiecksliste für die GPU.
 //!
 //! Ergebnis: je Ecke Position und Flächennormale (6 × f32), auf eine Einheitskugel um den
 //! Ursprung normiert, damit die Ansicht ohne weitere Angaben passt.
@@ -24,11 +24,36 @@ pub fn load(path: &Path) -> Result<Mesh, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let tris = if ext == "3mf" {
         load_3mf(path)?
+    } else if ext == "obj" {
+        load_obj(path)?
     } else {
         let data = std::fs::read(path).map_err(|e| e.to_string())?;
         parse_stl(&data)?
     };
     build(tris)
+}
+
+/// OBJ über tobj, in Dreiecke zerlegt; Materialien und Texturen bleiben außen vor.
+fn load_obj(path: &Path) -> Result<Vec<Tri>, String> {
+    let opt = tobj::LoadOptions { triangulate: true, ignore_points: true, ignore_lines: true, ..Default::default() };
+    let (models, _) = tobj::load_obj(path, &opt).map_err(|e| format!("OBJ nicht lesbar: {e}"))?;
+    let mut tris = Vec::new();
+    for m in &models {
+        let p = &m.mesh.positions;
+        let at = |i: u32| -> Option<[f32; 3]> {
+            let i = i as usize * 3;
+            Some([*p.get(i)?, *p.get(i + 1)?, *p.get(i + 2)?])
+        };
+        for f in m.mesh.indices.chunks_exact(3) {
+            if tris.len() >= MAX_TRIS {
+                return Err("Modell zu groß".into());
+            }
+            if let (Some(a), Some(b), Some(c)) = (at(f[0]), at(f[1]), at(f[2])) {
+                tris.push([a, b, c]);
+            }
+        }
+    }
+    Ok(tris)
 }
 
 /// STL: binär, wenn die Länge zur Dreieckszahl im Kopf passt, sonst ASCII.
@@ -278,6 +303,17 @@ mod tests {
     }
 
     const T: Tri = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 20.0, 0.0]];
+
+    #[test]
+    fn obj_quad_becomes_two_triangles() {
+        let dir = std::env::temp_dir().join(format!("afv-obj-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("q.obj");
+        std::fs::write(&p, "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n").unwrap();
+        let m = load(&p);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(m.unwrap().triangles, 2);
+    }
 
     #[test]
     fn stl_binary_and_ascii() {

@@ -17,9 +17,14 @@ pub struct Svg {
 impl Svg {
     pub fn open(path: &Path) -> Result<Svg, String> {
         let data = std::fs::read(path).map_err(|e| e.to_string())?;
-        let opt = Options { resources_dir: path.parent().map(Path::to_path_buf), ..Options::default() };
+        Svg::from_data(&data, path.parent())
+    }
+
+    /// SVG aus dem Speicher; `dir` löst relative Verweise auf (Bilder).
+    pub fn from_data(data: &[u8], dir: Option<&Path>) -> Result<Svg, String> {
+        let opt = Options { resources_dir: dir.map(Path::to_path_buf), ..Options::default() };
         let tree = FONTS
-            .with(|fonts| Tree::from_data(&data, &opt, &Resolvers { font: fonts, ..Resolvers::default() }))
+            .with(|fonts| Tree::from_data(data, &opt, &Resolvers { font: fonts, ..Resolvers::default() }))
             .map_err(|e| format!("SVG nicht lesbar: {e}"))?;
         Ok(Svg { tree })
     }

@@ -21,8 +21,10 @@ pub enum Kind {
     Video,
     /// Audio: Wellenform (Media Foundation).
     Audio,
-    /// 3D-Modell (STL, 3MF), mit der Maus drehbar.
+    /// 3D-Modell (STL, 3MF, OBJ), mit der Maus drehbar.
     Model,
+    /// CAD: DWG und DXF gezeichnet, sonst (SKP, F3D, DWF) das eingebettete Vorschaubild.
+    Cad,
 }
 
 impl Kind {
@@ -33,7 +35,7 @@ impl Kind {
 
     /// Vektorinhalte werden beim Zoomen neu und scharf gerendert, auch über 100 %.
     pub fn is_vector(self) -> bool {
-        matches!(self, Kind::Pdf | Kind::Svg | Kind::Text | Kind::Markdown | Kind::Audio)
+        matches!(self, Kind::Pdf | Kind::Svg | Kind::Text | Kind::Markdown | Kind::Audio | Kind::Cad)
     }
 }
 
@@ -64,7 +66,7 @@ impl Kind {
             Kind::Preview => Group::Office,
             Kind::Video => Group::Video,
             Kind::Audio => Group::Audio,
-            Kind::Model => Group::Model,
+            Kind::Model | Kind::Cad => Group::Model,
         }
     }
 
@@ -98,7 +100,7 @@ const TEXT_EXT: &[&str] = &[
 ];
 
 /// Endungen je Art; die erste passende Liste gilt.
-static KINDS: [(Kind, &[&str]); 11] = [
+static KINDS: [(Kind, &[&str]); 12] = [
     (Kind::Pdf, &["pdf"]),
     (Kind::Svg, &["svg", "svgz"]),
     (Kind::Jxl, &["jxl"]),
@@ -109,7 +111,8 @@ static KINDS: [(Kind, &[&str]); 11] = [
     (Kind::Preview, PREVIEW_EXT),
     (Kind::Video, &["mp4", "m4v", "mov", "mkv", "avi", "wmv", "webm", "mpg", "mpeg", "m2ts", "mts", "3gp", "3g2", "asf"]),
     (Kind::Audio, &["mp3", "wav", "flac", "m4a", "aac", "wma", "ogg", "opus", "aiff", "aif", "amr"]),
-    (Kind::Model, &["stl", "3mf"]),
+    (Kind::Model, &["stl", "3mf", "obj"]),
+    (Kind::Cad, &["dwg", "dxf", "skp", "f3d", "f3z", "dwf", "dwfx"]),
 ];
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
@@ -158,6 +161,8 @@ mod tests {
         assert_eq!(kind_of(Path::new("a/B.PDF")), Some(Kind::Pdf));
         assert_eq!(kind_of(Path::new("x.JPG")), Some(Kind::Image));
         assert_eq!(kind_of(Path::new("x.txt")), Some(Kind::Text));
+        assert_eq!(kind_of(Path::new("Plan.DWG")), Some(Kind::Cad));
+        assert_eq!(kind_of(Path::new("a.dwfx")), Some(Kind::Cad));
         assert_eq!(kind_of(Path::new("x.json")), Some(Kind::Text));
         assert_eq!(kind_of(Path::new("x.md")), Some(Kind::Markdown));
         assert_eq!(kind_of(Path::new("x.cbz")), Some(Kind::Archive));
