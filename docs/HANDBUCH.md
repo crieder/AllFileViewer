@@ -42,7 +42,7 @@ angesehene Datei an derselben Stelle.
 |---|---|
 | → / ←, Wischen nach links/rechts | nächste / vorige Datei im Ordner (Reihenfolge wie im Explorer-Fenster) |
 | Bild ↓ / Bild ↑, Leertaste, Umschalt+Leertaste | in der Datei blättern; am Ende weiter zur nächsten Datei |
-| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht, 1 zurück zu einer Seite (siehe unten) |
+| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht, 1 zurück zu einer Seite (siehe unten); 4 × 4 im Kontextmenü |
 | Strg+Mausrad, Spreizgeste, + / − | Zoom |
 | Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite |
 | Pos1 / Ende | Anfang / Ende der Datei |
@@ -53,7 +53,8 @@ angesehene Datei an derselben Stelle.
 Nachbardateien werden im Hintergrund vorgeladen; PDFs erscheinen erst grob, gleich danach scharf.
 
 **Mehrfachansicht:** Die Tasten 2, 3, 4, 6, 8 und 9 zeigen so viele Seiten gleichzeitig (2 und 3 nebeneinander,
-4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Bei mehrseitigen Dokumenten sind es die Seiten der Datei, bei Fotos
+4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Im Kontextmenü stehen sie unter **Rasteransicht** als Zeilen × Spalten
+(1, 1 × 2, 1 × 3, 2 × 2, 2 × 3, 3 × 3), dazu 4 × 4 mit 16 Seiten; die aktive Ansicht ist abgehakt. Bei mehrseitigen Dokumenten sind es die Seiten der Datei, bei Fotos
 und einseitigen Dokumenten die nächsten Dateien vom gleichen Typ, jeweils mit Namen. Leertaste, Bild ↓ / ↑,
 Pfeiltasten und Mausrad blättern um eine ganze Ansicht; ein Klick zeigt die Seite bzw. Datei einzeln, **1**
 oder **Esc** kehrt zu einer Seite zurück.
@@ -71,7 +72,10 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (Windows-Dialog) |
 | F1 | Über AllFileViewer: Version, Impressum, Datenschutz, Lizenzen |
 | Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten) |
-| Rechtsklick | Kontextmenü des Explorers |
+| Umschalt+Enter | „Öffnen mit“ (anderes Programm wählen) |
+| Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
+| E | im Explorer anzeigen, die Datei ist markiert |
+| Rechtsklick | Kontextmenü: Öffnen, Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
 | R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren |
 

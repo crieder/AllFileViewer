@@ -44,6 +44,16 @@ const CMD_STRIP: usize = 11;
 const CMD_FULL: usize = 12;
 const CMD_DEFAULT: usize = 13;
 const CMD_ABOUT: usize = 14;
+const CMD_ZOOM_IN: usize = 15;
+const CMD_ZOOM_OUT: usize = 16;
+const CMD_FIT: usize = 17;
+const CMD_ACTUAL: usize = 18;
+const CMD_WIDTH: usize = 19;
+/// Rasteransicht: `CMD_GRID + Taste` (1 = Einzelansicht, 16 = 4 × 4 ohne eigene Taste).
+const CMD_GRID: usize = 100;
+/// Untermenü Rasteransicht: Taste, Beschriftung (Zeilen × Spalten), Kürzel.
+const GRID_MENU: [(u32, &str); 7] =
+    [(1, "1\t1"), (2, "1 × 2\t2"), (3, "1 × 3\t3"), (4, "2 × 2\t4"), (6, "2 × 3\t6"), (9, "3 × 3\t9"), (16, "4 × 4")];
 
 impl App {
     pub(super) fn cur_path(&self) -> Option<PathBuf> {
@@ -356,51 +366,112 @@ impl App {
         let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
         let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
         let default_label = format!("Für .{ext} als Standard festlegen …\tStrg+D");
-        let items: [(usize, &str, MENU_ITEM_FLAGS); 14] = [
+        // Gruppen: Öffnen, Ansicht, Datei, Standardviewer, Hilfe.
+        const SEP: usize = 0;
+        const GRID_SUB: usize = usize::MAX;
+        const ZOOM_SUB: usize = usize::MAX - 1;
+        let items: [(usize, &str, MENU_ITEM_FLAGS); 20] = [
             (CMD_EDIT, "Im Standardprogramm öffnen\tEnter", MF_STRING),
-            (CMD_OPEN_WITH, "Öffnen mit …", MF_STRING),
-            (CMD_DEFAULT, &default_label, MF_STRING),
-            (CMD_EXPLORER, "Im Explorer zeigen", MF_STRING),
-            (CMD_COPY, "Kopieren\tStrg+C", MF_STRING),
-            (CMD_COPY_PATH, "Pfad kopieren\tStrg+Umschalt+C", MF_STRING),
-            (CMD_ROT_RIGHT, "Rechts drehen\tR", MF_STRING),
-            (CMD_ROT_LEFT, "Links drehen\tUmschalt+R", MF_STRING),
-            (CMD_RECYCLE, "In den Papierkorb\tEntf", MF_STRING),
-            (CMD_PROPS, "Eigenschaften", MF_STRING),
+            (CMD_OPEN_WITH, "Öffnen mit …\tUmschalt+Enter", MF_STRING),
+            (SEP, "", MF_SEPARATOR),
+            (GRID_SUB, "Rasteransicht", MF_POPUP),
+            (ZOOM_SUB, "Zoom", MF_POPUP),
+            (CMD_FULL, "Vollbild\tF11", check(self.fullscreen.is_some())),
             (CMD_INFO, "Infoleiste\tI", check(self.show_info)),
             (CMD_STRIP, "Filmstreifen\tF", check(self.show_strip)),
-            (CMD_FULL, "Vollbild\tF11", check(self.fullscreen.is_some())),
+            (CMD_ROT_RIGHT, "Rechts drehen\tR", MF_STRING),
+            (CMD_ROT_LEFT, "Links drehen\tUmschalt+R", MF_STRING),
+            (SEP, "", MF_SEPARATOR),
+            (CMD_EXPLORER, "Im Explorer anzeigen\tE", MF_STRING),
+            (CMD_COPY, "Kopieren\tStrg+C", MF_STRING),
+            (CMD_COPY_PATH, "Pfad kopieren\tStrg+Umschalt+C", MF_STRING),
+            (CMD_RECYCLE, "In den Papierkorb\tEntf", MF_STRING),
+            (CMD_PROPS, "Eigenschaften\tAlt+Enter", MF_STRING),
+            (SEP, "", MF_SEPARATOR),
+            (CMD_DEFAULT, &default_label, MF_STRING),
+            (SEP, "", MF_SEPARATOR),
             (CMD_ABOUT, concat!("Über ", afv_core::product_name!(), " …\tF1"), MF_STRING),
         ];
+        let zoom: [(usize, &str); 5] = [
+            (CMD_ZOOM_IN, "Vergrößern\t+"),
+            (CMD_ZOOM_OUT, "Verkleinern\t−"),
+            (CMD_FIT, "Einpassen\tStrg+0"),
+            (CMD_ACTUAL, "Originalgröße\tStrg+1"),
+            (CMD_WIDTH, "Seitenbreite\tStrg+2"),
+        ];
+        let can_grid = self.cur().is_some_and(|d| d.kind.can_grid());
         let cmd = unsafe {
             let Ok(menu) = CreatePopupMenu() else { return };
             for (id, label, flags) in items {
-                let _ = AppendMenuW(menu, flags, id, &HSTRING::from(label));
-                if matches!(id, CMD_EXPLORER | CMD_COPY_PATH | CMD_ROT_LEFT | CMD_PROPS) {
+                let label = HSTRING::from(label);
+                if flags == MF_SEPARATOR {
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                } else if flags == MF_POPUP {
+                    let Ok(sub) = CreatePopupMenu() else { continue };
+                    if id == GRID_SUB {
+                        for (key, text) in GRID_MENU {
+                            let on = afv_core::grid::layout(key) == self.grid;
+                            let f = check(on) | if can_grid || key == 1 { MF_STRING } else { MF_GRAYED };
+                            let _ = AppendMenuW(sub, f, CMD_GRID + key as usize, &HSTRING::from(text));
+                        }
+                    } else {
+                        for (zid, text) in zoom {
+                            let _ = AppendMenuW(sub, MF_STRING, zid, &HSTRING::from(text));
+                        }
+                    }
+                    // Das Untermenü gehört danach zum Menü und wird mit ihm zerstört.
+                    let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, &label);
+                } else {
+                    let _ = AppendMenuW(menu, flags, id, &label);
                 }
             }
             let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, None, self.hwnd, None).0 as usize;
             let _ = DestroyMenu(menu);
             cmd
         };
-        let Some(p) = self.cur_path() else { return };
         match cmd {
             CMD_EDIT => self.edit(),
-            CMD_OPEN_WITH => actions::open_with(self.hwnd, &p),
+            CMD_OPEN_WITH => self.open_with(),
             CMD_DEFAULT => self.make_default(),
             CMD_ABOUT => self.about(),
-            CMD_EXPLORER => actions::show_in_explorer(self.hwnd, &p),
+            CMD_EXPLORER => self.show_in_explorer(),
             CMD_COPY => self.copy(),
             CMD_COPY_PATH => self.copy_path(),
             CMD_ROT_RIGHT => self.rotate(1),
             CMD_ROT_LEFT => self.rotate(-1),
             CMD_RECYCLE => self.recycle_current(),
-            CMD_PROPS => actions::properties(self.hwnd, &p),
+            CMD_PROPS => self.properties(),
             CMD_INFO => self.toggle_info(),
             CMD_STRIP => self.toggle_strip(),
             CMD_FULL => self.toggle_fullscreen(),
+            CMD_ZOOM_IN => self.zoom_center(1.25),
+            CMD_ZOOM_OUT => self.zoom_center(0.8),
+            CMD_FIT => self.with_view(|v| v.set_zoom(Zoom::Fit)),
+            CMD_ACTUAL => self.with_view(|v| v.set_zoom(Zoom::Scale(1.0))),
+            CMD_WIDTH => self.with_view(|v| v.set_zoom(Zoom::FitWidth)),
+            c if c > CMD_GRID && c <= CMD_GRID + 16 => self.set_grid((c - CMD_GRID) as u32),
             _ => {}
+        }
+    }
+
+    /// Umschalt+Enter: Windows-Dialog „Öffnen mit“.
+    pub(super) fn open_with(&self) {
+        if let Some(p) = self.cur_path() {
+            actions::open_with(self.hwnd, &p);
+        }
+    }
+
+    /// E: Explorer mit markierter Datei.
+    pub(super) fn show_in_explorer(&self) {
+        if let Some(p) = self.cur_path() {
+            actions::show_in_explorer(self.hwnd, &p);
+        }
+    }
+
+    /// Alt+Enter: Windows-Eigenschaftendialog der Datei.
+    pub(super) fn properties(&self) {
+        if let Some(p) = self.cur_path() {
+            actions::properties(self.hwnd, &p);
         }
     }
 

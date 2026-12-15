@@ -1,6 +1,11 @@
 # AllFileViewer {VERSION}
 
-Schneller Datei-Viewer für Windows. Hilfe: Handbuch auf der Website; Tastenkürzel im Kontextmenü.
+Schneller Datei-Viewer für Windows. Hilfe: Handbuch auf der Website; alle Tastenkürzel stehen im Kontextmenü.
+
+**Tastenkürzel:** Enter Standardprogramm, Umschalt+Enter Öffnen mit, Alt+Enter Eigenschaften, E im Explorer
+anzeigen; ← → Datei, Bild ↑ ↓ blättern, 1–9 Rasteransicht, + − Zoom, Strg+0 einpassen, F11 Vollbild, I Infoleiste,
+F Filmstreifen, R drehen; Strg+C kopieren, Strg+Umschalt+C Pfad kopieren, Entf Papierkorb; Strg+F suchen,
+Strg+L letzte Stelle, Strg+D als Standard, Strg+U Update, F1 dieses Fenster, Esc beenden.
 
 ## Impressum
 
@@ -55,7 +60,12 @@ gesetzliche Haftung bei Vorsatz, grober Fahrlässigkeit und Personenschäden unb
 
 # AllFileViewer {VERSION}
 
-Fast file viewer for Windows. Help: manual on the website; keyboard shortcuts in the context menu.
+Fast file viewer for Windows. Help: manual on the website; all keyboard shortcuts are listed in the context menu.
+
+**Keyboard shortcuts:** Enter default app, Shift+Enter Open with, Alt+Enter properties, E show in File Explorer;
+← → file, Page ↑ ↓ scroll, 1–9 grid view, + − zoom, Ctrl+0 fit, F11 full screen, I info panel, F filmstrip,
+R rotate; Ctrl+C copy, Ctrl+Shift+C copy path, Del Recycle Bin; Ctrl+F find, Ctrl+L last position,
+Ctrl+D set as default, Ctrl+U update, F1 this window, Esc quit.
 
 ## Legal notice
 

@@ -21,13 +21,16 @@ Strg+D macht den Viewer zum Standardprogramm für den Typ der angezeigten Datei:
 |---|---|---|
 | Bild ↓ / Bild ↑, Leertaste, Umschalt+Leertaste | in der Datei blättern | page within the file |
 | Leertaste bei Video und Audio | Pause / weiter; am Ende nächste Datei | pause / resume; at the end, next file |
-| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht: so viele Seiten bzw. Dateien gleichzeitig (1 = eine) | multi view: that many pages or files at once (1 = single) |
+| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht: so viele Seiten bzw. Dateien gleichzeitig (1 = eine); 4 × 4 im Kontextmenü unter „Rasteransicht“ | multi view: that many pages or files at once (1 = single); 4 × 4 in the context menu under "Rasteransicht" (grid view) |
 | → / ←, Leertaste am Ende, Wischen links/rechts | nächste / vorige Datei | next / previous file |
 | Strg+Rad, Spreizgeste, + / − | Zoom | zoom |
 | Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite | fit / 100% / fit width |
 | F11 | Vollbild | full screen |
 | Strg+L | zur letzten Position der vorigen Sitzung | jump to the last position of the previous session |
 | Enter, Doppelklick | im Standardprogramm öffnen | open in the default app |
+| Umschalt+Enter | „Öffnen mit“ | "Open with" |
+| Alt+Enter | Eigenschaften der Datei | file properties |
+| E | im Explorer anzeigen (Datei markiert) | show in File Explorer (file selected) |
 | Rechtsklick | Kontextmenü | context menu |
 | R / Umschalt+R | rechts / links drehen | rotate right / left |
 | Entf | in den Papierkorb | move to the Recycle Bin |

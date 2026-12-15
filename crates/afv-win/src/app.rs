@@ -929,8 +929,8 @@ impl App {
             // Alt allein antippen öffnet kein Menü: sonst wartet das Fenster im Menümodus und das
             // nächste ESC beendet nur diesen statt den Viewer. Alt+Leertaste (Systemmenü) bleibt.
             WM_SYSCOMMAND if (wp.0 & 0xFFF0) == SC_KEYMENU as usize && lp.0 == 0 => return Some(LRESULT(0)),
-            // Alt+Ziffer (Verschieben) ohne Warnton für eine fehlende Menü-Kurztaste.
-            WM_SYSCHAR if (0x31..=0x39).contains(&wp.0) => {}
+            // Alt+Ziffer (Verschieben) und Alt+Enter (Eigenschaften) ohne Warnton für eine fehlende Menü-Kurztaste.
+            WM_SYSCHAR if (0x31..=0x39).contains(&wp.0) || wp.0 == 0x0D => {}
             WM_CHAR if self.search.is_some() => {
                 if let Some(c) = char::from_u32(wp.0 as u32) {
                     self.search_char(c);
@@ -1085,6 +1085,9 @@ impl App {
                 self.model_turn(if vk == VK_LEFT { -0.26 } else { 0.26 }, 0.0)
             }
             VK_UP | VK_DOWN if self.model_pose().is_some() => self.model_turn(0.0, if vk == VK_UP { -0.26 } else { 0.26 }),
+            // Alt+Enter: Eigenschaften, Umschalt+Enter: „Öffnen mit“, Enter: Standardprogramm.
+            VK_RETURN if key_down(VK_MENU) => self.properties(),
+            VK_RETURN if shift => self.open_with(),
             VK_RETURN => self.edit(),
             VK_DELETE => self.recycle_current(),
             VK_F3 => {
@@ -1102,6 +1105,7 @@ impl App {
             _ if ctrl && vk == VK_C => self.copy(),
             _ if !ctrl && vk == VK_R => self.rotate(if shift { -1 } else { 1 }),
             _ if !ctrl && vk == VK_I => self.toggle_info(),
+            _ if !ctrl && !shift && !key_down(VK_MENU) && vk == VK_E => self.show_in_explorer(),
             _ if !ctrl && vk == VK_F => self.toggle_strip(),
             // Ziffern: Umschalt wählt den Zielordner, Alt verschiebt dorthin, allein = Mehrfachansicht.
             _ if !ctrl && digit(vk).is_some() => {

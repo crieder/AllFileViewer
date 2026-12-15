@@ -1,4 +1,4 @@
-//! Mehrfachansicht (Tasten 2, 3, 4, 6, 8, 9): mehrseitige Dokumente zeigen so viele Seiten
+//! Mehrfachansicht (Tasten 2, 3, 4, 6, 8, 9; 4 × 4 über das Kontextmenü): mehrseitige Dokumente zeigen so viele Seiten
 //! gleichzeitig, einseitige Dokumente und Fotos stattdessen die nächsten Dateien vom gleichen Typ.
 //! Blättern geht jeweils um eine ganze Ansicht weiter; Taste 1 oder ESC zeigt wieder eine Seite.
 

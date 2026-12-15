@@ -2,7 +2,8 @@
 
 use crate::view::Rect;
 
-/// Raster zur Taste (2, 3, 4, 6, 8, 9); 1 und alle anderen Tasten: keine Mehrfachansicht.
+/// Raster (Spalten, Zeilen) zur Taste 2, 3, 4, 6, 8, 9 und zu 16 (4 × 4, nur über das Kontextmenü);
+/// 1 und alle anderen Werte: keine Mehrfachansicht.
 pub fn layout(key: u32) -> Option<(usize, usize)> {
     Some(match key {
         2 => (2, 1),
@@ -11,6 +12,7 @@ pub fn layout(key: u32) -> Option<(usize, usize)> {
         6 => (3, 2),
         8 => (4, 2),
         9 => (3, 3),
+        16 => (4, 4),
         _ => return None,
     })
 }
@@ -79,7 +81,7 @@ mod tests {
         assert_eq!(layout(5), None);
         assert_eq!(layout(4), Some((2, 2)));
         assert_eq!(layout(8), Some((4, 2)));
-        for k in [2, 3, 4, 6, 8, 9] {
+        for k in [2, 3, 4, 6, 8, 9, 16] {
             let (c, r) = layout(k).unwrap();
             assert_eq!(c * r, k as usize);
         }
