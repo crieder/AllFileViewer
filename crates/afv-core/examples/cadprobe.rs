@@ -3,7 +3,7 @@
 //! Zeichnet jede DWG/DXF in 1600 px als BMP, schreibt eingebettete Vorschaubilder heraus
 //! und meldet Zeiten und Fehler je Datei.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use afv_core::cad::Cad;
