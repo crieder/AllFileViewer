@@ -340,7 +340,7 @@ mod tests {
     fn encapsulated_html() {
         let r = br#"{\rtf1\ansi\ansicpg1252\fromhtml1 \deff0{\fonttbl{\f0\fswiss Arial;}}
 {\*\htmltag19 <html>}{\*\htmltag50 <body>}\htmlrtf {\b fett nur RTF}\htmlrtf0
-{\*\htmltag84 <p>}Gr\'fc\'dfe 荤?{\*\htmltag244 </p>}{\*\mhtmltag84 <x>}\par
+{\*\htmltag84 <p>}Gr\'fc\'dfe \u8364?{\*\htmltag244 </p>}{\*\mhtmltag84 <x>}\par
 {\*\htmltag58 </body>}}"#;
         let h = to_html(r);
         assert!(h.starts_with("<html><body>"), "{h}");
