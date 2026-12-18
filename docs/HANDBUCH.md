@@ -30,6 +30,7 @@ verschwinden auch alle Einträge in der Registrierung und die gespeicherten Posi
 ## 2. Dateien öffnen
 
 - Im Explorer doppelklicken (wenn AllFileViewer die Standard-App ist) oder *Öffnen mit → AllFileViewer*.
+- Rechtsklick auf eine Datei → **AllFileViewer** (Windows 11: im klassischen Menü, *Weitere Optionen anzeigen* oder Umschalt+F10).
 - Datei ins Fenster ziehen.
 - **Strg+O** oder im Startfenster **Datei öffnen …**.
 

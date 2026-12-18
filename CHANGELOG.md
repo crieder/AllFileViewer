@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unveröffentlicht]
+
+### Deutsch
+- Rechtsklick auf eine Datei im Explorer: direkter Eintrag „AllFileViewer“ mit Symbol (klassisches Menü). Die Installation richtet ihn ein, die Deinstallation entfernt ihn.
+
+### English
+- Right-click on a file in Explorer: direct entry “AllFileViewer” with icon (classic menu). Installing adds it, uninstalling removes it.
+
 ## [1.2.0] – 2026-12-15
 
 ### Deutsch

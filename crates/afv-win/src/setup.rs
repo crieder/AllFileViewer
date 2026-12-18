@@ -1,5 +1,6 @@
 //! Installation pro Benutzer, ohne Admin: Programmordner unter %LOCALAPPDATA%\Programs,
-//! Startmenü-Verknüpfung, Eintrag in „Installierte Apps“ und Registrierung als Kandidat
+//! Startmenü-Verknüpfung, Eintrag in „Installierte Apps“, Eintrag im Rechtsklick-Menü
+//! jeder Datei und Registrierung als Kandidat
 //! für alle Dateitypen. Je Endung gibt es eine eigene ProgID (`<Produkt>.<endung>`) mit eigenem
 //! Symbol (Endung in der Farbe der Typgruppe, siehe `icons`). UserChoice bleibt unberührt:
 //! den Standard wählt der Benutzer selbst (Windows-Dialog über Strg+D oder die Einstellungen).
@@ -27,6 +28,8 @@ const PROGID_PREFIX: &str = concat!(afv_core::product_name!(), ".");
 const OLD_PROGID: &str = concat!(afv_core::product_name!(), ".Datei");
 pub(crate) const APP_KEY: &str = concat!(r"Software\", afv_core::product_name!());
 const CLASSES: &str = r"Software\Classes";
+/// Direkter Eintrag „AllFileViewer“ im Rechtsklick-Menü jeder Datei (ohne Untermenü, ohne Extended).
+const CONTEXT_MENU: &str = concat!(r"Software\Classes\*\shell\", afv_core::product_name!());
 const UNINSTALL: &str = concat!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\", afv_core::product_name!());
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Leertasten-Dienst älterer Versionen: Autostart-Wert, Einstellung, Fensterklasse.
@@ -153,6 +156,9 @@ pub fn register(exe: &Path) -> Result<(), String> {
     let dir = exe.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let icon = format!("\"{exe_s}\",0");
     register_app(exe)?;
+    set_str(CONTEXT_MENU, "MUIVerb", PRODUCT_NAME)?;
+    set_str(CONTEXT_MENU, "Icon", &format!("{exe_s},0"))?;
+    set_str(&format!(r"{CONTEXT_MENU}\command"), "", &format!("\"{exe_s}\" \"%1\""))?;
     // Symbole neu zeichnen (Farben können sich mit der Version ändern). Schlägt das fehl, gilt das
     // Programmsymbol; kein Grund, die Installation abzubrechen.
     let icons = crate::icons::write_all(&icons_dir()).is_ok();
@@ -272,7 +278,7 @@ pub fn unregister() {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{CLASSES}\{progid}")));
         }
     }
-    for k in [format!(r"{CLASSES}\{OLD_PROGID}"), format!(r"{CLASSES}\Applications\{}", afv_core::EXE_NAME), APP_KEY.to_string(), UNINSTALL.to_string()] {
+    for k in [CONTEXT_MENU.to_string(), format!(r"{CLASSES}\{OLD_PROGID}"), format!(r"{CLASSES}\Applications\{}", afv_core::EXE_NAME), APP_KEY.to_string(), UNINSTALL.to_string()] {
         unsafe {
             let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(k.as_str()));
         }
