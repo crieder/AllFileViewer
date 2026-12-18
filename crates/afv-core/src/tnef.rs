@@ -255,18 +255,16 @@ pub fn parse(d: &[u8]) -> Result<Mail, String> {
                         (0x370E, Value::Str(s)) => a.mime = s,
                         (0x3712, Value::Str(s)) => a.content_id = s,
                         (0x3701, Value::Bin(b)) => a.data = b.to_vec(),
-                        // Eingebettete Nachricht: selbst ein TNEF-Strom, öffnet in AFV als .dat.
-                        (0x3701, Value::Obj(b)) => {
-                            a.data = b.to_vec();
-                            if is_tnef(b) && !a.name.to_ascii_lowercase().ends_with(".dat") {
-                                a.name = format!("{}.dat", if a.name.is_empty() { "Nachricht" } else { &a.name });
-                            }
-                        }
+                        (0x3701, Value::Obj(b)) => a.data = b.to_vec(),
                         _ => {}
                     }
                 }
                 if let Some(l) = long.filter(|l| !l.is_empty()) {
                     a.name = l;
+                }
+                // Eingebettete Nachricht: selbst ein TNEF-Strom, öffnet in AFV als .dat.
+                if is_tnef(&a.data) && !a.name.to_ascii_lowercase().ends_with(".dat") {
+                    a.name = format!("{}.dat", if a.name.is_empty() { "Nachricht" } else { &a.name });
                 }
             }
             _ => {}
@@ -596,6 +594,20 @@ mod tests {
         prop_str(&mut a, 0x370E, "image/png");
         prop_str(&mut a, 0x3712, "bild1");
         attr(&mut t, 2, 0x0006_9005, &a);
+        // Anhang 3: eingebettete Nachricht (PT_OBJECT, 16 Byte IID, dann TNEF), langer Name ohne Endung.
+        attr(&mut t, 2, 0x0006_9002, &[0; 14]);
+        let mut a = 2u32.to_le_bytes().to_vec();
+        prop_str(&mut a, 0x3707, "Weitergeleitet");
+        let mut obj = vec![0u8; 16];
+        obj.extend(SIGNATURE);
+        obj.extend([1, 0]);
+        a.extend(0x000Du16.to_le_bytes());
+        a.extend(0x3701u16.to_le_bytes());
+        a.extend(1u32.to_le_bytes());
+        a.extend((obj.len() as u32).to_le_bytes());
+        a.extend(&obj);
+        a.extend(vec![0; pad4(obj.len()) - obj.len()]);
+        attr(&mut t, 2, 0x0006_9005, &a);
         t
     }
 
@@ -604,7 +616,9 @@ mod tests {
         let m = parse(&sample()).unwrap();
         assert_eq!(m.subject, "Grüße aus Klagenfurt");
         assert_eq!(m.from, "Max Muster <max@example.org>");
-        assert_eq!(m.attachments.len(), 2);
+        assert_eq!(m.attachments.len(), 3);
+        assert_eq!(m.attachments[2].name, "Weitergeleitet.dat");
+        assert!(is_tnef(&m.attachments[2].data));
         assert_eq!(m.attachments[0].name, "Bericht März.pdf");
         assert_eq!(m.attachments[0].data, b"%PDF-1.4 test");
         assert_eq!(m.attachments[1].content_id, "bild1");
@@ -634,7 +648,7 @@ mod tests {
         assert!(html.find("Max Muster").unwrap() < html.find("Welt").unwrap());
         let t = m.to_text("x");
         assert!(t.contains("Hallo Welt"));
-        assert_eq!(m.listed().count(), 1);
+        assert_eq!(m.listed().map(|(i, _)| i).collect::<Vec<_>>(), [0, 2]);
     }
 
     fn unbase64(s: &str) -> Vec<u8> {

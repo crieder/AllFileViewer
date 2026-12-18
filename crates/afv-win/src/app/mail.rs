@@ -18,8 +18,8 @@ pub(super) struct MailDoc {
     dir: PathBuf,
     /// Angezeigte Datei: MHT (Vorschau) oder Text (Rückfall).
     pub shown: PathBuf,
-    /// Anhänge schon entpackt (Pfad je Anhang).
-    files: Option<Vec<PathBuf>>,
+    /// Anhänge schon entpackt (Pfad je Anhang; Bilder im Text bleiben weg).
+    files: Option<Vec<Option<PathBuf>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -144,8 +144,8 @@ impl App {
             let r = [x, y + pad, chip_w - save_w, h - 2.0 * pad];
             let s = [x + chip_w - save_w, y + pad, save_w, h - 2.0 * pad];
             gpu.outline(rect(x, y + pad, chip_w, h - 2.0 * pad), ACCENT, 1.0 * u);
-            // Etwa 7 px je Zeichen bei 15 px Segoe UI; zu lange Namen in der Mitte kürzen.
-            let max = ((r[2] - 12.0 * u) / (7.0 * u)) as usize;
+            // Etwa 8,5 px je Zeichen bei 15 px Segoe UI (Ziffern breiter); zu lange Namen in der Mitte kürzen.
+            let max = ((r[2] - 12.0 * u) / (8.5 * u)) as usize;
             gpu.text(&shorten(label, max), rect(r[0], r[1], r[2], r[3]), TEXT);
             gpu.fill(rect(s[0], s[1], 1.0 * u, s[3]), ACCENT, 0.6);
             gpu.text("⤓", rect(s[0], s[1], s[2], s[3]), TEXT);
@@ -177,13 +177,18 @@ impl App {
         if md.files.is_none() {
             let dir = md.dir.join("anhaenge");
             let _ = std::fs::create_dir_all(&dir);
+            let listed: Vec<usize> = md.mail.listed().map(|(k, _)| k).collect();
             let files = md
                 .mail
                 .attachments
                 .iter()
-                .map(|a| {
+                .enumerate()
+                .map(|(k, a)| {
+                    if !listed.contains(&k) {
+                        return Ok(None);
+                    }
                     let p = free_name(&dir, &a.name);
-                    std::fs::write(&p, &a.data).map(|_| p)
+                    std::fs::write(&p, &a.data).map(|_| Some(p))
                 })
                 .collect::<Result<Vec<_>, _>>();
             match files {
@@ -191,7 +196,7 @@ impl App {
                 Err(e) => return self.toast_error(format!("Anhang nicht entpackt: {e}")),
             }
         }
-        let Some(p) = md.files.as_ref().and_then(|f| f.get(i)).cloned() else { return };
+        let Some(p) = md.files.as_ref().and_then(|f| f.get(i).cloned().flatten()) else { return };
         if detect(&p, true).is_none() {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             return self.toast(format!("„{name}“ zeigt {} nicht an. ⤓ speichert den Anhang.", afv_core::PRODUCT_NAME));
