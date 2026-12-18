@@ -1,12 +1,14 @@
 # Changelog
 
-## [Unveröffentlicht]
+## [1.3.0] – 2026-12-18
 
 ### Deutsch
 - Rechtsklick auf eine Datei im Explorer: direkter Eintrag „AllFileViewer“ mit Symbol (klassisches Menü). Die Installation richtet ihn ein, die Deinstallation entfernt ihn.
+- Strg+D (als Standard festlegen) zeigt wieder den Windows-Auswahldialog mit „Immer“ statt nur des Hinweises auf die Einstellungen.
 
 ### English
 - Right-click on a file in Explorer: direct entry “AllFileViewer” with icon (classic menu). Installing adds it, uninstalling removes it.
+- Ctrl+D (set as default) shows the Windows chooser with “Always” again instead of only a pointer to Settings.
 
 ## [1.2.0] – 2026-12-15
 

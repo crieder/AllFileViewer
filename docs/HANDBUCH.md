@@ -12,10 +12,10 @@ verändert nie eine Datei.
 
 1. allfileviewer.exe ohne Datei starten (Doppelklick).
 2. Im Startfenster **Installieren (für diesen Benutzer)** wählen. Administratorrechte sind nicht nötig.
-3. Danach **Als Standard-App festlegen …** wählen: Windows öffnet die Seite *Standard-Apps*, dort AllFileViewer
-   für die gewünschten Dateitypen auswählen. Schneller geht es mit einer geöffneten Datei: **Strg+D** öffnet
-   den Windows-Dialog genau für deren Typ, ein Klick auf AllFileViewer genügt. AllFileViewer ändert diese Zuordnung
-   nie selbst.
+3. Am schnellsten geht es mit einer geöffneten Datei: **Strg+D** öffnet den Windows-Dialog genau für deren Typ,
+   dort AllFileViewer wählen und **Immer** klicken. **Als Standard-App festlegen …** im Startfenster öffnet die
+   Seite *Standard-Apps → AllFileViewer* der Einstellungen; dort lässt Windows jeden Typ einzeln umstellen. Alle
+   Typen auf einmal erlaubt Windows einem Programm nicht; AllFileViewer ändert die Zuordnung nie selbst.
 
 Zugeordnete Dateitypen zeigen im Explorer ein eigenes Symbol: die Endung („PDF“, „DOCX“) auf einem Blatt in
 der Farbe ihrer Gruppe (Fotos, PDF, Text, Office, Video, Audio …). Fotos und Videos behalten ihre
@@ -139,6 +139,7 @@ neue Version. Ohne Strg+U ändert sich nichts.
 | Office-Datei zeigt „keine Vorschau“ | Es ist kein Vorschau-Handler installiert (z. B. ohne Microsoft Office); Enter öffnet die Datei im Standardprogramm. |
 | Video oder Audio ohne Bild bzw. Wellenform | Codec fehlt; unter Windows N das „Media Feature Pack“ installieren. |
 | Strg+D zeigt keinen Dialog | *Einstellungen → Apps → Standard-Apps → AllFileViewer* öffnet sich stattdessen; dort den Typ wählen. |
+| Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.2.0 bei Strg+D; ab 1.3.0 erscheint der Auswahldialog mit **Immer**. |
 
 ## 9. Systemvoraussetzungen
 

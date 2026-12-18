@@ -112,8 +112,6 @@ impl App {
         }
     }
 
-    /// Strg+D: Viewer als Kandidat für die Endung der aktuellen Datei bereitstellen (nur HKCU) und
-    /// den Windows-Auswahldialog genau dafür öffnen; den Standard setzt Windows nach dem Klick.
     /// Über-Fenster; danach auf Wunsch die Drittlizenzen aus dem Programmordner zeigen.
     pub(super) fn about(&mut self) {
         let file = match crate::about::show(self.hwnd) {
@@ -129,6 +127,8 @@ impl App {
         }
     }
 
+    /// Strg+D: Viewer als Kandidat für die Endung der aktuellen Datei bereitstellen (nur HKCU) und
+    /// den Windows-Auswahldialog genau dafür öffnen; den Standard setzt Windows nach dem Klick.
     pub(super) fn make_default(&mut self) {
         let Some(p) = self.cur_path() else { return };
         let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()) else {
