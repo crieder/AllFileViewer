@@ -81,6 +81,8 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Rechtsklick | Kontextmenü: Öffnen, Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
 | R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren |
+| Strg+S | winmail.dat: alle Anhänge in einem Ordner speichern |
+| Rücktaste | vom geöffneten Anhang zurück zur Nachricht |
 
 ## 5. Was AllFileViewer anzeigt
 
@@ -94,6 +96,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Markdown | .md | gestaltet dargestellt |
 | Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
 | Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf, .ics u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers |
+| Outlook-Anhang winmail.dat | winmail.dat, .dat und andere Namen mit TNEF-Inhalt | Kopf, formatierter Text und Anhänge, siehe unten |
 | 3D-Modelle | .stl, .3mf, .obj | mit der Maus drehen, siehe unten |
 | CAD-Modelle | .stp, .step, .ifc | STEP-Bauteile und -Baugruppen, IFC-Gebäudemodelle mit Fenster- und Türöffnungen; Ansicht wie bei 3D-Modellen |
 | CAD-Zeichnungen | .dwg, .dxf | Modellbereich gezeichnet, bei jedem Zoom scharf; Layerfarben, Linientypen, Blöcke, Bemaßungen, Texte, Voll- und Musterschraffuren, Rasterbilder (liegt die Bilddatei nicht vor, nur ihr Rahmen). Eingerichtete Layouts folgen als weitere Seiten. Lässt sich eine Zeichnung nicht lesen, erscheint ihr eingebettetes Vorschaubild. |
@@ -107,6 +110,16 @@ Pos1 oder 0 stellt die Ansicht zurück. Die Infoleiste nennt Dreiecke und Abmess
 **STEP und IFC** liest das Hilfsprogramm afv-cad.exe im Programmordner, getrennt vom Viewer und mit Zeit- und
 Speichergrenze. Lässt sich eine Datei nicht zerlegen (fehlerhaft, zu groß, nicht unterstützte Flächenart),
 erscheint „nicht darstellbar“ mit dem Grund; der Viewer läuft weiter.
+
+**winmail.dat:** Outlook verschickt Nachrichten manchmal als winmail.dat, die viele Mailprogramme nicht öffnen.
+AllFileViewer zeigt Betreff, Absender, Empfänger, Datum und den Nachrichtentext mit Formatierung und Bildern im Text.
+Die Anhänge stehen in einer Leiste darunter: Ein Klick auf den Namen öffnet den Anhang im passenden Viewer, ← / →
+blättern zwischen den Anhängen, die **Rücktaste** (oder Alt+←) führt zur Nachricht zurück. **⤓** speichert einen
+Anhang, **Alle speichern …** bzw. **Strg+S** legt alle in einem Ordner ab, vorhandene Dateien bleiben erhalten.
+Steckt eine weitere Outlook-Nachricht als Anhang darin, öffnet sie sich ebenso. Skripte in der Nachricht laufen
+nicht, und Bilder aus dem Internet werden nicht nachgeladen. Geöffnete Anhänge liegen nur vorübergehend im
+Temp-Ordner und werden beim Beenden gelöscht. Erkannt wird die Datei am Inhalt, nicht am Namen: Andere .dat-Dateien
+öffnet AllFileViewer nicht.
 
 **I** blendet die Infoleiste ein (Ordner, Größe, Datum, EXIF, PDF-Angaben, Dauer …), **F** den Filmstreifen
 mit Vorschaubildern des Ordners.
@@ -139,6 +152,8 @@ neue Version. Ohne Strg+U ändert sich nichts.
 | „Benötigt … aus dem Microsoft Store“ | Der Knopf öffnet die passende kostenlose Erweiterung (HEIC, AVIF, RAW, VP9, Web Media). |
 | Office-Datei zeigt „keine Vorschau“ | Es ist kein Vorschau-Handler installiert (z. B. ohne Microsoft Office); Enter öffnet die Datei im Standardprogramm. |
 | Video oder Audio ohne Bild bzw. Wellenform | Codec fehlt; unter Windows N das „Media Feature Pack“ installieren. |
+| winmail.dat zeigt nur Text ohne Formatierung | Windows fehlt die MHT-Vorschau (Microsoft Windows Mail Mime Preview Handler); der Inhalt ist vollständig, nur ohne Gestaltung. |
+| Anhang öffnet sich nicht („zeigt AllFileViewer nicht an“) | Der Dateityp wird nicht angezeigt; ⤓ speichert ihn, dann im passenden Programm öffnen. |
 | Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.2.0 bei Strg+D; ab 1.3.0 öffnet Strg+D direkt die Einstellungen. |
 
 ## 9. Systemvoraussetzungen

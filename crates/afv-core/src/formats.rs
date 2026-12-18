@@ -17,6 +17,8 @@ pub enum Kind {
     Archive,
     /// Office, E-Mail u. a.: Windows-Vorschauhandler (wie im Explorer-Vorschaufenster).
     Preview,
+    /// winmail.dat (TNEF): als MHT über den Windows-Vorschauhandler, Anhänge in einer Leiste.
+    Mail,
     /// Video: erstes Bild (Media Foundation).
     Video,
     /// Audio: Wellenform (Media Foundation).
@@ -30,7 +32,7 @@ pub enum Kind {
 impl Kind {
     /// Seitenweise Dokumente (alles außer WIC-Bildern) laufen über den Dokument-Thread.
     pub fn is_paged(self) -> bool {
-        !matches!(self, Kind::Image | Kind::Preview | Kind::Model)
+        !matches!(self, Kind::Image | Kind::Preview | Kind::Mail | Kind::Model)
     }
 
     /// Vektorinhalte werden beim Zoomen neu und scharf gerendert, auch über 100 %.
@@ -63,7 +65,7 @@ impl Kind {
             Kind::Text => Group::Text,
             Kind::Markdown => Group::Markdown,
             Kind::Archive => Group::Archive,
-            Kind::Preview => Group::Office,
+            Kind::Preview | Kind::Mail => Group::Office,
             Kind::Video => Group::Video,
             Kind::Audio => Group::Audio,
             Kind::Model | Kind::Cad => Group::Model,
@@ -73,7 +75,7 @@ impl Kind {
     /// Mehrfachansicht (Tasten 1–9): Seiten bzw. Dateien nebeneinander. Nicht für Medien,
     /// 3D-Modelle und Vorschauhandler (die zeichnen selbst).
     pub fn can_grid(self) -> bool {
-        !matches!(self, Kind::Preview | Kind::Model | Kind::Video | Kind::Audio)
+        !matches!(self, Kind::Preview | Kind::Mail | Kind::Model | Kind::Video | Kind::Audio)
     }
 }
 
@@ -100,7 +102,7 @@ const TEXT_EXT: &[&str] = &[
 ];
 
 /// Endungen je Art; die erste passende Liste gilt.
-static KINDS: [(Kind, &[&str]); 12] = [
+static KINDS: [(Kind, &[&str]); 13] = [
     (Kind::Pdf, &["pdf"]),
     (Kind::Svg, &["svg", "svgz"]),
     (Kind::Jxl, &["jxl"]),
@@ -113,11 +115,26 @@ static KINDS: [(Kind, &[&str]); 12] = [
     (Kind::Audio, &["mp3", "wav", "flac", "m4a", "aac", "wma", "ogg", "opus", "aiff", "aif", "amr"]),
     (Kind::Model, &["stl", "3mf", "obj", "stp", "step", "ifc"]),
     (Kind::Cad, &["dwg", "dxf", "skp", "f3d", "f3z", "dwf", "dwfx"]),
+    (Kind::Mail, &["dat"]),
 ];
 
 pub fn kind_of(path: &Path) -> Option<Kind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     KINDS.iter().find(|(_, list)| list.contains(&ext.as_str())).map(|(k, _)| *k)
+}
+
+/// Wie `kind_of`, aber nach Inhalt, wo die Endung nicht reicht: .dat ist nur mit TNEF-Signatur
+/// eine Mail; mit `any_name` auch Dateien mit anderer oder ohne Endung (ausdrücklich geöffnet).
+pub fn detect(path: &Path, any_name: bool) -> Option<Kind> {
+    let tnef = || {
+        let mut head = [0u8; 4];
+        std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && crate::tnef::is_tnef(&head)
+    };
+    match kind_of(path) {
+        Some(Kind::Mail) => tnef().then_some(Kind::Mail),
+        None if any_name && tnef() => Some(Kind::Mail),
+        k => k,
+    }
 }
 
 /// Über Vorschauhandler (Office, Outlook, Windows). Fehlt der Handler, erscheint ein Hinweis.
@@ -135,6 +152,21 @@ pub fn all_extensions() -> impl Iterator<Item = &'static str> {
 pub fn is_archive_image(name: &str) -> bool {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "jxl")
+}
+
+/// Dateigröße lesbar, mit Dezimalkomma.
+pub fn human_size(n: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if n < 1024 {
+        return format!("{n} Bytes");
+    }
+    let mut v = n as f64 / 1024.0;
+    let mut u = 0;
+    while v >= 1024.0 && u < UNITS.len() - 1 {
+        v /= 1024.0;
+        u += 1;
+    }
+    format!("{v:.1} {}", UNITS[u]).replace('.', ",")
 }
 
 /// Hinweis auf eine fehlende Codec-Erweiterung, passend zur Endung.
@@ -177,6 +209,7 @@ mod tests {
         // .ts bleibt TypeScript (MPEG-TS-Videos heißen meist .m2ts/.mts).
         assert_eq!(kind_of(Path::new("app.ts")), Some(Kind::Text));
         assert_eq!(kind_of(Path::new("noext")), None);
+        assert_eq!(kind_of(Path::new("winmail.dat")), Some(Kind::Mail));
         // Jede registrierte Endung wird auch erkannt.
         assert!(all_extensions().all(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()));
         assert_eq!(Kind::Jxl.group(), Kind::Image.group());

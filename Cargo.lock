@@ -45,16 +45,17 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "afv-cad"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "afv-core",
 ]
 
 [[package]]
 name = "afv-core"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "acadrust",
+ "encoding_rs",
  "ifc-lite-core",
  "ifc-lite-geometry",
  "jxl-oxide",
@@ -74,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "afv-win"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "afv-core",
  "windows",

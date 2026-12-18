@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-use afv_core::formats::kind_of;
+use afv_core::formats::detect;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH, StrCmpLogicalW};
@@ -36,7 +36,7 @@ pub fn folder_files(file: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(dir) else { return vec![file.to_path_buf()] };
     let mut items: Vec<(Vec<u16>, PathBuf)> = rd
         .filter_map(|e| e.ok())
-        .filter(|e| kind_of(&e.path()).is_some())
+        .filter(|e| detect(&e.path(), false).is_some())
         .filter(|e| e.metadata().map(|m| m.is_file() && m.file_attributes() & HIDDEN_OR_SYSTEM == 0).unwrap_or(false))
         .map(|e| (e.file_name().encode_wide().chain(Some(0)).collect(), e.path()))
         .collect();

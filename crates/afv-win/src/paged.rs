@@ -249,7 +249,7 @@ fn open<'a>(
             let a = Audio::start(path, doc, sink.clone())?;
             (Paged::Audio(a), vec![px(WAVE_PX.0, WAVE_PX.1)], Vec::new())
         }
-        Kind::Image | Kind::Preview | Kind::Model => return Err("Kein seitenweises Format".into()),
+        Kind::Image | Kind::Preview | Kind::Mail | Kind::Model => return Err("Kein seitenweises Format".into()),
     })
 }
 

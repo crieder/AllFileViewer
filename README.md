@@ -1,6 +1,6 @@
 # AllFileViewer
 
-Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellcode, Markdown, ZIP/CBZ, 3D-Modelle (STL, 3MF, OBJ), CAD-Zeichnungen (DWG, DXF) und CAD-Modelle (STEP, IFC), dazu Office-Dokumente und E-Mails über die Windows-Vorschau. GPU-beschleunigt, ohne WebView.
+Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellcode, Markdown, ZIP/CBZ, 3D-Modelle (STL, 3MF, OBJ), CAD-Zeichnungen (DWG, DXF) und CAD-Modelle (STEP, IFC), dazu Office-Dokumente und E-Mails über die Windows-Vorschau sowie Outlook-winmail.dat mit Anhängen. GPU-beschleunigt, ohne WebView.
 *Fast file viewer for Windows: images, PDF, SVG, JPEG XL, text and source code, Markdown, ZIP/CBZ, 3D models (STL, 3MF, OBJ), CAD drawings (DWG, DXF) and CAD models (STEP, IFC), plus Office documents and e-mails through the Windows preview. GPU-accelerated, no WebView.*
 
 > Arbeitsname. Status: Meilenstein 6 (Release-Pipeline, Auto-Update, Handbuch) in Arbeit. / Working title. Status: milestone 6 (release pipeline, auto-update, manual) in progress.
@@ -41,6 +41,7 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | F | Filmstreifen | filmstrip |
 | Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren | copy image or page / copy path |
 | Strg+F, F3 | im PDF suchen, nächster Treffer | find in PDF, next match |
+| Strg+S, Rücktaste | winmail.dat: alle Anhänge speichern; vom Anhang zurück zur Nachricht | winmail.dat: save all attachments; back from an attachment to the message |
 | Strg+O, Datei ins Fenster ziehen | Datei öffnen | open a file |
 | Strg+U | gefundenes Update installieren | install an available update |
 | 3D: Ziehen, Rad, ↑/↓, Umschalt+←/→, Pos1 | drehen, zoomen, Ansicht zurücksetzen | rotate, zoom, reset view |

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use afv_core::formats::{Kind, codec_hint, kind_of};
+use afv_core::formats::{Kind, codec_hint, detect, kind_of};
 use afv_core::state::{Position, StateStore, Zoom};
 use afv_core::view::{Edge, View};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -29,6 +29,7 @@ pub(crate) const WM_PREVIEW: u32 = crate::decode::WM_RESULTS + 1;
 
 mod features;
 mod grid;
+mod mail;
 mod overlay;
 
 // Design-Tokens (Theme dunkel): --afv-canvas, --afv-surface, --afv-text
@@ -83,6 +84,8 @@ struct Doc {
     pose: Pose,
     file_size: u64,
     modified: String,
+    /// winmail.dat: Nachricht, Anzeigedatei und Anhänge.
+    mail: Option<Box<mail::MailDoc>>,
 }
 
 pub struct App {
@@ -153,6 +156,10 @@ pub struct App {
     start_btns: Vec<(overlay::StartAction, [f32; 4])>,
     /// Datei, bei der der Store-Hinweis erschienen ist (höchstens eine je Sitzung).
     store_for: Option<PathBuf>,
+    /// Klickflächen der Anhangleiste.
+    mail_hits: Vec<(mail::MailHit, [f32; 4])>,
+    /// Nachricht, aus der der angezeigte Anhang stammt (Rücktaste).
+    mail_back: Option<PathBuf>,
     pub quit: bool,
 }
 
@@ -218,6 +225,8 @@ impl App {
             preview: None,
             preview_pending: false,
             store_for: None,
+            mail_hits: Vec::new(),
+            mail_back: None,
             quit: false,
         }
     }
@@ -257,6 +266,10 @@ impl App {
     /// Öffnet eine Datei; `pos` stellt Seite und Zoom wieder her.
     pub fn open(&mut self, path: PathBuf, pos: Option<Position>) {
         let path = std::path::absolute(&path).unwrap_or(path);
+        // Rücktaste zur Nachricht gilt nur, solange Anhänge angezeigt werden.
+        if !mail::is_temp(&path) {
+            self.mail_back = None;
+        }
         self.restore = pos.filter(|p| shell::same_file(&p.path, &path));
         let id = self.ensure_doc(&path);
         self.current = Some(id);
@@ -296,19 +309,34 @@ impl App {
         }
         let id = self.next_id;
         self.next_id += 1;
-        let kind = kind_of(path).unwrap_or(Kind::Image);
+        let mut kind = detect(path, true).unwrap_or(Kind::Image);
+        let (mut mail, mut error, mut info) = (None, None, Vec::new());
+        if kind == Kind::Mail {
+            match mail::load(path, id) {
+                Ok((m, k, i)) => {
+                    // Ohne MHT-Vorschau: die Nachricht als Textseite.
+                    if k == Kind::Text {
+                        self.pdf.push(id, DocJob::Open { path: m.shown.clone(), kind: k });
+                    }
+                    (kind, mail, info) = (k, Some(Box::new(m)), i);
+                }
+                Err(e) => error = Some(e),
+            }
+        }
         match kind {
             Kind::Image => {
                 let (max_w, max_h) = self.screen;
                 self.images.push(id, ImageJob::Preview { path: path.to_path_buf(), max_w, max_h });
             }
             // Der Vorschauhandler startet erst, wenn die Datei angezeigt wird (sync_preview).
-            Kind::Preview => {}
+            Kind::Preview | Kind::Mail => {}
+            _ if mail.is_some() => {}
             _ => self.pdf.push(id, DocJob::Open { path: path.to_path_buf(), kind }),
         }
         let (file_size, modified) = features::file_facts(path);
         self.docs.push(Doc {
-            info: Vec::new(),
+            mail,
+            info,
             file_size,
             modified,
             id,
@@ -316,7 +344,7 @@ impl App {
             kind,
             pts: Vec::new(),
             sizes: None,
-            error: None,
+            error,
             pages: HashMap::new(),
             want: HashMap::new(),
             tiles: Vec::new(),
@@ -721,7 +749,7 @@ impl App {
 
     /// Aktuelles Dokument, wenn es über einen Vorschauhandler angezeigt wird.
     fn preview_doc(&self) -> Option<&Doc> {
-        self.cur().filter(|d| d.kind == Kind::Preview && d.error.is_none())
+        self.cur().filter(|d| matches!(d.kind, Kind::Preview | Kind::Mail) && d.error.is_none())
     }
 
     fn preview_rect(&self) -> RECT {
@@ -734,7 +762,7 @@ impl App {
             return;
         }
         let Some(d) = self.preview_doc() else { return };
-        let (id, path) = (d.id, d.path.clone());
+        let (id, path) = (d.id, d.mail.as_ref().map_or_else(|| d.path.clone(), |m| m.shown.clone()));
         match crate::preview::PreviewHost::open(self.hwnd, &path, self.preview_rect()) {
             Ok(host) => {
                 self.preview = Some((id, host));
@@ -801,7 +829,7 @@ impl App {
                     let msg = format!("{name}\n\n{e}\n{hint}");
                     gpu.text(&msg, rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
                 }
-                (None, None) if doc.kind == Kind::Preview && self.preview.is_none() => {
+                (None, None) if matches!(doc.kind, Kind::Preview | Kind::Mail) && self.preview.is_none() => {
                     gpu.text("Vorschau wird geladen …", rect(0.0, 0.0, self.view_w(), self.view_h()), TEXT);
                 }
                 _ => {}
@@ -1080,6 +1108,8 @@ impl App {
             VK_ESCAPE if self.toast.as_ref().is_some_and(|t| t.1) => self.toast_expired(),
             // Mehrfachansicht: Blättern um eine ganze Ansicht, ESC zurück zu einer Seite.
             _ if !ctrl && self.grid_key(vk, shift) => {}
+            VK_BACK | VK_LEFT if (vk == VK_BACK || key_down(VK_MENU)) && self.mail_return() => {}
+            _ if ctrl && vk == VK_S => self.save_attachments(),
             VK_ESCAPE => {
                 self.save_state(true);
                 self.quit = true;
@@ -1315,6 +1345,7 @@ impl App {
 
     pub fn shutdown(&mut self) {
         self.preview = None;
+        mail::cleanup();
         self.player = None;
         self.store.close();
         self.images.stop();

@@ -1,5 +1,5 @@
 //! Plattformneutraler Kern von AllFileViewer: Zustand, Layout, Formate, PDFium, Text, SVG, JPEG XL, ZIP,
-//! 3D-Modelle (STL, 3MF), Audio-Wellenform.
+//! 3D-Modelle (STL, 3MF), Audio-Wellenform, winmail.dat (TNEF).
 
 /// Produktname, an einer Stelle.
 /// Fenstertitel, Fensterklasse, Registry-Schlüssel, Datenordner und Update-Adresse leiten sich davon ab.
@@ -38,9 +38,11 @@ mod mesh_ifc;
 #[cfg(feature = "step")]
 mod mesh_step;
 pub mod pdf;
+pub mod rtf;
 pub mod state;
 pub mod svg;
 pub mod text;
 pub mod thumb;
+pub mod tnef;
 pub mod view;
 pub mod wave;

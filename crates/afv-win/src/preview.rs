@@ -8,7 +8,7 @@ use std::path::Path;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, IBindCtx, IStream, STGM_READ, STGM_SHARE_DENY_NONE};
 use windows::Win32::System::Ole::IObjectWithSite;
-use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VIRTUAL_KEY, VK_DELETE, VK_ESCAPE, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VIRTUAL_KEY, VK_BACK, VK_DELETE, VK_ESCAPE, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT};
 use windows::Win32::UI::Shell::PropertiesSystem::{IInitializeWithFile, IInitializeWithStream};
 use windows::Win32::UI::Shell::{
     ASSOCF_INIT_DEFAULTTOSTAR, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW, IInitializeWithItem, IPreviewHandler, IPreviewHandlerFrame,
@@ -23,7 +23,7 @@ use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, implement
 /// Shell-Erweiterung „Vorschauhandler“.
 const PREVIEW_HANDLER: PCWSTR = w!("{8895b1c6-b41f-4c1c-a562-0d564250836f}");
 /// Tasten, die auch bei Fokus in der Vorschau beim Viewer ankommen.
-const KEYS: [VIRTUAL_KEY; 6] = [VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_DELETE, VK_F11, VK_RETURN];
+const KEYS: [VIRTUAL_KEY; 7] = [VK_ESCAPE, VK_LEFT, VK_RIGHT, VK_DELETE, VK_F11, VK_RETURN, VK_BACK];
 
 /// Ist für die Endung ein Vorschauhandler registriert?
 fn handler_for(path: &Path) -> Option<GUID> {
@@ -35,6 +35,11 @@ fn handler_for(path: &Path) -> Option<GUID> {
         .ok()?;
     let s = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1)]);
     GUID::try_from(s.trim_matches(['{', '}'])).ok()
+}
+
+/// Gibt es für die Endung (ohne Punkt) eine Windows-Vorschau?
+pub fn has_handler(ext: &str) -> bool {
+    handler_for(Path::new(&format!("a.{ext}"))).is_some()
 }
 
 /// Rahmen für den Handler: liefert die Tastentabelle und nimmt deren Tasten entgegen.

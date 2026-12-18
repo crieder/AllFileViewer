@@ -556,7 +556,11 @@ pub fn file_facts(path: &Path) -> (u64, String) {
 
 fn local_time(t: SystemTime) -> String {
     let Ok(d) = t.duration_since(UNIX_EPOCH) else { return String::new() };
-    let ticks = d.as_secs() * 10_000_000 + d.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000;
+    filetime_local(d.as_secs() * 10_000_000 + d.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000)
+}
+
+/// FILETIME (UTC) als Ortszeit „TT.MM.JJJJ hh:mm“.
+pub fn filetime_local(ticks: u64) -> String {
     let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
     let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
     unsafe {
@@ -567,17 +571,3 @@ fn local_time(t: SystemTime) -> String {
     format!("{:02}.{:02}.{} {:02}:{:02}", local.wDay, local.wMonth, local.wYear, local.wHour, local.wMinute)
 }
 
-/// Dateigröße lesbar, mit Dezimalkomma.
-pub fn human_size(n: u64) -> String {
-    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
-    if n < 1024 {
-        return format!("{n} Bytes");
-    }
-    let mut v = n as f64 / 1024.0;
-    let mut u = 0;
-    while v >= 1024.0 && u < UNITS.len() - 1 {
-        v /= 1024.0;
-        u += 1;
-    }
-    format!("{v:.1} {}", UNITS[u]).replace('.', ",")
-}

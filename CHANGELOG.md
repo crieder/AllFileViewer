@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0] – 2026-12-18
+
+### Deutsch
+- winmail.dat (Outlook-TNEF) wird angezeigt, auch unter anderem Namen, erkannt am Inhalt. Zu sehen sind Betreff, Absender, Empfänger, Datum und der formatierte Nachrichtentext (HTML, RTF auch komprimiert, sonst Text) mit Bildern im Text.
+- Anhänge stehen in einer Leiste unter der Nachricht. Ein Klick öffnet sie in AllFileViewer, ← / → blättert zwischen ihnen, die Rücktaste führt zur Nachricht zurück. ⤓ speichert einen Anhang, „Alle speichern …“ (Strg+S) alle in einen Ordner. Eingebettete Outlook-Nachrichten öffnen sich als eigene Nachricht.
+- Aus Sicherheitsgründen laufen keine Skripte, und Bilder aus dem Internet werden nicht nachgeladen (keine Zählpixel).
+
+### English
+- winmail.dat (Outlook TNEF) is shown, also under other names, detected by content. It shows subject, sender, recipients, date and the formatted message text (HTML, RTF including compressed RTF, otherwise plain text) with inline images.
+- Attachments are listed in a bar below the message. A click opens one in AllFileViewer, ← / → steps through them, Backspace returns to the message. ⤓ saves one attachment, "Alle speichern …" (Ctrl+S) saves all of them to a folder. Embedded Outlook messages open as messages of their own.
+- For safety, scripts do not run and images from the internet are not loaded (no tracking pixels).
+
 ## [1.3.0] – 2026-12-18
 
 ### Deutsch

@@ -99,7 +99,23 @@ pub fn pick_folder(hwnd: HWND, title: &str) -> Option<PathBuf> {
         let _ = dlg.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
         let _ = dlg.SetTitle(&HSTRING::from(title));
         dlg.Show(Some(hwnd)).ok()?;
-        let item = dlg.GetResult().ok()?;
+        dialog_path(&dlg.GetResult().ok()?)
+    }
+}
+
+/// „Speichern unter“ mit Vorschlag `name`; fragt selbst nach, bevor eine Datei ersetzt wird.
+pub fn pick_save(hwnd: HWND, name: &str) -> Option<PathBuf> {
+    unsafe {
+        let dlg: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let _ = dlg.SetOptions(FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM | FOS_NOREADONLYRETURN);
+        let _ = dlg.SetFileName(&HSTRING::from(name));
+        dlg.Show(Some(hwnd)).ok()?;
+        dialog_path(&dlg.GetResult().ok()?)
+    }
+}
+
+unsafe fn dialog_path(item: &IShellItem) -> Option<PathBuf> {
+    unsafe {
         let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let path = PathBuf::from(OsString::from_wide(name.as_wide()));
         CoTaskMemFree(Some(name.0 as *const _));

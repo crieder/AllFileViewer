@@ -2,7 +2,7 @@
 
 use afv_core::pdf::Hit;
 
-use super::features::human_size;
+use afv_core::formats::human_size;
 use super::*;
 use crate::actions;
 
@@ -32,9 +32,10 @@ impl App {
         if self.show_info { (self.vw - self.info_w()).max(1.0) } else { self.vw }
     }
 
-    /// Höhe der Dokumentfläche (ohne Filmstreifen).
+    /// Höhe der Dokumentfläche (ohne Filmstreifen und Anhangleiste).
     pub(super) fn view_h(&self) -> f32 {
-        if self.show_strip { (self.vh - self.strip_h()).max(1.0) } else { self.vh }
+        let strip = if self.show_strip { self.strip_h() } else { 0.0 };
+        (self.vh - strip - self.mail_bar_h()).max(1.0)
     }
 
     pub(super) fn draw_overlays(&mut self, gpu: &mut Gpu) {
@@ -48,6 +49,7 @@ impl App {
         } else {
             self.strip_hits.clear();
         }
+        self.draw_mail_bar(gpu);
         if let Some(s) = &self.search {
             let x = (self.vw - 380.0 * u - if self.show_info { self.info_w() } else { 0.0 }).max(8.0 * u);
             let r = rect(x, 16.0 * u, 364.0 * u, 36.0 * u);
@@ -165,6 +167,7 @@ impl App {
         self.store_btn.as_ref().is_some_and(|r| inside(r, x, y))
             || self.start_btns.iter().any(|(_, r)| inside(r, x, y))
             || (self.show_strip && y >= self.vh - self.strip_h())
+            || (y >= self.view_h() && y < self.view_h() + self.mail_bar_h())
     }
 
     /// Startfenster ohne Datei: öffnen, Standard-App festlegen bzw. installieren.
@@ -197,6 +200,9 @@ impl App {
         let inside = |r: &[f32; 4]| inside(r, x, y);
         if self.store_btn.as_ref().is_some_and(inside) {
             self.open_store();
+            return true;
+        }
+        if self.mail_click(x, y) {
             return true;
         }
         if !(self.show_strip && y >= self.vh - self.strip_h()) && self.grid_click(x, y) {
