@@ -12,10 +12,11 @@ verändert nie eine Datei.
 
 1. allfileviewer.exe ohne Datei starten (Doppelklick).
 2. Im Startfenster **Installieren (für diesen Benutzer)** wählen. Administratorrechte sind nicht nötig.
-3. Am schnellsten geht es mit einer geöffneten Datei: **Strg+D** öffnet den Windows-Dialog genau für deren Typ,
-   dort AllFileViewer wählen und **Immer** klicken. **Als Standard-App festlegen …** im Startfenster öffnet die
-   Seite *Standard-Apps → AllFileViewer* der Einstellungen; dort lässt Windows jeden Typ einzeln umstellen. Alle
-   Typen auf einmal erlaubt Windows einem Programm nicht; AllFileViewer ändert die Zuordnung nie selbst.
+3. **Als Standard-App festlegen …** im Startfenster oder **Strg+D** bei einer geöffneten Datei öffnet die Seite
+   *Einstellungen → Apps → Standard-Apps → AllFileViewer* (Windows 10: *Standard-Apps*). Dort bei jedem
+   gewünschten Typ AllFileViewer wählen. Windows erlaubt einem Programm weder, sich selbst als Standard
+   einzutragen, noch alle Typen auf einmal umzustellen; AllFileViewer ändert die Zuordnung nie selbst.
+   Ohne Standard geht es auch per Rechtsklick auf die Datei → **AllFileViewer**.
 
 Zugeordnete Dateitypen zeigen im Explorer ein eigenes Symbol: die Endung („PDF“, „DOCX“) auf einem Blatt in
 der Farbe ihrer Gruppe (Fotos, PDF, Text, Office, Video, Audio …). Fotos und Videos behalten ihre
@@ -71,7 +72,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Entf | in den Papierkorb |
 | Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
 | Alt+1 … 9 | Datei in den Zielordner verschieben |
-| Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (Windows-Dialog) |
+| Strg+D | Einstellungen zum Festlegen als Standard-App öffnen |
 | F1 | Über AllFileViewer: Version, Impressum, Datenschutz, Lizenzen |
 | Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten) |
 | Umschalt+Enter | „Öffnen mit“ (anderes Programm wählen) |
@@ -138,8 +139,7 @@ neue Version. Ohne Strg+U ändert sich nichts.
 | „Benötigt … aus dem Microsoft Store“ | Der Knopf öffnet die passende kostenlose Erweiterung (HEIC, AVIF, RAW, VP9, Web Media). |
 | Office-Datei zeigt „keine Vorschau“ | Es ist kein Vorschau-Handler installiert (z. B. ohne Microsoft Office); Enter öffnet die Datei im Standardprogramm. |
 | Video oder Audio ohne Bild bzw. Wellenform | Codec fehlt; unter Windows N das „Media Feature Pack“ installieren. |
-| Strg+D zeigt keinen Dialog | *Einstellungen → Apps → Standard-Apps → AllFileViewer* öffnet sich stattdessen; dort den Typ wählen. |
-| Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.2.0 bei Strg+D; ab 1.3.0 erscheint der Auswahldialog mit **Immer**. |
+| Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.2.0 bei Strg+D; ab 1.3.0 öffnet Strg+D direkt die Einstellungen. |
 
 ## 9. Systemvoraussetzungen
 

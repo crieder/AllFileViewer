@@ -42,23 +42,11 @@ pub fn open_in_editor(hwnd: HWND, path: &Path) {
 }
 
 pub fn open_with(hwnd: HWND, path: &Path) {
-    let _ = open_with_dialog(hwnd, path, OAIF_EXEC);
-}
-
-/// Windows-Auswahldialog mit „Immer mit dieser App öffnen“ für die Endung der Datei (UserChoice
-/// schreibt Windows selbst). Ohne OAIF_EXEC zeigt Windows 10/11 nur den Hinweis auf die
-/// Einstellungen. false: Dialog nicht verfügbar (Abbrechen gilt als verfügbar).
-pub fn choose_default(hwnd: HWND, path: &Path) -> bool {
-    match open_with_dialog(hwnd, path, OAIF_EXEC | OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT) {
-        Ok(()) => true,
-        Err(e) => e.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult(),
-    }
-}
-
-fn open_with_dialog(hwnd: HWND, path: &Path, flags: OPEN_AS_INFO_FLAGS) -> windows::core::Result<()> {
     let file = HSTRING::from(path.as_os_str());
-    let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: flags };
-    unsafe { SHOpenWithDialog(Some(hwnd), &info) }
+    let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC };
+    unsafe {
+        let _ = SHOpenWithDialog(Some(hwnd), &info);
+    }
 }
 
 pub fn show_in_explorer(hwnd: HWND, path: &Path) {

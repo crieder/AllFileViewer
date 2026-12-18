@@ -128,7 +128,8 @@ impl App {
     }
 
     /// Strg+D: Viewer als Kandidat für die Endung der aktuellen Datei bereitstellen (nur HKCU) und
-    /// den Windows-Auswahldialog genau dafür öffnen; den Standard setzt Windows nach dem Klick.
+    /// die Seite „Standard-Apps → AllFileViewer“ öffnen. Windows 10/11 lassen den Standard nur dort
+    /// ändern; der Auswahldialog (SHOpenWithDialog) setzt ihn nicht mehr.
     pub(super) fn make_default(&mut self) {
         let Some(p) = self.cur_path() else { return };
         let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()) else {
@@ -143,13 +144,8 @@ impl App {
             self.toast(format!("{} ist schon Standard für .{ext}.", afv_core::PRODUCT_NAME));
             return;
         }
-        if !actions::choose_default(self.hwnd, &p) {
-            crate::setup::open_default_apps();
-            return;
-        }
-        if crate::setup::is_default_for(&ext) {
-            self.toast(format!("{} ist jetzt Standard für .{ext}.", afv_core::PRODUCT_NAME));
-        }
+        crate::setup::open_default_apps();
+        self.toast(format!("In den Einstellungen bei .{ext} {} wählen.", afv_core::PRODUCT_NAME));
     }
 
     pub(super) fn rotate(&mut self, quarter: i32) {
