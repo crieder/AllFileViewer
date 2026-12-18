@@ -35,8 +35,6 @@ pub struct Attachment {
     pub data: Vec<u8>,
     pub mime: String,
     pub content_id: String,
-    /// Bild im Nachrichtentext (nicht in der Anhangliste).
-    pub inline: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +254,6 @@ pub fn parse(d: &[u8]) -> Result<Mail, String> {
                         (0x3704 | 0x3001, Value::Str(s)) if a.name.is_empty() => a.name = s,
                         (0x370E, Value::Str(s)) => a.mime = s,
                         (0x3712, Value::Str(s)) => a.content_id = s,
-                        (0x7FFE, Value::Int(n)) => a.inline |= n != 0,
                         (0x3701, Value::Bin(b)) => a.data = b.to_vec(),
                         // Eingebettete Nachricht: selbst ein TNEF-Strom, öffnet in AFV als .dat.
                         (0x3701, Value::Obj(b)) => {
@@ -358,7 +355,17 @@ fn esc(s: &str) -> String {
 impl Mail {
     /// Anhänge für die Liste (ohne Bilder im Text), mit ihrem Index.
     pub fn listed(&self) -> impl Iterator<Item = (usize, &Attachment)> {
-        self.attachments.iter().enumerate().filter(|(_, a)| !(a.inline && !a.content_id.is_empty()))
+        self.attachments.iter().enumerate().filter(|(_, a)| !self.in_body(a))
+    }
+
+    /// Bild, auf das der Text per `cid:` verweist (HTML oder gekapseltes HTML im RTF).
+    fn in_body(&self, a: &Attachment) -> bool {
+        let id = a.content_id.trim_matches(['<', '>']);
+        if id.is_empty() {
+            return false;
+        }
+        let cid = format!("cid:{id}");
+        self.html.as_deref().is_some_and(|h| h.contains(&cid)) || self.rtf.as_deref().is_some_and(|r| r.windows(cid.len()).any(|w| w == cid.as_bytes()))
     }
 
     /// Nachrichtentext als HTML, mit Formatierung wenn vorhanden: HTML, sonst RTF, sonst Text.
