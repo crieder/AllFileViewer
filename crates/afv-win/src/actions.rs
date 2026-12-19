@@ -162,7 +162,8 @@ pub fn copy_to_clipboard(hwnd: HWND, path: Option<&Path>, image: Option<(u32, u3
         let bih = BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
             biWidth: w as i32,
-            biHeight: -(h as i32), // negativ = oben zuerst
+            // Positiv = unten zuerst: von oben nach unten gespeicherte DIBs lesen viele Programme nicht.
+            biHeight: h as i32,
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB.0,
@@ -171,7 +172,10 @@ pub fn copy_to_clipboard(hwnd: HWND, path: Option<&Path>, image: Option<(u32, u3
         };
         let mut d = Vec::with_capacity(size_of::<BITMAPINFOHEADER>() + px.len());
         d.extend_from_slice(as_bytes(&bih));
-        d.extend_from_slice(px);
+        let stride = w as usize * 4;
+        for row in px.chunks_exact(stride).rev() {
+            d.extend_from_slice(row);
+        }
         d
     });
     unsafe {
