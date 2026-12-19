@@ -1,0 +1,431 @@
+//! Markieren und Kopieren nach dem Vorbild der Vorschau am Mac: Ziehen über Text markiert ihn
+//! (auch über Seiten), Doppelklick ein Wort, Dreifachklick die Zeile, Umschalt+Klick erweitert.
+//! Neben Text und in Bildern zieht man einen Rahmen; Strg+C kopiert Text bzw. den Ausschnitt.
+//!
+//! Die Textebene einer Seite kommt erst, wenn die Maus über der Seite steht: Öffnen und
+//! Anzeigen bleiben so schnell wie ohne Markieren.
+
+use std::collections::HashMap;
+
+use afv_core::select::{Pos, TextLayer, clipboard_text};
+
+use windows::core::PCWSTR;
+
+use super::*;
+use crate::actions;
+
+pub(super) enum Sel {
+    /// Text von `anchor` (Klickstelle) bis `focus` (Maus).
+    Text { anchor: Pos, focus: Pos },
+    /// Rahmen auf einer Seite, Ecken als Anteil der Seite (0..1).
+    Rect { page: usize, a: (f32, f32), b: (f32, f32) },
+}
+
+/// Was Ziehen mit der linken (bzw. mittleren) Maustaste tut.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Drag {
+    Text,
+    Rect,
+    Pan,
+}
+
+#[derive(Default)]
+pub(super) struct Selection {
+    doc: Option<DocId>,
+    sel: Option<Sel>,
+    /// Textebenen je Seite; `None` = angefordert, noch nicht da.
+    layers: HashMap<usize, Option<TextLayer>>,
+    pub drag: Option<Drag>,
+    /// Maus seit dem Drücken bewegt (ein bloßer Klick hebt die Markierung auf).
+    pub moved: bool,
+    /// Zeit und Ort des letzten Doppelklicks (für den Dreifachklick).
+    dbl: Option<(Instant, i32, i32)>,
+    /// Ausschnitt (Anteile der Seite) für die nächsten Kopier-Pixel.
+    crop: Option<[f32; 4]>,
+}
+
+/// Formate mit Textebene.
+fn has_text(k: Kind) -> bool {
+    matches!(k, Kind::Pdf | Kind::Text | Kind::Markdown | Kind::Archive)
+}
+
+/// Formate, in denen ein Rahmen kopiert werden kann.
+fn has_rect(k: Kind) -> bool {
+    !matches!(k, Kind::Preview | Kind::Mail | Kind::Model | Kind::Audio | Kind::Video)
+}
+
+/// Ausschnitt `f` (Anteile) aus BGRA-Pixeln `w`×`h`.
+fn crop_px(w: u32, h: u32, data: &[u8], f: [f32; 4]) -> (u32, u32, Vec<u8>) {
+    let x0 = ((f[0] * w as f32).floor() as u32).min(w.saturating_sub(1));
+    let y0 = ((f[1] * h as f32).floor() as u32).min(h.saturating_sub(1));
+    let cw = ((f[2] * w as f32).round() as u32).clamp(1, w - x0);
+    let ch = ((f[3] * h as f32).round() as u32).clamp(1, h - y0);
+    let mut out = Vec::with_capacity((cw * ch * 4) as usize);
+    for y in y0..y0 + ch {
+        let s = ((y * w + x0) * 4) as usize;
+        out.extend_from_slice(&data[s..s + (cw * 4) as usize]);
+    }
+    (cw, ch, out)
+}
+
+impl Sel {
+    /// Rahmen als `[x, y, b, h]` in Anteilen der Seite.
+    fn frac(a: (f32, f32), b: (f32, f32)) -> [f32; 4] {
+        [a.0.min(b.0), a.1.min(b.1), (a.0 - b.0).abs(), (a.1 - b.1).abs()]
+    }
+}
+
+impl App {
+    /// Markierung gehört zum aktuellen Dokument; sonst verwerfen.
+    fn sel_sync(&mut self) {
+        if self.sel.doc != self.current {
+            self.sel = Selection { doc: self.current, ..Default::default() };
+        }
+    }
+
+    pub(super) fn sel_clear(&mut self) -> bool {
+        let had = self.sel.sel.take().is_some();
+        self.dirty |= had;
+        had
+    }
+
+    /// Seite unter dem Bildschirmpunkt und der Punkt als Anteil der Seite. `clamp`: auch
+    /// neben den Seiten (nächste sichtbare Seite, Anteil auf 0..1 begrenzt).
+    fn page_at(&self, x: f32, y: f32, clamp: bool) -> Option<(usize, f32, f32)> {
+        let v = self.view.as_ref()?;
+        if v.rotation() != 0 || self.grid_mode().is_some() || y >= self.view_h() && !clamp {
+            return None;
+        }
+        let mut best: Option<(f32, usize)> = None;
+        for p in v.visible_pages(0) {
+            let r = v.page_rect(p);
+            let dy = (r.y - y).max(y - r.y - r.h).max(0.0);
+            let dx = (r.x - x).max(x - r.x - r.w).max(0.0);
+            let d = dy * 1000.0 + dx;
+            if best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, p));
+            }
+        }
+        let (d, p) = best?;
+        if d > 0.0 && !clamp {
+            return None;
+        }
+        let r = v.page_rect(p);
+        let (fx, fy) = ((x - r.x) / r.w, (y - r.y) / r.h);
+        Some((p, fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0)))
+    }
+
+    /// Anteil der Seite → Punkt (Einheit der Textebene).
+    fn to_pt(&self, page: usize, fx: f32, fy: f32) -> Option<(f32, f32)> {
+        let &(w, h) = self.cur()?.pts.get(page)?;
+        Some((fx * w, fy * h))
+    }
+
+    /// Textebene einer Seite; fehlt sie, wird sie angefordert.
+    fn layer(&mut self, page: usize) -> Option<&TextLayer> {
+        let id = self.current?;
+        if !self.sel.layers.contains_key(&page) {
+            self.sel.layers.insert(page, None);
+            self.pdf.push(id, DocJob::Layer { page });
+            return None;
+        }
+        self.sel.layers.get(&page)?.as_ref()
+    }
+
+    pub(super) fn layer_ready(&mut self, doc: DocId, page: usize, layer: TextLayer) {
+        if self.sel.doc == Some(doc) && Some(doc) == self.current {
+            self.sel.layers.insert(page, Some(layer));
+            self.dirty |= self.sel.sel.is_some();
+        }
+    }
+
+    /// Mausbewegung ohne gedrückte Taste: Textebene der Seite darunter vorab holen.
+    pub(super) fn sel_hover(&mut self, x: f32, y: f32) {
+        self.sel_sync();
+        if !self.cur().is_some_and(|d| has_text(d.kind)) {
+            return;
+        }
+        if let Some((page, _, _)) = self.page_at(x, y, false) {
+            let _ = self.layer(page);
+        }
+    }
+
+    /// Mauszeiger: I-Balken über Text, Fadenkreuz für den Rahmen (in Bildern).
+    pub(super) fn sel_cursor(&mut self, x: f32, y: f32) -> Option<PCWSTR> {
+        self.sel_sync();
+        match self.sel.drag {
+            Some(Drag::Text) => return Some(IDC_IBEAM),
+            Some(Drag::Rect) => return Some(IDC_CROSS),
+            Some(Drag::Pan) => return None,
+            None => {}
+        }
+        if self.hit_overlay(x as i32, y as i32) || self.model_pose().is_some() {
+            return None;
+        }
+        let kind = self.cur()?.kind;
+        let (page, fx, fy) = self.page_at(x, y, false)?;
+        // Seiten ohne Text (Scans, Bilder im ZIP) bekommen das Fadenkreuz.
+        let mut textless = !has_text(kind);
+        if !textless {
+            let (px, py) = self.to_pt(page, fx, fy)?;
+            match self.layer(page) {
+                Some(l) if l.index_at(px, py).is_some() || matches!(kind, Kind::Text | Kind::Markdown) && !l.is_empty() => {
+                    return Some(IDC_IBEAM);
+                }
+                Some(l) => textless = l.is_empty(),
+                None => {}
+            }
+        }
+        (textless && has_rect(kind) && !self.pans(kind, false)).then_some(IDC_CROSS)
+    }
+
+    /// Ziehen verschiebt statt zu markieren: vergrößertes Foto (ohne Umschalt).
+    fn pans(&self, kind: Kind, shift: bool) -> bool {
+        if shift || kind.is_vector() || has_text(kind) && kind != Kind::Archive {
+            return false;
+        }
+        self.view.as_ref().is_some_and(|v| {
+            let r = v.page_rect(v.current_page());
+            r.w > self.view_w() + 1.0 || r.h > self.view_h() + 1.0
+        })
+    }
+
+    /// Linke Maustaste gedrückt (nicht auf einem Knopf): was das Ziehen tun wird.
+    pub(super) fn sel_down(&mut self, x: i32, y: i32, shift: bool) -> Drag {
+        self.sel_sync();
+        self.sel.moved = false;
+        let dbl_ms = unsafe { GetDoubleClickTime() } as u128;
+        let triple = self.sel.dbl.take().is_some_and(|(t, dx, dy)| t.elapsed().as_millis() < dbl_ms && (dx - x).abs() < 5 && (dy - y).abs() < 5);
+        let Some(kind) = self.cur().map(|d| d.kind) else { return Drag::Pan };
+        if self.model_pose().is_some() {
+            return Drag::Pan;
+        }
+        let Some((page, fx, fy)) = self.page_at(x as f32, y as f32, false) else { return Drag::Pan };
+        if has_text(kind) {
+            let pt = self.to_pt(page, fx, fy);
+            let extend = match &self.sel.sel {
+                Some(Sel::Text { anchor, .. }) if shift => Some(*anchor),
+                _ => None,
+            };
+            // Kopien aus der Textebene, damit danach die Markierung gesetzt werden kann.
+            let found = match (pt, self.layer(page)) {
+                (Some((px, py)), Some(l)) => {
+                    let at = l.index_at(px, py);
+                    Some((at, l.caret(px, py), at.map(|i| l.line(i)), l.is_empty()))
+                }
+                _ => None,
+            };
+            // Text- und Markdown-Seiten markieren auch vom Rand aus Text (wie im Editor),
+            // im PDF zieht man dort einen Rahmen (wie in der Vorschau).
+            let textual = matches!(kind, Kind::Text | Kind::Markdown);
+            if let Some((at, caret, line, empty)) = found {
+                let sel = match (extend, triple, line, at) {
+                    (Some(anchor), ..) => Some((anchor, caret)),
+                    (None, true, Some((a, e)), _) => Some((Pos { page, idx: a }, e)),
+                    (None, false, _, Some(_)) => Some((Pos { page, idx: caret }, caret)),
+                    (None, false, _, None) if textual && !empty => Some((Pos { page, idx: caret }, caret)),
+                    _ => None,
+                };
+                if let Some((anchor, idx)) = sel {
+                    self.sel.sel = Some(Sel::Text { anchor, focus: Pos { page, idx } });
+                    self.sel.moved = triple || extend.is_some();
+                    self.dirty = true;
+                    return Drag::Text;
+                }
+            }
+        }
+        if has_rect(kind) && !self.pans(kind, shift) {
+            self.sel.sel = Some(Sel::Rect { page, a: (fx, fy), b: (fx, fy) });
+            return Drag::Rect;
+        }
+        Drag::Pan
+    }
+
+    /// Doppelklick: Wort unter der Maus markieren. false = kein Text dort.
+    pub(super) fn sel_word(&mut self, x: i32, y: i32) -> bool {
+        self.sel_sync();
+        if !self.cur().is_some_and(|d| has_text(d.kind)) {
+            return false;
+        }
+        let Some((page, fx, fy)) = self.page_at(x as f32, y as f32, false) else { return false };
+        let Some((px, py)) = self.to_pt(page, fx, fy) else { return false };
+        let Some(l) = self.layer(page) else { return false };
+        let Some(i) = l.index_at(px, py) else { return false };
+        let (a, e) = l.word(i);
+        self.sel.sel = Some(Sel::Text { anchor: Pos { page, idx: a }, focus: Pos { page, idx: e } });
+        self.sel.dbl = Some((Instant::now(), x, y));
+        self.dirty = true;
+        true
+    }
+
+    /// Ziehen mit Markierung: Ende nachführen, am Fensterrand weiterrollen.
+    pub(super) fn sel_move(&mut self, x: i32, y: i32) {
+        let Some(drag) = self.sel.drag.filter(|d| *d != Drag::Pan) else { return };
+        self.sel.moved = true;
+        let (xf, yf, vh) = (x as f32, y as f32, self.view_h());
+        let over = if yf < 0.0 { yf } else if yf > vh { yf - vh } else { 0.0 };
+        if over != 0.0 {
+            if let Some(v) = self.view.as_mut() {
+                v.scroll_by(0.0, over, false);
+            }
+            self.view_changed();
+        }
+        match drag {
+            Drag::Text => {
+                let Some((page, fx, fy)) = self.page_at(xf, yf.clamp(0.0, vh - 1.0), true) else { return };
+                let Some((px, py)) = self.to_pt(page, fx, fy) else { return };
+                let Some(idx) = self.layer(page).map(|l| l.caret(px, py)) else { return };
+                if let Some(Sel::Text { focus, .. }) = &mut self.sel.sel {
+                    *focus = Pos { page, idx };
+                }
+            }
+            _ => {
+                let Some(Sel::Rect { page, .. }) = self.sel.sel else { return };
+                let Some(r) = self.view.as_ref().map(|v| v.page_rect(page)) else { return };
+                let f = (((xf - r.x) / r.w).clamp(0.0, 1.0), ((yf - r.y) / r.h).clamp(0.0, 1.0));
+                if let Some(Sel::Rect { b, .. }) = &mut self.sel.sel {
+                    *b = f;
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Maustaste los: ein bloßer Klick (oder ein Rahmen unter 3 Pixeln) hebt die Markierung auf;
+    /// Verschieben behält sie.
+    pub(super) fn sel_up(&mut self) {
+        let Some(drag) = self.sel.drag.take() else { return };
+        let empty = match &self.sel.sel {
+            Some(Sel::Text { anchor, focus }) => anchor == focus,
+            Some(Sel::Rect { page, a, b }) => self.view.as_ref().is_none_or(|v| {
+                let r = v.page_rect(*page);
+                ((a.0 - b.0) * r.w).abs() < 3.0 || ((a.1 - b.1) * r.h).abs() < 3.0
+            }),
+            None => false,
+        };
+        if empty || drag == Drag::Pan && !self.sel.moved {
+            self.sel_clear();
+        }
+    }
+
+    /// Strg+A: aller Text, ohne Textebene die ganze Seite als Rahmen.
+    pub(super) fn select_all(&mut self) {
+        self.sel_sync();
+        let Some(d) = self.cur() else { return };
+        let (kind, last) = (d.kind, d.pts.len().saturating_sub(1));
+        let Some(page) = self.view.as_ref().filter(|v| v.rotation() == 0).map(|v| v.current_page()) else { return };
+        let no_text = self.layer(page).is_some_and(|l| l.is_empty());
+        if has_text(kind) && !no_text {
+            self.sel.sel = Some(Sel::Text { anchor: Pos::default(), focus: Pos { page: last, idx: usize::MAX } });
+        } else if has_rect(kind) {
+            self.sel.sel = Some(Sel::Rect { page, a: (0.0, 0.0), b: (1.0, 1.0) });
+        }
+        self.dirty = true;
+    }
+
+    /// Strg+C mit Markierung: Text bzw. Ausschnitt kopieren. false = keine Markierung.
+    pub(super) fn copy_selection(&mut self) -> bool {
+        self.sel_sync();
+        let Some(id) = self.current else { return false };
+        match self.sel.sel {
+            Some(Sel::Text { anchor, focus }) if anchor != focus => {
+                let (from, to) = (anchor.min(focus), anchor.max(focus));
+                self.pdf.push(id, DocJob::CopyText { from, to });
+                true
+            }
+            Some(Sel::Rect { page, a, b }) => {
+                let f = Sel::frac(a, b);
+                if f[2] <= 0.002 || f[3] <= 0.002 {
+                    return false;
+                }
+                self.sel.crop = Some(f);
+                self.copy_page(page, Some(f));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn copy_text_ready(&mut self, doc: DocId, text: String) {
+        if Some(doc) != self.current {
+            return;
+        }
+        if text.trim().is_empty() {
+            self.toast("Kein Text in der Markierung");
+        } else {
+            actions::copy_text(self.hwnd, &clipboard_text(&text));
+            self.toast("Text kopiert");
+        }
+    }
+
+    /// Kopier-Pixel auf den markierten Ausschnitt zuschneiden.
+    pub(super) fn crop_copy(&mut self, w: u32, h: u32, data: Vec<u8>) -> (u32, u32, Vec<u8>, bool) {
+        match self.sel.crop.take() {
+            Some(f) if !data.is_empty() => {
+                let (w, h, d) = crop_px(w, h, &data, f);
+                (w, h, d, true)
+            }
+            _ => (w, h, data, false),
+        }
+    }
+
+    /// Markierung zeichnen; liefert Seiten, deren Textebene noch fehlt.
+    pub(super) fn draw_selection(&self, gpu: &mut Gpu, v: &View) -> Vec<usize> {
+        let mut missing = Vec::new();
+        if v.rotation() != 0 || self.sel.doc != self.current {
+            return missing;
+        }
+        let Some(d) = self.cur() else { return missing };
+        match &self.sel.sel {
+            Some(Sel::Text { anchor, focus }) => {
+                let (from, to) = ((*anchor).min(*focus), (*anchor).max(*focus));
+                for p in v.visible_pages(0) {
+                    if p < from.page || p > to.page {
+                        continue;
+                    }
+                    let Some(l) = self.sel.layers.get(&p) else {
+                        missing.push(p);
+                        continue;
+                    };
+                    let (Some(l), Some(&(pw, _))) = (l, d.pts.get(p)) else { continue };
+                    let a = if p == from.page { from.idx } else { 0 };
+                    let e = if p == to.page { to.idx } else { usize::MAX };
+                    let r = v.page_rect(p);
+                    let s = r.w / pw;
+                    for q in l.rects(a, e) {
+                        gpu.fill(rect(r.x + q[0] * s, r.y + q[1] * s, q[2] * s, q[3] * s), ACCENT, 0.35);
+                    }
+                }
+            }
+            Some(Sel::Rect { page, a, b }) => {
+                let f = Sel::frac(*a, *b);
+                let r = v.page_rect(*page);
+                let q = rect(r.x + f[0] * r.w, r.y + f[1] * r.h, f[2] * r.w, f[3] * r.h);
+                gpu.fill(q, ACCENT, 0.15);
+                gpu.outline(q, ACCENT, 1.5);
+                // Rasterbilder: Größe des Ausschnitts in Pixeln, wie in der Vorschau.
+                if !d.kind.is_vector() && f[2] > 0.0 {
+                    let (pw, ph) = match d.pts.get(*page) {
+                        Some(&(w, h)) => (w / 0.75, h / 0.75),
+                        None => d.sizes.as_ref().and_then(|s| s.first().copied()).unwrap_or((0.0, 0.0)),
+                    };
+                    let label = format!("{} × {} px", (f[2] * pw).round(), (f[3] * ph).round());
+                    let u = self.ui();
+                    let (lw, lh) = (110.0 * u, 22.0 * u);
+                    let (lx, ly) = (q.right - lw, (q.bottom + 4.0 * u).min(self.view_h() - lh));
+                    gpu.fill(rect(lx, ly, lw, lh), rgb(0x10, 0x12, 0x20), 0.8);
+                    gpu.text(&label, rect(lx, ly, lw, lh), TEXT);
+                }
+            }
+            None => {}
+        }
+        missing
+    }
+
+    /// Fehlende Textebenen der sichtbaren markierten Seiten anfordern.
+    pub(super) fn request_layers(&mut self, pages: Vec<usize>) {
+        for p in pages {
+            let _ = self.layer(p);
+        }
+    }
+}

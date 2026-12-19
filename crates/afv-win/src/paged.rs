@@ -13,6 +13,7 @@ use afv_core::cad::Cad;
 use afv_core::formats::Kind;
 use afv_core::jxl::Jxl;
 use afv_core::pdf::{Document, Pdfium};
+use afv_core::select::{Pos, TextLayer};
 use afv_core::svg::Svg;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
@@ -27,6 +28,10 @@ pub enum DocJob {
     Render { page: usize, w: u32, h: u32 },
     Copy { page: usize, w: u32, h: u32 },
     Find { query: String, page: usize, index: i32, forward: bool },
+    /// Textebene einer Seite (Markieren).
+    Layer { page: usize },
+    /// Text von `from` bis `to` (auch über Seiten) für die Zwischenablage.
+    CopyText { from: Pos, to: Pos },
     Close,
 }
 
@@ -53,6 +58,23 @@ enum Paged<'a> {
 impl Paged<'_> {
     fn needs_wic(&self) -> bool {
         !matches!(self, Paged::Pdf(_) | Paged::Svg(_) | Paged::Audio(_) | Paged::Cad(_))
+    }
+
+    /// Text zum Markieren: PDF und Text/Markdown (auch die Inhaltsliste eines ZIP), sonst leer.
+    fn text_layer(&self, page: usize) -> TextLayer {
+        match self {
+            Paged::Pdf(d) => d.text_layer(page),
+            Paged::Text(t) => t.text_layer(page).unwrap_or_default(),
+            _ => TextLayer::default(),
+        }
+    }
+
+    fn page_count(&self) -> usize {
+        match self {
+            Paged::Pdf(d) => d.sizes.len(),
+            Paged::Text(t) => t.sizes().len(),
+            _ => 1,
+        }
     }
 }
 
@@ -129,6 +151,25 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
                     if let Paged::Pdf(d) = &docs[i].1 {
                         sink.send(Output::Found { doc, hit: d.find(&query, page, index, forward) });
                     }
+                }
+                DocJob::Layer { page } => {
+                    let Some(i) = find(&docs) else { continue };
+                    sink.send(Output::Layer { doc, page, layer: docs[i].1.text_layer(page) });
+                }
+                DocJob::CopyText { from, to } => {
+                    let Some(i) = find(&docs) else { continue };
+                    let n = docs[i].1.page_count();
+                    let mut text = String::new();
+                    for page in from.page..=to.page.min(n.saturating_sub(1)) {
+                        let l = docs[i].1.text_layer(page);
+                        let a = if page == from.page { from.idx } else { 0 };
+                        let e = if page == to.page { to.idx } else { usize::MAX };
+                        if !text.is_empty() && !text.ends_with('\n') {
+                            text.push('\n');
+                        }
+                        text.push_str(&l.text(a, e));
+                    }
+                    sink.send(Output::CopyText { doc, text });
                 }
                 DocJob::Close => docs.retain(|(id, _)| *id != doc),
             }

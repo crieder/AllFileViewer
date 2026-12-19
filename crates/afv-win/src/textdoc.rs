@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use afv_core::select::TextLayer;
 use afv_core::text::{Colorizer, Font, INK, Para, RichText};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -16,6 +17,8 @@ use windows::core::{Interface, Result, w};
 const MARGIN: f32 = 40.0;
 /// Seitenhöhe in DIP (Seiten sind nur Rendereinheiten, die Lücke zwischen ihnen ist schmal).
 const PAGE_H: f32 = 1200.0;
+/// Punkt je DIP (Seitengrößen gehen in Punkt an die Ansicht).
+const PT: f32 = 0.75;
 /// Satzbreite für Markdown in DIP.
 const MD_WIDTH: f32 = 820.0;
 
@@ -170,11 +173,35 @@ impl TextDoc {
 
     /// Seitengrößen in Punkt (1 DIP = 0,75 pt), wie bei PDF.
     pub fn sizes(&self) -> Vec<(f32, f32)> {
-        self.pages.iter().map(|p| (self.width * 0.75, p.height * 0.75)).collect()
+        self.pages.iter().map(|p| (self.width * PT, p.height * PT)).collect()
     }
 
     pub fn lines(&self) -> usize {
         self.paras.len()
+    }
+
+    /// Textebene einer Seite zum Markieren: Kasten je Zeichen in Punkt, nach jedem Absatz ein
+    /// Zeilenwechsel ohne Lage. Nur auf Anfrage (Maus über der Seite), nicht beim Öffnen.
+    pub fn text_layer(&self, page: usize) -> Result<TextLayer> {
+        let mut out = TextLayer::default();
+        let Some(pg) = self.pages.get(page) else { return Ok(out) };
+        let mut formats = HashMap::new();
+        for (k, p) in self.paras[pg.first..pg.first + pg.tops.len()].iter().enumerate() {
+            if !p.rule {
+                let layout = self.layout(p, &mut formats, None)?;
+                let (x0, y0) = (MARGIN + p.indent, pg.tops[k] + p.space_before);
+                let mut u = 0u32;
+                for c in p.text.chars() {
+                    let (mut x, mut y) = (0.0, 0.0);
+                    let mut m = DWRITE_HIT_TEST_METRICS::default();
+                    unsafe { layout.HitTestTextPosition(u, false, &mut x, &mut y, &mut m)? };
+                    out.push(c, [(x0 + m.left) * PT, (y0 + m.top) * PT, m.width * PT, m.height * PT]);
+                    u += c.len_utf16() as u32;
+                }
+            }
+            out.push('\n', [0.0; 4]);
+        }
+        Ok(out)
     }
 
     /// Seite als BGRA (vormultipliziert) in `w`×`h` Pixeln.

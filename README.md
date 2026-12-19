@@ -39,13 +39,15 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | F1 | Über (Version, Impressum, Datenschutz, Lizenzen) | about (version, imprint, privacy, licenses) |
 | I | Infoleiste (EXIF, Größe, Seiten) | info panel (EXIF, size, pages) |
 | F | Filmstreifen | filmstrip |
-| Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren | copy image or page / copy path |
+| Ziehen, Doppel-/Dreifachklick, Strg+A | Text markieren bzw. Rahmen aufziehen | select text or draw a rectangle |
+| Strg+C / Strg+Umschalt+C | Markierung, sonst Bild bzw. Seite kopieren / Pfad kopieren | copy selection, else image or page / copy path |
 | Strg+F, F3 | im PDF suchen, nächster Treffer | find in PDF, next match |
 | Strg+S, Rücktaste | winmail.dat: alle Anhänge speichern; vom Anhang zurück zur Nachricht | winmail.dat: save all attachments; back from an attachment to the message |
 | Strg+O, Datei ins Fenster ziehen | Datei öffnen | open a file |
 | Strg+U | gefundenes Update installieren | install an available update |
 | 3D: Ziehen, Rad, ↑/↓, Umschalt+←/→, Pos1 | drehen, zoomen, Ansicht zurücksetzen | rotate, zoom, reset view |
-| Esc | beenden (in der Mehrfachansicht: zurück zu einer Seite) | quit (in multi view: back to single view) |
+| Mittlere Maustaste ziehen | verschieben | pan |
+| Esc | Markierung aufheben, sonst beenden (in der Mehrfachansicht: zurück zu einer Seite) | clear selection, else quit (in multi view: back to single view) |
 
 ## Bauen / Build
 

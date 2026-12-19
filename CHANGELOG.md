@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0] – 2026-12-19
+
+### Deutsch
+- Markieren und Kopieren wie in der Vorschau am Mac. In PDFs, Text, Quellcode, Markdown und ZIP-Inhaltslisten wird der Mauszeiger über Text zum I-Balken. Ziehen markiert Text, auch über mehrere Seiten. Ein Doppelklick markiert ein Wort, ein Dreifachklick die Zeile, Umschalt+Klick erweitert die Markierung. Strg+A markiert alles, Strg+C kopiert den Text.
+- Neben Text und in Bildern, SVG, CAD-Zeichnungen und Bildern im ZIP zieht man einen Rahmen auf. Bei Rasterbildern zeigt der Rahmen die Größe in Pixeln. Strg+C kopiert den Ausschnitt in voller Auflösung, Vektorseiten werden dafür feiner gerendert.
+- Ein vergrößertes Foto verschiebt man weiter durch Ziehen, Umschalt+Ziehen zieht dort einen Rahmen. Mit gedrückter mittlerer Maustaste verschiebt man immer. Esc hebt eine Markierung auf.
+- Die Textebene einer Seite wird erst gelesen, wenn die Maus über der Seite steht. Öffnen und Anzeigen bleiben dadurch so schnell wie bisher.
+
+### English
+- Selecting and copying as in macOS Preview. In PDFs, text, source code, Markdown and ZIP listings the pointer turns into an I-beam over text. Dragging selects text, also across pages. A double click selects a word, a triple click the line, Shift+click extends the selection. Ctrl+A selects all, Ctrl+C copies the text.
+- Beside text and in images, SVG, CAD drawings and images in ZIP files, dragging draws a rectangle. On raster images it shows its size in pixels. Ctrl+C copies that area at full resolution; vector pages are rendered finer for it.
+- A zoomed-in photo is still panned by dragging, Shift+drag draws a rectangle there. Dragging with the middle mouse button always pans. Esc clears a selection.
+- The text layer of a page is only read when the pointer is over that page, so opening and showing files stays as fast as before.
+
 ## [1.4.0] – 2026-12-18
 
 ### Deutsch

@@ -38,6 +38,7 @@ mod mesh_ifc;
 #[cfg(feature = "step")]
 mod mesh_step;
 pub mod pdf;
+pub mod select;
 pub mod rtf;
 pub mod state;
 pub mod svg;

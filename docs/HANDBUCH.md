@@ -50,7 +50,8 @@ angesehene Datei an derselben Stelle.
 | Pos1 / Ende | Anfang / Ende der Datei |
 | F11 | Vollbild |
 | Strg+L | zurück zur letzten Stelle der vorigen Sitzung |
-| Esc | beenden (die Stelle wird gespeichert); in der Mehrfachansicht zurück zu einer Seite |
+| Esc | Markierung aufheben; sonst beenden (die Stelle wird gespeichert); in der Mehrfachansicht zurück zu einer Seite |
+| Ziehen mit der mittleren Maustaste | verschieben (immer); ein vergrößertes Foto auch durch Ziehen |
 
 Nachbardateien werden im Hintergrund vorgeladen; PDFs erscheinen erst grob, gleich danach scharf.
 
@@ -80,9 +81,18 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | E | im Explorer anzeigen, die Datei ist markiert |
 | Rechtsklick | Kontextmenü: Öffnen, Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
 | R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
-| Strg+C / Strg+Umschalt+C | Bild bzw. Seite kopieren / Pfad kopieren |
+| Strg+C / Strg+Umschalt+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite / Pfad kopieren |
+| Strg+A | allen Text markieren; ohne Text die ganze Seite |
 | Strg+S | winmail.dat: alle Anhänge in einem Ordner speichern |
 | Rücktaste | vom geöffneten Anhang zurück zur Nachricht |
+
+**Markieren wie in der Vorschau am Mac:** In PDFs, Text, Quellcode, Markdown und ZIP-Inhaltslisten wird der
+Mauszeiger über Text zum I-Balken. Ziehen markiert Text, auch über mehrere Seiten; ein Doppelklick markiert ein
+Wort, ein Dreifachklick die Zeile, Umschalt+Klick erweitert die Markierung. Neben Text und in Bildern, SVG,
+CAD-Zeichnungen und Bildern im ZIP zieht man einen Rahmen auf (bei Rasterbildern mit der Größe in Pixeln). Strg+C
+kopiert den markierten Text bzw. den Ausschnitt in voller Auflösung. Ein vergrößertes Foto verschiebt man weiter durch
+Ziehen, einen Rahmen zieht man dort mit Umschalt. Ein Klick daneben oder Esc hebt die Markierung auf. Office-Dateien
+und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, entscheidet dieser.
 
 ## 5. Was AllFileViewer anzeigt
 

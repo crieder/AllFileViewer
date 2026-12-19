@@ -226,19 +226,40 @@ impl App {
     // Zwischenablage
 
     pub(super) fn copy(&mut self) {
+        if self.copy_selection() {
+            return;
+        }
+        let Some(page) = self.view.as_ref().map(|v| v.current_page()) else {
+            // Bild noch ohne Ansicht: trotzdem ganz kopieren.
+            self.copy_page(0, None);
+            return;
+        };
+        self.copy_page(page, None);
+    }
+
+    /// Seite bzw. Bild in die Zwischenablage; `crop` (Anteile) nur ein Ausschnitt davon.
+    pub(super) fn copy_page(&mut self, page: usize, crop: Option<[f32; 4]>) {
         let Some(d) = self.cur() else { return };
         let (id, path, kind) = (d.id, d.path.clone(), d.kind);
         match kind {
             Kind::Image => self.images.push(id, ImageJob::Copy { path, max_px: COPY_MAX_PX }),
             _ => {
-                let Some(v) = &self.view else { return };
-                let page = v.current_page();
                 let Some(&(pw, ph)) = self.cur().and_then(|d| d.pts.get(page)) else { return };
-                // Rasterseiten in Originalgröße, Vektorseiten mit 200 dpi.
+                // Rasterseiten in Originalgröße, Vektorseiten mit 200 dpi; ein Ausschnitt einer
+                // Vektorseite so fein, als wäre er die ganze Seite.
                 let mut s = if kind.is_vector() { COPY_DPI / 72.0 } else { 96.0 / 72.0 };
+                let mut limit = PDF_MAX_PX as f32;
+                if let (true, Some(f)) = (kind.is_vector(), crop) {
+                    s /= f[2].max(f[3]).max(0.05);
+                    limit *= 2.0;
+                }
                 let longest = pw.max(ph) * s;
-                if longest > PDF_MAX_PX as f32 {
-                    s *= PDF_MAX_PX as f32 / longest;
+                if longest > limit {
+                    s *= limit / longest;
+                }
+                let area = pw * ph * s * s;
+                if area > COPY_MAX_PX as f32 {
+                    s *= (COPY_MAX_PX as f32 / area).sqrt();
                 }
                 let (w, h) = (((pw * s) as u32).max(1), ((ph * s) as u32).max(1));
                 self.pdf.push(id, DocJob::Copy { page, w, h });
@@ -246,12 +267,14 @@ impl App {
         }
     }
 
-    pub(super) fn copy_ready(&mut self, doc: DocId, w: u32, h: u32, data: &[u8]) {
+    pub(super) fn copy_ready(&mut self, doc: DocId, w: u32, h: u32, data: Vec<u8>) {
         let Some(p) = self.docs.iter().find(|d| d.id == doc).map(|d| d.path.clone()) else { return };
-        // Leere Pixel: Dekodieren ist fehlgeschlagen.
-        let ok = !data.is_empty() && actions::copy_to_clipboard(self.hwnd, &p, Some((w, h, data)));
+        let (w, h, data, cropped) = self.crop_copy(w, h, data);
+        // Leere Pixel: Dekodieren ist fehlgeschlagen. Ein Ausschnitt kommt ohne die Datei.
+        let file = (!cropped).then_some(p.as_path());
+        let ok = !data.is_empty() && actions::copy_to_clipboard(self.hwnd, file, Some((w, h, &data)));
         if ok {
-            self.toast("Kopiert");
+            self.toast(if cropped { "Ausschnitt kopiert" } else { "Kopiert" });
         } else {
             self.toast_error("Kopieren fehlgeschlagen");
         }

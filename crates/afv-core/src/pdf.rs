@@ -3,7 +3,9 @@
 //! PDFium ist nicht threadsicher. Alle Aufrufe laufen auf einem einzigen Thread;
 //! `Pdfium` und `Document` sind deshalb nicht `Send`.
 
-use std::ffi::{CString, c_char, c_int, c_ulong, c_void};
+use std::ffi::{CString, c_char, c_int, c_uint, c_ulong, c_void};
+
+use crate::select::TextLayer;
 use std::fs::File;
 use std::marker::PhantomData;
 use std::path::Path;
@@ -19,6 +21,16 @@ struct FileAccess {
     file_len: c_ulong,
     get_block: unsafe extern "C" fn(*mut c_void, c_ulong, *mut u8, c_ulong) -> c_int,
     param: *mut c_void,
+}
+
+/// FS_RECTF: PDF-Koordinaten, y nach oben.
+#[repr(C)]
+#[derive(Default)]
+struct RectF {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
 }
 
 #[repr(C)]
@@ -66,6 +78,10 @@ api! {
     FPDFText_FindClose: fn(Search);
     FPDFText_CountRects: fn(TextPage, c_int, c_int) -> c_int;
     FPDFText_GetRect: fn(TextPage, c_int, *mut f64, *mut f64, *mut f64, *mut f64) -> c_int;
+    FPDFText_CountChars: fn(TextPage) -> c_int;
+    FPDFText_GetUnicode: fn(TextPage, c_int) -> c_uint;
+    FPDFText_IsGenerated: fn(TextPage, c_int) -> c_int;
+    FPDFText_GetLooseCharBox: fn(TextPage, c_int, *mut RectF) -> c_int;
 }
 
 /// Fundstelle einer Textsuche. Rechtecke in Punkt, Ursprung links oben.
@@ -229,6 +245,37 @@ impl Document<'_> {
             (api.FPDF_ClosePage)(p);
         }
         hits
+    }
+
+    /// Textebene einer Seite: jedes Zeichen mit seinem Kasten (Zeilenhöhe) in Punkt.
+    /// Von PDFium erzeugte Zeichen (Zeilenwechsel, Leerzeichen) haben keine Lage.
+    pub fn text_layer(&self, page: usize) -> TextLayer {
+        let api = &self.pdf.api;
+        let mut out = TextLayer::default();
+        let Some(&(_, ph)) = self.sizes.get(page) else { return out };
+        unsafe {
+            let p = (api.FPDF_LoadPage)(self.doc, page as c_int);
+            if p.is_null() {
+                return out;
+            }
+            let tp = (api.FPDFText_LoadPage)(p);
+            if !tp.is_null() {
+                let n = (api.FPDFText_CountChars)(tp).max(0);
+                for i in 0..n {
+                    let c = char::from_u32((api.FPDFText_GetUnicode)(tp, i)).unwrap_or('\u{FFFD}');
+                    let mut r = RectF::default();
+                    let b = if (api.FPDFText_IsGenerated)(tp, i) == 0 && (api.FPDFText_GetLooseCharBox)(tp, i, &mut r) != 0 {
+                        [r.left, ph - r.top, r.right - r.left, r.top - r.bottom]
+                    } else {
+                        [0.0; 4]
+                    };
+                    out.push(c, b);
+                }
+                (api.FPDFText_ClosePage)(tp);
+            }
+            (api.FPDF_ClosePage)(p);
+        }
+        out
     }
 
     /// Nächster (bzw. voriger) Treffer nach Seite `page` und Zeichenindex `index`

@@ -31,6 +31,7 @@ mod features;
 mod grid;
 mod mail;
 mod overlay;
+mod select;
 
 // Design-Tokens (Theme dunkel): --afv-canvas, --afv-surface, --afv-text
 const BG: Rgb = rgb(0x08, 0x0d, 0x22);
@@ -160,6 +161,8 @@ pub struct App {
     mail_hits: Vec<(mail::MailHit, [f32; 4])>,
     /// Nachricht, aus der der angezeigte Anhang stammt (Rücktaste).
     mail_back: Option<PathBuf>,
+    /// Markierung (Text oder Rahmen) im aktuellen Dokument.
+    sel: select::Selection,
     pub quit: bool,
 }
 
@@ -208,6 +211,7 @@ impl App {
             thumbs: HashMap::new(),
             strip_hits: Vec::new(),
             search: None,
+            sel: Default::default(),
             toast: None,
             targets: features::load_targets(),
             store_btn: None,
@@ -277,6 +281,7 @@ impl App {
         self.pdf.set_current(id);
         self.view = None;
         self.search = None;
+        self.sel = Default::default();
         self.make_view();
 
         // Ordnerliste: vorhandene nutzen, sonst im Hintergrund lesen.
@@ -536,8 +541,10 @@ impl App {
                     self.dirty |= self.show_strip;
                 }
             }
-            Output::CopyPixels { doc, w, h, data } => self.copy_ready(doc, w, h, &data),
+            Output::CopyPixels { doc, w, h, data } => self.copy_ready(doc, w, h, data),
             Output::Found { doc, hit } => self.found(doc, hit),
+            Output::Layer { doc, page, layer } => self.layer_ready(doc, page, layer),
+            Output::CopyText { doc, text } => self.copy_text_ready(doc, text),
             Output::Model { doc, verts } => {
                 let Some(gpu) = &self.gpu else { return };
                 let res = ModelGpu::new(gpu, &verts);
@@ -808,6 +815,7 @@ impl App {
         self.start_btns.clear();
         let grid = self.grid_mode();
         let mut grid_seen = (false, false);
+        let mut missing_layers = Vec::new();
         if let Some(mode) = grid {
             grid_seen = self.draw_grid(&mut gpu, mode);
         } else if let Some(bmp) = &model {
@@ -822,6 +830,7 @@ impl App {
                     if let Some(hit) = self.search.as_ref().and_then(|s| s.hit.as_ref()) {
                         overlay::highlight(&gpu, v, hit, self.dpi / 72.0);
                     }
+                    missing_layers = self.draw_selection(&mut gpu, v);
                 }
                 (None, Some(e)) => {
                     let hint = codec_hint(&doc.path).unwrap_or("");
@@ -842,6 +851,7 @@ impl App {
             }
         }
         self.draw_overlays(&mut gpu);
+        self.request_layers(missing_layers);
         let shown = grid_seen.0 || model.is_some() || self.cur().is_some_and(|d| !d.pages.is_empty() || d.error.is_some());
         let sharp = if grid.is_some() { grid_seen.1 } else { model.is_some() || self.cur().is_some_and(|d| {
             d.error.is_some()
@@ -973,6 +983,10 @@ impl App {
                 // Mehrfachansicht hat der erste Klick schon einzeln gezeigt: der Doppelklick öffnet
                 // diese Datei im Standardprogramm, ohne die Ansicht noch einmal zu wechseln.
                 let grid_click = self.grid_click_at.take().is_some_and(|t| t.elapsed() < Duration::from_millis(unsafe { GetDoubleClickTime() } as u64));
+                // Auf Text markiert der Doppelklick ein Wort (wie in der Vorschau), sonst Standardprogramm.
+                if !grid_click && !self.hit_overlay(x, y) && self.sel_word(x, y) {
+                    return Some(LRESULT(0));
+                }
                 if grid_click || !self.hit_overlay(x, y) {
                     self.edit();
                 }
@@ -1056,20 +1070,54 @@ impl App {
                 if self.click(x, y) {
                     return Some(LRESULT(0));
                 }
+                self.sel.drag = Some(self.sel_down(x, y, key_down(VK_SHIFT)));
                 self.drag = Some((x, y));
                 unsafe {
                     SetCapture(self.hwnd);
                 }
             }
+            // Mittlere Taste: immer verschieben.
+            WM_MBUTTONDOWN => {
+                self.sel.drag = Some(select::Drag::Pan);
+                self.drag = Some(mouse_pos(lp));
+                unsafe {
+                    SetCapture(self.hwnd);
+                }
+            }
+            WM_MBUTTONUP => {
+                self.sel.drag = None;
+                self.drag = None;
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+            }
+            WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => {
+                let mut pt = POINT::default();
+                unsafe {
+                    let _ = GetCursorPos(&mut pt);
+                    let _ = ScreenToClient(self.hwnd, &mut pt);
+                }
+                let c = self.sel_cursor(pt.x as f32, pt.y as f32)?;
+                unsafe {
+                    if let Ok(h) = LoadCursorW(None, c) {
+                        let _ = SetCursor(Some(h));
+                    }
+                }
+                return Some(LRESULT(1));
+            }
             WM_MOUSEMOVE => {
                 if self.drag.is_none() {
                     let (x, y) = mouse_pos(lp);
                     self.grid_hover_at(Some((x as f32, y as f32)));
+                    self.sel_hover(x as f32, y as f32);
                 }
                 if let Some((x0, y0)) = self.drag {
                     let (x, y) = mouse_pos(lp);
                     self.drag = Some((x, y));
-                    if let Some(p) = self.model_pose() {
+                    self.sel.moved |= (x, y) != (x0, y0);
+                    if matches!(self.sel.drag, Some(select::Drag::Text | select::Drag::Rect)) {
+                        self.sel_move(x, y);
+                    } else if let Some(p) = self.model_pose() {
                         // Ziehen dreht: waagrecht um die Hochachse, senkrecht kippen.
                         p.yaw += (x - x0) as f32 * 0.01;
                         p.pitch = (p.pitch + (y - y0) as f32 * 0.01).clamp(-1.55, 1.55);
@@ -1085,6 +1133,7 @@ impl App {
             WM_LBUTTONUP => {
                 let (x, y) = mouse_pos(lp);
                 self.release(x, y);
+                self.sel_up();
                 self.drag = None;
                 unsafe {
                     let _ = ReleaseCapture();
@@ -1106,6 +1155,8 @@ impl App {
         match vk {
             // Ein Fehlerhinweis geht mit ESC weg; sonst beendet ESC sofort.
             VK_ESCAPE if self.toast.as_ref().is_some_and(|t| t.1) => self.toast_expired(),
+            // ESC hebt zuerst eine Markierung auf.
+            VK_ESCAPE if self.sel_clear() => {}
             // Mehrfachansicht: Blättern um eine ganze Ansicht, ESC zurück zu einer Seite.
             _ if !ctrl && self.grid_key(vk, shift) => {}
             VK_BACK | VK_LEFT if (vk == VK_BACK || key_down(VK_MENU)) && self.mail_return() => {}
@@ -1143,6 +1194,7 @@ impl App {
             _ if ctrl && vk == VK_F => self.start_search(),
             _ if ctrl && shift && vk == VK_C => self.copy_path(),
             _ if ctrl && vk == VK_C => self.copy(),
+            _ if ctrl && vk == VK_A => self.select_all(),
             _ if !ctrl && vk == VK_R => self.rotate(if shift { -1 } else { 1 }),
             _ if !ctrl && vk == VK_I => self.toggle_info(),
             _ if !ctrl && !shift && !key_down(VK_MENU) && vk == VK_E => self.show_in_explorer(),

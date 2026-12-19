@@ -142,19 +142,22 @@ fn as_bytes<T>(v: &T) -> &[u8] {
     unsafe { std::slice::from_raw_parts((v as *const T).cast::<u8>(), size_of::<T>()) }
 }
 
-/// Strg+C: Datei (für Explorer) und, falls vorhanden, Bild (BGRA, oben zuerst).
-pub fn copy_to_clipboard(hwnd: HWND, path: &Path, image: Option<(u32, u32, &[u8])>) -> bool {
-    let mut drop = Vec::new();
-    let header = DROPFILES {
-        pFiles: size_of::<DROPFILES>() as u32,
-        pt: POINT::default(),
-        fNC: BOOL(0),
-        fWide: BOOL(1),
-    };
-    drop.extend_from_slice(as_bytes(&header));
-    for u in wide(path).into_iter().chain(Some(0)) {
-        drop.extend_from_slice(&u.to_le_bytes());
-    }
+/// Strg+C: Datei (für Explorer, ohne bei einem Ausschnitt) und, falls vorhanden, Bild (BGRA, oben zuerst).
+pub fn copy_to_clipboard(hwnd: HWND, path: Option<&Path>, image: Option<(u32, u32, &[u8])>) -> bool {
+    let drop = path.map(|path| {
+        let mut drop = Vec::new();
+        let header = DROPFILES {
+            pFiles: size_of::<DROPFILES>() as u32,
+            pt: POINT::default(),
+            fNC: BOOL(0),
+            fWide: BOOL(1),
+        };
+        drop.extend_from_slice(as_bytes(&header));
+        for u in wide(path).into_iter().chain(Some(0)) {
+            drop.extend_from_slice(&u.to_le_bytes());
+        }
+        drop
+    });
     let dib = image.map(|(w, h, px)| {
         let bih = BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -182,7 +185,7 @@ pub fn copy_to_clipboard(hwnd: HWND, path: &Path, image: Option<(u32, u32, &[u8]
                 let _ = GlobalFree(Some(HGLOBAL(h.0)));
             }
         };
-        if let Some(h) = global(&drop) {
+        if let Some(h) = drop.as_deref().and_then(global) {
             put(CF_HDROP.0, h);
         }
         if let Some(h) = dib.as_deref().and_then(global) {

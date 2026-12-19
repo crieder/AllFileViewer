@@ -41,6 +41,10 @@ pub enum Output {
     CopyPixels { doc: DocId, w: u32, h: u32, data: Vec<u8> },
     /// Ergebnis der PDF-Suche.
     Found { doc: DocId, hit: Option<afv_core::pdf::Hit> },
+    /// Textebene einer Seite zum Markieren (leer: kein Text).
+    Layer { doc: DocId, page: usize, layer: afv_core::select::TextLayer },
+    /// Markierter Text zum Kopieren.
+    CopyText { doc: DocId, text: String },
     /// Ordnerinhalt sortiert, für die Datei `anchor`.
     Folder { anchor: PathBuf, files: Vec<PathBuf> },
     /// 3D-Modell gelesen: je Ecke Position und Normale (6 × f32), normiert.
