@@ -23,5 +23,5 @@ pub fn german() -> bool {
         fn GetUserDefaultUILanguage() -> u16;
     }
     // Primärsprache in den unteren 10 Bit; 0x07 = Deutsch.
-    unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x07
+    (unsafe { GetUserDefaultUILanguage() } & 0x3ff) == 0x07
 }
