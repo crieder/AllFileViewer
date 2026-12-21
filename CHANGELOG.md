@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.6.0] – 2026-12-22
+
+### Deutsch
+- Installer wie bei KLAAS: AllFileViewer-1.6.0-setup.exe führt durch die Installation (Lizenz, Fortschritt, „jetzt starten“), nur für den eigenen Windows-Benutzer und ohne Administratorrechte. Die ZIP bleibt als Portable-Fassung.
+- Updates wie bei KLAAS: Gibt es eine neue Version, fragt ein Dialog „Neue Version verfügbar“ mit den Neuerungen; „Jetzt installieren“ aktualisiert und startet neu. Strg+U und „Nach Updates suchen“ im Kontextmenü suchen sofort.
+- Texterkennung wie im Snipping Tool: In Fotos, Bildschirmfotos und gescannten PDF-Seiten wird Text erkannt, sobald die Maus darüber steht, und lässt sich markieren und kopieren. Das Öffnen wird dadurch nicht langsamer.
+- Strg+V zeigt den Inhalt der Zwischenablage: kopierte Dateien, Bilder und Text. Im Startfenster gibt es dafür einen Knopf.
+- Die angezeigte Datei lässt sich hinausziehen, etwa in ein Upload-Feld einer Webseite: am Symbol in der Titelleiste oder mit Alt+Ziehen.
+- Ohne Datei gestartet, öffnet AllFileViewer nicht mehr von selbst die zuletzt angesehene Datei. Das Startfenster bietet dafür „Zuletzt geöffnete Datei erneut öffnen“ an.
+
+### English
+- Installer as in KLAAS: AllFileViewer-1.6.0-setup.exe guides through the installation (license, progress, “start now”), for your own Windows user only and without administrator rights. The ZIP stays as the portable version.
+- Updates as in KLAAS: when a new version is available, a dialog “New version available” shows what is new; “Install now” updates and restarts. Ctrl+U and “Nach Updates suchen” in the context menu check right away.
+- Text recognition as in the Snipping Tool: text in photos, screenshots and scanned PDF pages is recognized as soon as the pointer is over it, and can be selected and copied. Opening files does not get slower.
+- Ctrl+V shows what is on the clipboard: copied files, images and text. The start window has a button for it.
+- The file shown can be dragged out, for example into the upload field of a web page: by the icon in the title bar or with Alt+drag.
+- Started without a file, AllFileViewer no longer opens the last file by itself. The start window offers “Zuletzt geöffnete Datei erneut öffnen” (open the last file again) instead.
+
 ## [1.5.0] – 2026-12-19
 
 ### Deutsch

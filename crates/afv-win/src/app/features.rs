@@ -14,8 +14,6 @@ use crate::actions;
 pub const TIMER_TOAST: usize = 2;
 const TOAST_TIME: u32 = 2500;
 const ERROR_TIME: u32 = 6000;
-/// Update-Hinweis: kommt erst Sekunden nach dem Start, darf nicht übersehen werden.
-const UPDATE_TIME: u32 = 10_000;
 /// Größte Pixelzahl beim Kopieren eines Bildes in die Zwischenablage.
 const COPY_MAX_PX: u64 = 50_000_000;
 /// Auflösung beim Kopieren einer PDF-Seite.
@@ -49,6 +47,8 @@ const CMD_ZOOM_OUT: usize = 16;
 const CMD_FIT: usize = 17;
 const CMD_ACTUAL: usize = 18;
 const CMD_WIDTH: usize = 19;
+const CMD_PASTE: usize = 20;
+const CMD_UPDATE: usize = 21;
 /// Rasteransicht: `CMD_GRID + Taste` (1 = Einzelansicht, 16 = 4 × 4 ohne eigene Taste).
 const CMD_GRID: usize = 100;
 /// Untermenü Rasteransicht: Taste, Beschriftung (Zeilen × Spalten), Kürzel.
@@ -65,7 +65,8 @@ impl App {
         crate::update::check_later(self.sink.clone());
     }
 
-    /// Strg+U: gefundenes Update laden und installieren (das Fenster schließt die Installation).
+    /// Strg+U: gefundenes Update laden und installieren (das Fenster schließt die Installation),
+    /// sonst sofort nachsehen.
     pub(super) fn start_update(&mut self) {
         // Bleibt gemerkt: schlägt der Download fehl, kann Strg+U es noch einmal versuchen.
         match self.update.clone() {
@@ -73,16 +74,16 @@ impl App {
                 self.toast(format!("Version {} wird geladen …", r.version));
                 crate::update::install(r, self.sink.clone());
             }
-            None => self.toast("Kein Update verfügbar."),
+            None if crate::update::installed() => {
+                self.toast("Suche nach Updates …");
+                crate::update::check_now(self.sink.clone());
+            }
+            None => self.toast("Updates kommen in der installierten Fassung von selbst (Startfenster: Installieren)."),
         }
     }
 
     pub(super) fn toast(&mut self, msg: impl Into<String>) {
         self.show_toast(msg.into(), false, TOAST_TIME);
-    }
-
-    pub(super) fn toast_update(&mut self, msg: impl Into<String>) {
-        self.show_toast(msg.into(), false, UPDATE_TIME);
     }
 
     /// Fehler nie als Dialog: Hinweis im Fenster, verschwindet von selbst oder mit ESC.
@@ -314,6 +315,14 @@ impl App {
             }
             // Blättern bleibt möglich.
             VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN | VK_F3 | VK_F11 => return false,
+            // Strg+V fügt in das Suchfeld ein (statt die Zwischenablage als Datei zu öffnen).
+            VK_V if ctrl => {
+                let add: String = crate::paste::text().unwrap_or_default().chars().filter(|c| !c.is_control()).collect();
+                let room = 200usize.saturating_sub(s.text.chars().count());
+                s.text.extend(add.chars().take(room));
+                s.hit = None;
+                s.status.clear();
+            }
             _ if ctrl => return false,
             // Alles andere kommt als WM_CHAR.
             _ => {}
@@ -389,7 +398,7 @@ impl App {
         const SEP: usize = 0;
         const GRID_SUB: usize = usize::MAX;
         const ZOOM_SUB: usize = usize::MAX - 1;
-        let items: [(usize, &str, MENU_ITEM_FLAGS); 20] = [
+        let items: [(usize, &str, MENU_ITEM_FLAGS); 22] = [
             (CMD_EDIT, "Im Standardprogramm öffnen\tEnter", MF_STRING),
             (CMD_OPEN_WITH, "Öffnen mit …\tUmschalt+Enter", MF_STRING),
             (SEP, "", MF_SEPARATOR),
@@ -404,11 +413,13 @@ impl App {
             (CMD_EXPLORER, "Im Explorer anzeigen\tE", MF_STRING),
             (CMD_COPY, "Kopieren\tStrg+C", MF_STRING),
             (CMD_COPY_PATH, "Pfad kopieren\tStrg+Umschalt+C", MF_STRING),
+            (CMD_PASTE, "Aus der Zwischenablage öffnen\tStrg+V", if crate::paste::available() { MF_STRING } else { MF_GRAYED }),
             (CMD_RECYCLE, "In den Papierkorb\tEntf", MF_STRING),
             (CMD_PROPS, "Eigenschaften\tAlt+Enter", MF_STRING),
             (SEP, "", MF_SEPARATOR),
             (CMD_DEFAULT, &default_label, MF_STRING),
             (SEP, "", MF_SEPARATOR),
+            (CMD_UPDATE, "Nach Updates suchen\tStrg+U", MF_STRING),
             (CMD_ABOUT, concat!("Über ", afv_core::product_name!(), " …\tF1"), MF_STRING),
         ];
         let zoom: [(usize, &str); 5] = [
@@ -453,6 +464,8 @@ impl App {
             CMD_OPEN_WITH => self.open_with(),
             CMD_DEFAULT => self.make_default(),
             CMD_ABOUT => self.about(),
+            CMD_PASTE => self.paste(),
+            CMD_UPDATE => self.start_update(),
             CMD_EXPLORER => self.show_in_explorer(),
             CMD_COPY => self.copy(),
             CMD_COPY_PATH => self.copy_path(),
@@ -517,6 +530,33 @@ impl App {
     pub(super) fn pick_and_open(&mut self) {
         if let Some(p) = shell::pick_file() {
             self.open(p, None);
+            self.dirty = true;
+        }
+    }
+
+    /// Ziehen aus dem Fenster (Titelleistensymbol, Alt+Ziehen): erst ab der System-Ziehschwelle, sonst false.
+    pub(super) fn drag_out(&mut self, screen: POINT) -> bool {
+        let Some(path) = self.cur().map(|d| d.path.clone()).filter(|p| p.is_file()) else { return false };
+        if !unsafe { DragDetect(self.hwnd, screen) }.as_bool() {
+            return false;
+        }
+        crate::actions::drag_file(self.hwnd, &path);
+        true
+    }
+
+    /// Strg+V: Datei, Bild oder Text aus der Zwischenablage anzeigen.
+    pub(super) fn paste(&mut self) {
+        match crate::paste::take() {
+            Ok(p) => self.open(p, None),
+            Err(e) => self.toast_error(e),
+        }
+        self.dirty = true;
+    }
+
+    /// Startfenster: die zuletzt angezeigte Datei mit Seite und Zoom wieder öffnen.
+    pub(super) fn open_last(&mut self) {
+        if let Some(pos) = self.store.current().filter(|c| c.path.exists()).cloned() {
+            self.open(pos.path.clone(), Some(pos));
             self.dirty = true;
         }
     }

@@ -3,11 +3,12 @@
 //! Neben Text und in Bildern zieht man einen Rahmen; Strg+C kopiert Text bzw. den Ausschnitt.
 //!
 //! Die Textebene einer Seite kommt erst, wenn die Maus über der Seite steht: Öffnen und
-//! Anzeigen bleiben so schnell wie ohne Markieren.
+//! Anzeigen bleiben so schnell wie ohne Markieren. Bilder und PDF-Seiten ohne Text (Scans)
+//! bekommen sie dann von der Texterkennung (siehe `ocr`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use afv_core::select::{Pos, TextLayer, clipboard_text};
+use afv_core::select::{Pos, TextLayer, append_page, clipboard_text};
 
 use windows::core::PCWSTR;
 
@@ -42,11 +43,26 @@ pub(super) struct Selection {
     dbl: Option<(Instant, i32, i32)>,
     /// Ausschnitt (Anteile der Seite) für die nächsten Kopier-Pixel.
     crop: Option<[f32; 4]>,
+    /// Seiten, für die die Texterkennung schon angefordert ist.
+    ocr: HashSet<usize>,
 }
+
+/// Höchstens so viele Seiten werden fürs Kopieren erst noch erkannt (Strg+A in einem langen Scan).
+const OCR_COPY_PAGES: usize = 20;
 
 /// Formate mit Textebene.
 fn has_text(k: Kind) -> bool {
     matches!(k, Kind::Pdf | Kind::Text | Kind::Markdown | Kind::Archive)
+}
+
+/// Bilder: Text nur über die Texterkennung.
+fn ocr_only(k: Kind) -> bool {
+    matches!(k, Kind::Image | Kind::Jxl)
+}
+
+/// Formate, in denen Text markiert werden kann (direkt oder erkannt).
+fn texty(k: Kind) -> bool {
+    has_text(k) || ocr_only(k)
 }
 
 /// Formate, in denen ein Rahmen kopiert werden kann.
@@ -115,9 +131,15 @@ impl App {
         Some((p, fx.clamp(0.0, 1.0), fy.clamp(0.0, 1.0)))
     }
 
+    /// Seitengröße in Einheiten der Textebene: Punkt, bei WIC-Bildern Pixel.
+    fn units(&self, page: usize) -> Option<(f32, f32)> {
+        let d = self.cur()?;
+        d.pts.get(page).copied().or_else(|| d.sizes.as_ref().and_then(|s| s.get(page).or(s.first()).copied()))
+    }
+
     /// Anteil der Seite → Punkt (Einheit der Textebene).
     fn to_pt(&self, page: usize, fx: f32, fy: f32) -> Option<(f32, f32)> {
-        let &(w, h) = self.cur()?.pts.get(page)?;
+        let (w, h) = self.units(page)?;
         Some((fx * w, fy * h))
     }
 
@@ -126,14 +148,44 @@ impl App {
         let id = self.current?;
         if !self.sel.layers.contains_key(&page) {
             self.sel.layers.insert(page, None);
-            self.pdf.push(id, DocJob::Layer { page });
+            if self.cur().is_some_and(|d| ocr_only(d.kind)) {
+                self.request_ocr(page);
+            } else {
+                self.pdf.push(id, DocJob::Layer { page });
+            }
             return None;
         }
         self.sel.layers.get(&page)?.as_ref()
     }
 
+    /// Texterkennung einer Seite (einmal je Seite und Dokument).
+    fn request_ocr(&mut self, page: usize) {
+        // Größe noch unbekannt (gerade erst geöffnet): bei der nächsten Mausbewegung erneut.
+        let Some((uw, uh)) = self.units(page) else {
+            self.sel.layers.remove(&page);
+            return;
+        };
+        let Some(d) = self.cur() else { return };
+        let (id, path, kind) = (d.id, d.path.clone(), d.kind);
+        if !self.sel.ocr.insert(page) {
+            return;
+        }
+        if kind == Kind::Image {
+            self.images.push(id, ImageJob::Ocr { path, unit_w: uw });
+        } else {
+            let s = crate::ocr::OCR_PX as f32 / uw.max(uh).max(1.0);
+            let (w, h) = (((uw * s) as u32).max(1), ((uh * s) as u32).max(1));
+            self.pdf.push(id, DocJob::Ocr { page, w, h, unit_w: uw });
+        }
+    }
+
     pub(super) fn layer_ready(&mut self, doc: DocId, page: usize, layer: TextLayer) {
         if self.sel.doc == Some(doc) && Some(doc) == self.current {
+            // PDF-Seite ohne Text (Scan): Texterkennung; bis dahin bleibt die Ebene ausstehend.
+            if layer.is_empty() && self.cur().is_some_and(|d| d.kind == Kind::Pdf) && !self.sel.ocr.contains(&page) {
+                self.request_ocr(page);
+                return;
+            }
             self.sel.layers.insert(page, Some(layer));
             self.dirty |= self.sel.sel.is_some();
         }
@@ -142,7 +194,7 @@ impl App {
     /// Mausbewegung ohne gedrückte Taste: Textebene der Seite darunter vorab holen.
     pub(super) fn sel_hover(&mut self, x: f32, y: f32) {
         self.sel_sync();
-        if !self.cur().is_some_and(|d| has_text(d.kind)) {
+        if !self.cur().is_some_and(|d| texty(d.kind)) {
             return;
         }
         if let Some((page, _, _)) = self.page_at(x, y, false) {
@@ -164,8 +216,8 @@ impl App {
         }
         let kind = self.cur()?.kind;
         let (page, fx, fy) = self.page_at(x, y, false)?;
-        // Seiten ohne Text (Scans, Bilder im ZIP) bekommen das Fadenkreuz.
-        let mut textless = !has_text(kind);
+        // Seiten ohne (erkannten) Text bekommen das Fadenkreuz.
+        let mut textless = !texty(kind);
         if !textless {
             let (px, py) = self.to_pt(page, fx, fy)?;
             match self.layer(page) {
@@ -201,7 +253,7 @@ impl App {
             return Drag::Pan;
         }
         let Some((page, fx, fy)) = self.page_at(x as f32, y as f32, false) else { return Drag::Pan };
-        if has_text(kind) {
+        if texty(kind) {
             let pt = self.to_pt(page, fx, fy);
             let extend = match &self.sel.sel {
                 Some(Sel::Text { anchor, .. }) if shift => Some(*anchor),
@@ -244,7 +296,7 @@ impl App {
     /// Doppelklick: Wort unter der Maus markieren. false = kein Text dort.
     pub(super) fn sel_word(&mut self, x: i32, y: i32) -> bool {
         self.sel_sync();
-        if !self.cur().is_some_and(|d| has_text(d.kind)) {
+        if !self.cur().is_some_and(|d| texty(d.kind)) {
             return false;
         }
         let Some((page, fx, fy)) = self.page_at(x as f32, y as f32, false) else { return false };
@@ -314,8 +366,9 @@ impl App {
         let Some(d) = self.cur() else { return };
         let (kind, last) = (d.kind, d.pts.len().saturating_sub(1));
         let Some(page) = self.view.as_ref().filter(|v| v.rotation() == 0).map(|v| v.current_page()) else { return };
-        let no_text = self.layer(page).is_some_and(|l| l.is_empty());
-        if has_text(kind) && !no_text {
+        let empty = self.layer(page).map(|l| l.is_empty());
+        // Bilder erst, wenn die Erkennung Text gefunden hat; sonst die ganze Seite als Rahmen.
+        if has_text(kind) && empty != Some(true) || ocr_only(kind) && empty == Some(false) {
             self.sel.sel = Some(Sel::Text { anchor: Pos::default(), focus: Pos { page: last, idx: usize::MAX } });
         } else if has_rect(kind) {
             self.sel.sel = Some(Sel::Rect { page, a: (0.0, 0.0), b: (1.0, 1.0) });
@@ -330,7 +383,29 @@ impl App {
         match self.sel.sel {
             Some(Sel::Text { anchor, focus }) if anchor != focus => {
                 let (from, to) = (anchor.min(focus), anchor.max(focus));
-                self.pdf.push(id, DocJob::CopyText { from, to });
+                // Sind alle Ebenen da, kopiert die App selbst (auch erkannten Text); läuft auf einer
+                // Seite noch die Texterkennung, erst danach (höchstens `OCR_COPY_PAGES` Seiten, sonst
+                // nur der eingebettete Text); sonst liest der Dokument-Thread.
+                let pages = from.page..=to.page;
+                let local = pages.clone().all(|p| matches!(self.sel.layers.get(&p), Some(Some(_))));
+                let ocr = pages.clone().any(|p| self.sel.ocr.contains(&p)) || self.cur().is_some_and(|d| ocr_only(d.kind));
+                if !local && ocr && to.page - from.page < OCR_COPY_PAGES {
+                    for p in pages {
+                        let _ = self.layer(p);
+                    }
+                    self.toast("Texterkennung läuft – gleich noch einmal Strg+C.");
+                } else if local {
+                    let mut text = String::new();
+                    for p in pages {
+                        let Some(Some(l)) = self.sel.layers.get(&p) else { continue };
+                        let a = if p == from.page { from.idx } else { 0 };
+                        let e = if p == to.page { to.idx } else { usize::MAX };
+                        append_page(&mut text, &l.text(a, e));
+                    }
+                    self.copy_text_ready(id, text);
+                } else {
+                    self.pdf.push(id, DocJob::CopyText { from, to });
+                }
                 true
             }
             Some(Sel::Rect { page, a, b }) => {
@@ -387,7 +462,7 @@ impl App {
                         missing.push(p);
                         continue;
                     };
-                    let (Some(l), Some(&(pw, _))) = (l, d.pts.get(p)) else { continue };
+                    let (Some(l), Some((pw, _))) = (l, self.units(p)) else { continue };
                     let a = if p == from.page { from.idx } else { 0 };
                     let e = if p == to.page { to.idx } else { usize::MAX };
                     let r = v.page_rect(p);

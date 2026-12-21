@@ -8,6 +8,14 @@ pub struct Pos {
     pub idx: usize,
 }
 
+/// Text einer weiteren Seite anhängen; Seiten trennt ein Zeilenwechsel.
+pub fn append_page(text: &mut String, page: &str) {
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(page);
+}
+
 /// Text einer Seite mit der Lage jedes Zeichens.
 #[derive(Clone, Debug, Default)]
 pub struct TextLayer {

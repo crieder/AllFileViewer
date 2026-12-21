@@ -138,6 +138,8 @@ pub struct App {
     preview_pending: bool,
     /// Startfenster: installiert und registriert (einmal ermittelt).
     start_installed: Option<bool>,
+    /// Startfenster: gibt es die zuletzt angesehene Datei noch?
+    start_last: Option<bool>,
     /// Mehrfachansicht: Spalten × Zeilen (Tasten 2–9), `None` = eine Seite.
     grid: Option<(usize, usize)>,
     grid_hits: Vec<(grid::Cell, afv_core::view::Rect)>,
@@ -217,6 +219,7 @@ impl App {
             store_btn: None,
             start_btns: Vec::new(),
             start_installed: None,
+            start_last: None,
             update: None,
             player: None,
             // Messung der Mehrfachansicht: AFV_RASTER=4 startet im Raster 2 × 2.
@@ -244,7 +247,11 @@ impl App {
         self.vw = w as f32;
         self.vh = h as f32;
         self.gpu = Gpu::new(hwnd, w, h).ok();
-        unsafe { windows::Win32::UI::Shell::DragAcceptFiles(hwnd, true) };
+        unsafe {
+            windows::Win32::UI::Shell::DragAcceptFiles(hwnd, true);
+            // Startfenster: Knopf „Aus der Zwischenablage“ nur, wenn dort etwas liegt.
+            let _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(hwnd);
+        }
         self.rescale_pdfs();
         self.update_title();
         self.dirty = true;
@@ -575,8 +582,19 @@ impl App {
                 }
             }
             Output::UpdateAvailable(r) => {
-                self.toast_update(format!("Version {} ist verfügbar – Strg+U aktualisiert.", r.version));
+                // Dieselbe Version nicht zweimal fragen (Strg+U während der Suche nach dem Start).
+                if self.update.as_ref().is_some_and(|u| u.version == r.version) {
+                    return;
+                }
+                // Wie bei KLAAS fragen; „Später“: Strg+U installiert es noch in dieser Sitzung.
+                let now = crate::update::ask(self.hwnd, &r).unwrap_or_else(|| {
+                    self.toast(format!("Version {} ist verfügbar – Strg+U aktualisiert.", r.version));
+                    false
+                });
                 self.update = Some(r);
+                if now {
+                    self.start_update();
+                }
             }
             Output::Notice { text, error } => {
                 if error {
@@ -1008,6 +1026,12 @@ impl App {
                 self.frame();
                 return Some(LRESULT(0));
             }
+            WM_CLIPBOARDUPDATE => {
+                if self.current.is_none() {
+                    self.dirty = true;
+                }
+                return Some(LRESULT(0));
+            }
             WM_DROPFILES => {
                 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
                 let drop = HDROP(wp.0 as *mut _);
@@ -1065,8 +1089,27 @@ impl App {
                 let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
                 self.on_hwheel(delta);
             }
+            // Symbol links in der Titelleiste ziehen = Datei ziehen (wie das Symbol in der Vorschau am Mac);
+            // nur geklickt öffnet es wie gewohnt das Fenstermenü.
+            WM_NCLBUTTONDOWN if wp.0 as u32 == HTSYSMENU => {
+                let (x, y) = mouse_pos(lp);
+                if self.drag_out(POINT { x, y }) {
+                    return Some(LRESULT(0));
+                }
+                return None;
+            }
             WM_LBUTTONDOWN => {
                 let (x, y) = mouse_pos(lp);
+                // Alt+Ziehen: die angezeigte Datei hinausziehen. DragDetect hat das Loslassen schon
+                // verbraucht; ein bloßer Alt+Klick tut deshalb nichts weiter.
+                if key_down(VK_MENU) && self.cur().is_some() {
+                    let mut pt = POINT { x, y };
+                    unsafe {
+                        let _ = ClientToScreen(self.hwnd, &mut pt);
+                    }
+                    self.drag_out(pt);
+                    return Some(LRESULT(0));
+                }
                 if self.click(x, y) {
                     return Some(LRESULT(0));
                 }
@@ -1189,6 +1232,7 @@ impl App {
                 }
             }
             _ if ctrl && vk == VK_O => self.pick_and_open(),
+            _ if ctrl && vk == VK_V => self.paste(),
             _ if ctrl && vk == VK_U => self.start_update(),
             _ if ctrl && vk == VK_D => self.make_default(),
             _ if ctrl && vk == VK_F => self.start_search(),
@@ -1372,6 +1416,10 @@ impl App {
     /// Speichert die Position: sofort bei Datei- oder Seitenwechsel, sonst höchstens alle 250 ms.
     fn save_state(&mut self, urgent: bool) {
         let Some(path) = self.cur().map(|d| d.path.clone()) else { return };
+        // Temp-Dateien (Anhänge, Zwischenablage) verschwinden beim Beenden: nicht als letzte Datei merken.
+        if mail::is_temp(&path) || crate::paste::is_temp(&path) {
+            return;
+        }
         let (page, frac, zoom) = match &self.view {
             Some(v) => (v.current_page(), v.frac(), v.zoom),
             None => match &self.restore {
@@ -1398,6 +1446,7 @@ impl App {
     pub fn shutdown(&mut self) {
         self.preview = None;
         mail::cleanup();
+        crate::paste::cleanup();
         self.player = None;
         self.store.close();
         self.images.stop();

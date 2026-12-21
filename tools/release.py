@@ -1,8 +1,11 @@
 """Release-Paket bauen: ZIP aus dist/, SHA-256, ECDSA-Signatur, latest.json (läuft in der Release-Pipeline).
 
 Aufruf: python tools/release.py <schlüssel.pem> <ausgabeordner>
+        python tools/release.py --ohne-signatur <ausgabeordner>   (nur ZIP und Setup, zum Testen)
   - Produktname und Dateiname aus crates/afv-core/src/lib.rs (product_name!/product_file!), Version aus Cargo.toml
   - Paket: <ausgabe>/<version>/<Produkt>-<version>-win-x64.zip (Exe, afv-cad.exe, pdfium.dll, LICENSE.txt, THIRD-PARTY-NOTICES.txt)
+  - Setup: <ausgabe>/<version>/<Produkt>-<version>-setup.exe = Exe + ZIP + Länge (u64 LE) + b"AFVSETUP"
+    (die Exe erkennt am Namen „setup“ und am Schluss, dass sie installieren soll, siehe installer.rs)
   - Signatur: ECDSA P-256 über SHA-256 von „<version>\n<sha256 der ZIP>“, als r‖s Base64
     (prüft die App mit Windows CNG, siehe Release::signed_message)
   - Der öffentliche Teil des Schlüssels muss PUBLIC_KEY in crates/afv-win/src/update.rs entsprechen
@@ -66,12 +69,9 @@ def notes(version):
     return "\n".join(out) or m.group(1).strip()
 
 
-def main():
-    pem, out = sys.argv[1], sys.argv[2]
-    name, file, base, version = product()
-    key = re.search(r'const PUBLIC_KEY: &str = "([0-9a-fA-F]*)";', read("crates/afv-win/src/update.rs")).group(1).lower()
-    if public_key_hex(pem) != key:
-        sys.exit("Der Signierschlüssel passt nicht zu PUBLIC_KEY in crates/afv-win/src/update.rs")
+def packages(out):
+    """ZIP und Setup-Exe in <out>/<version>/; gibt (Pfad der ZIP, Name der ZIP, Name des Setups) zurück."""
+    name, file, _, version = product()
     vdir = os.path.join(out, version)
     os.makedirs(vdir, exist_ok=True)
     pkg = f"{name}-{version}-win-x64.zip"
@@ -81,6 +81,28 @@ def main():
         for f in (f"{file}.exe", "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
             z.write(os.path.join(dist, f), f)
     data = open(zpath, "rb").read()
+    setup = f"{name}-{version}-setup.exe"
+    with open(os.path.join(vdir, setup), "wb") as f:
+        f.write(open(os.path.join(dist, f"{file}.exe"), "rb").read())
+        f.write(data)
+        f.write(len(data).to_bytes(8, "little") + b"AFVSETUP")
+    for p in (pkg, setup):
+        b = open(os.path.join(vdir, p), "rb").read()
+        print(f"{p}: {len(b):,} Bytes, SHA-256 {hashlib.sha256(b).hexdigest()}")
+    return zpath, pkg, setup
+
+
+def main():
+    if sys.argv[1] == "--ohne-signatur":
+        packages(sys.argv[2])
+        return
+    pem, out = sys.argv[1], sys.argv[2]
+    name, file, base, version = product()
+    key = re.search(r'const PUBLIC_KEY: &str = "([0-9a-fA-F]*)";', read("crates/afv-win/src/update.rs")).group(1).lower()
+    if public_key_hex(pem) != key:
+        sys.exit("Der Signierschlüssel passt nicht zu PUBLIC_KEY in crates/afv-win/src/update.rs")
+    zpath, pkg, setup = packages(out)
+    data = open(zpath, "rb").read()
     digest = hashlib.sha256(data).hexdigest()
     signed = f"{version}\n{digest}".encode()
     der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=signed, capture_output=True, check=True).stdout
@@ -89,6 +111,8 @@ def main():
         "notes": notes(version),
         "pub_date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "url": f"{base}/{version}/{pkg}",
+        # Für die Website (Download-Knopf); die App lädt beim Update die ZIP.
+        "setup_url": f"{base}/{version}/{setup}",
         "sha256": digest,
         "signature": base64.b64encode(der_to_raw(der)).decode(),
     }
@@ -96,11 +120,10 @@ def main():
         print(f"::warning::Keine Versionshinweise für {version} im CHANGELOG")
     with open(os.path.join(out, "latest.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(latest, f, ensure_ascii=False, indent=2)
-    print(f"{pkg}: {len(data):,} Bytes, SHA-256 {latest['sha256']}")
     gh = os.environ.get("GITHUB_OUTPUT")
     if gh:
         with open(gh, "a", encoding="utf-8") as f:
-            f.write(f"version={version}\nbase={base}\nproduct={name}\nfile={file}\npackage={pkg}\n")
+            f.write(f"version={version}\nbase={base}\nproduct={name}\nfile={file}\npackage={pkg}\nsetup={setup}\n")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,8 @@
 //! `{"version": "0.2.0", "notes": "…", "pub_date": "…", "url": "…/0.2.0/<Datei>.zip",
 //!   "sha256": "<hex>", "signature": "<base64, r‖s>"}`
 //! Signiert (ECDSA P-256 über SHA-256) ist `signed_message`: Version und SHA-256 der ZIP. So passt
-//! eine alte, echt signierte ZIP nicht zu einer höheren Versionsnummer. `notes` liest die App nicht.
+//! eine alte, echt signierte ZIP nicht zu einer höheren Versionsnummer. `notes` (unsigniert) zeigt
+//! der Update-Dialog unter „Was ist neu?“: Abschnitte `[de]` und `[en]` aus dem CHANGELOG.
 
 /// Basis der Update-Adresse; der letzte Teil ist der Dateiname des Produkts.
 pub const UPDATE_BASE: &str = concat!("https://software.solutions.foryou.at/", crate::product_file!());
@@ -39,6 +40,8 @@ pub struct Release {
     pub url: String,
     pub sha256: String,
     pub signature: String,
+    /// Versionshinweise, `[de]`/`[en]`-Abschnitte; leer, wenn keine da sind.
+    pub notes: String,
 }
 
 impl Release {
@@ -50,6 +53,7 @@ impl Release {
             url: get("url")?,
             sha256: get("sha256")?.to_ascii_lowercase(),
             signature: get("signature")?,
+            notes: json_str(json, "notes").unwrap_or_default(),
         };
         // Die Version wird Teil eines Ordnernamens: nur Ziffern, Buchstaben, Punkt und Bindestrich.
         let plain = r.version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') && !r.version.contains("..");
@@ -61,6 +65,19 @@ impl Release {
             return Err("latest.json: fremde Download-Adresse".into());
         }
         Ok(r)
+    }
+
+    /// Versionshinweise in einer Sprache (`de`/`en`); ohne Abschnitte der ganze Text.
+    pub fn notes_in(&self, lang: &str) -> String {
+        let tag = format!("[{lang}]\n");
+        match self.notes.find(&tag) {
+            Some(i) => {
+                let rest = &self.notes[i + tag.len()..];
+                rest[..rest.find("\n[").unwrap_or(rest.len())].trim().to_string()
+            }
+            None if self.notes.starts_with('[') => String::new(),
+            None => self.notes.trim().to_string(),
+        }
     }
 
     /// Was die Signatur abdeckt (so auch in tools/release.py).
@@ -218,6 +235,9 @@ mod tests {
         assert_eq!(r.sha256, "abcd");
         assert_eq!(r.signed_message(), "0.2.0\nabcd");
         assert_eq!(json_str(&j, "notes").unwrap(), "[de]\nNeu: ä \"x\"\n[en]\nNew");
+        assert_eq!(r.notes_in("de"), "Neu: ä \"x\"");
+        assert_eq!(r.notes_in("en"), "New");
+        assert_eq!(Release { notes: "nur Text".into(), ..r.clone() }.notes_in("en"), "nur Text");
         assert!(Release::parse(&j.replace("\"0.2.0\"", "\"0.2.0-x\\\\..\\\\y\"")).is_err());
         let bad = j.replace(UPDATE_BASE, "https://example.com");
         assert!(Release::parse(&bad).is_err());

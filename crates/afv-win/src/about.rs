@@ -1,19 +1,17 @@
-//! Über-Fenster: Impressum, Datenschutz, Lizenz und Haftung (Texte aus docs/UEBER.md).
-//! Windows-Aufgabendialog (comctl32 v6 über das Manifest in assets/app.manifest), dynamisch geladen:
-//! fehlt er, meldet `show` das, statt den Start der Exe zu gefährden.
+//! Über-Fenster: Impressum, Datenschutz, Lizenz und Haftung (Texte aus docs/UEBER.md), im
+//! Windows-Aufgabendialog (siehe `dialog`).
 //! Die E-Mail-Adresse steht nicht im Text; der Link legt sie erst beim Klick in die Zwischenablage.
 //! Der MIT-Text steht im aufklappbaren Teil; THIRD-PARTY-NOTICES.txt öffnet die mitgelieferte Datei.
 
 use std::cell::Cell;
 
 use windows::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::UI::Controls::{
     TASKDIALOGCONFIG, TDCBF_CLOSE_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION, TDF_ENABLE_HYPERLINKS, TDF_POSITION_RELATIVE_TO_WINDOW,
     TDM_CLICK_BUTTON, TDN_HYPERLINK_CLICKED,
 };
 use windows::Win32::UI::WindowsAndMessaging::{IDCLOSE, SendMessageW, SetWindowTextW};
-use windows::core::{BOOL, HRESULT, HSTRING, PCWSTR, s, w};
+use windows::core::{HRESULT, HSTRING, PCWSTR};
 
 const EMAIL: &str = "office@software.solutions.foryou.at";
 
@@ -25,7 +23,7 @@ pub enum Open {
 
 /// Texte (docs/UEBER.md, Markdown): erst Deutsch, nach `---` Englisch.
 const UEBER: &str = include_str!("../../../docs/UEBER.md");
-const LICENSE: &str = include_str!("../../../LICENSE");
+pub const LICENSE: &str = include_str!("../../../LICENSE");
 
 struct Lang {
     title: &'static str,
@@ -91,12 +89,7 @@ fn plain(md: &str, l: &Lang) -> String {
 
 /// Deutsch bei deutscher Windows-Oberfläche, sonst Englisch.
 fn lang() -> &'static Lang {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetUserDefaultUILanguage() -> u16;
-    }
-    // Primärsprache in den unteren 10 Bit; 0x07 = Deutsch.
-    if unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x07 { &DE } else { &EN }
+    if crate::dialog::german() { &DE } else { &EN }
 }
 
 struct State {
@@ -104,15 +97,9 @@ struct State {
     open: Cell<Option<Open>>,
 }
 
-type TaskDialogIndirect = unsafe extern "system" fn(*const TASKDIALOGCONFIG, *mut i32, *mut i32, *mut BOOL) -> HRESULT;
-
 /// Zeigt das Über-Fenster (modal zum Hauptfenster). Ok: was danach zu öffnen ist.
 pub fn show(owner: HWND) -> Result<Option<Open>, String> {
-    let f = unsafe {
-        let lib = LoadLibraryExW(w!("comctl32.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|e| e.message())?;
-        GetProcAddress(lib, s!("TaskDialogIndirect")).ok_or("Aufgabendialog nicht verfügbar")?
-    };
-    let f: TaskDialogIndirect = unsafe { std::mem::transmute(f) };
+    let f = crate::dialog::load()?;
     let state = State { lang: lang(), open: Cell::new(None) };
     let l = state.lang;
     // Checkout unter Windows kann CRLF liefern.

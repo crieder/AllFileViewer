@@ -175,15 +175,24 @@ impl App {
         let (cx, cy, u) = (self.vw / 2.0, self.view_h() / 2.0, self.ui());
         gpu.text(afv_core::PRODUCT_NAME, rect(0.0, cy - 150.0 * u, self.vw, 50.0 * u), TEXT);
         gpu.text("Datei hierher ziehen, im Explorer öffnen oder auswählen.", rect(0.0, cy - 100.0 * u, self.vw, 30.0 * u), TEXT);
-        let installed = *self.start_installed.get_or_insert_with(|| {
-            crate::shell::same_file(&crate::shell::exe_dir(), &crate::setup::install_dir()) && crate::setup::is_registered()
-        });
-        let second = if installed {
+        let installed = *self.start_installed.get_or_insert_with(|| crate::update::installed() && crate::setup::is_registered());
+        let setup = if installed {
             (StartAction::DefaultApps, "Als Standard-App festlegen …")
         } else {
             (StartAction::Install, "Installieren (für diesen Benutzer)")
         };
-        for (i, (act, label)) in [(StartAction::Open, "Datei öffnen …   Strg+O"), second].into_iter().enumerate() {
+        // Einmal prüfen: ein nicht erreichbares Netzlaufwerk darf nicht jedes Bild bremsen.
+        let last = *self.start_last.get_or_insert_with(|| self.store.current().is_some_and(|c| c.path.exists()));
+        let buttons: Vec<(StartAction, &str)> = [
+            Some((StartAction::Open, "Datei öffnen …   Strg+O")),
+            last.then_some((StartAction::Last, "Zuletzt geöffnete Datei erneut öffnen")),
+            crate::paste::available().then_some((StartAction::Paste, "Aus der Zwischenablage   Strg+V")),
+            Some(setup),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for (i, (act, label)) in buttons.into_iter().enumerate() {
             let r = [cx - 170.0 * u, cy + (i as f32 * 56.0 - 30.0) * u, 340.0 * u, 42.0 * u];
             let (fill, ink) = if i == 0 { (ACCENT, ON_ACCENT) } else { (rgb(0x2a, 0x2f, 0x4a), TEXT) };
             gpu.fill(rect(r[0], r[1], r[2], r[3]), fill, 1.0);
@@ -234,6 +243,8 @@ impl App {
         }
         match act {
             StartAction::Open => self.pick_and_open(),
+            StartAction::Last => self.open_last(),
+            StartAction::Paste => self.paste(),
             StartAction::DefaultApps => crate::setup::open_default_apps(),
             StartAction::Install => self.install_self(),
         }
@@ -243,6 +254,8 @@ impl App {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StartAction {
     Open,
+    Last,
+    Paste,
     DefaultApps,
     Install,
 }

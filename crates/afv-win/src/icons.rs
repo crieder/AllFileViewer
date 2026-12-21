@@ -44,7 +44,31 @@ fn d2d(rgb: u32, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: c(16), g: c(8), b: c(0), a }
 }
 
-fn err(e: windows::core::Error) -> String {
+/// Bildquelle als PNG-Datei im Speicher (auch für Bilder aus der Zwischenablage).
+pub fn png_bytes(wic: &IWICImagingFactory, src: &IWICBitmapSource) -> Result<Vec<u8>, String> {
+    unsafe {
+        let stream = SHCreateMemStream(None).ok_or("Speicherstrom")?;
+        let enc = wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).map_err(err)?;
+        enc.Initialize(&stream, WICBitmapEncoderNoCache).map_err(err)?;
+        let mut frame = None;
+        enc.CreateNewFrame(&mut frame, std::ptr::null_mut()).map_err(err)?;
+        let frame = frame.ok_or("PNG-Bild")?;
+        frame.Initialize(None).map_err(err)?;
+        frame.WriteSource(src, std::ptr::null()).map_err(err)?;
+        frame.Commit().map_err(err)?;
+        enc.Commit().map_err(err)?;
+        let mut end = 0u64;
+        stream.Seek(0, windows::Win32::System::Com::STREAM_SEEK_END, Some(&mut end)).map_err(err)?;
+        stream.Seek(0, STREAM_SEEK_SET, None).map_err(err)?;
+        let mut out = vec![0u8; end as usize];
+        let mut read = 0u32;
+        stream.Read(out.as_mut_ptr().cast(), end as u32, Some(&mut read)).ok().map_err(err)?;
+        out.truncate(read as usize);
+        Ok(out)
+    }
+}
+
+pub fn err(e: windows::core::Error) -> String {
     e.message().to_string()
 }
 
@@ -179,24 +203,7 @@ impl Painter {
             }
             rt.EndDraw(None, None).map_err(err)?;
 
-            let stream = SHCreateMemStream(None).ok_or("Speicherstrom")?;
-            let enc = self.wic.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).map_err(err)?;
-            enc.Initialize(&stream, WICBitmapEncoderNoCache).map_err(err)?;
-            let mut frame = None;
-            enc.CreateNewFrame(&mut frame, std::ptr::null_mut()).map_err(err)?;
-            let frame = frame.ok_or("PNG-Bild")?;
-            frame.Initialize(None).map_err(err)?;
-            frame.WriteSource(&bmp, std::ptr::null()).map_err(err)?;
-            frame.Commit().map_err(err)?;
-            enc.Commit().map_err(err)?;
-            let mut end = 0u64;
-            stream.Seek(0, windows::Win32::System::Com::STREAM_SEEK_END, Some(&mut end)).map_err(err)?;
-            stream.Seek(0, STREAM_SEEK_SET, None).map_err(err)?;
-            let mut out = vec![0u8; end as usize];
-            let mut read = 0u32;
-            stream.Read(out.as_mut_ptr().cast(), end as u32, Some(&mut read)).ok().map_err(err)?;
-            out.truncate(read as usize);
-            Ok(out)
+            png_bytes(&self.wic, &bmp)
         }
     }
 

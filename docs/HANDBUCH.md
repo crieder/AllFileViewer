@@ -10,8 +10,11 @@ verändert nie eine Datei.
 
 ## 1. Installieren
 
-1. allfileviewer.exe ohne Datei starten (Doppelklick).
-2. Im Startfenster **Installieren (für diesen Benutzer)** wählen. Administratorrechte sind nicht nötig.
+1. **AllFileViewer-<Version>-setup.exe** von der Website starten und **Installieren** wählen. Installiert wird nur
+   für Deinen Windows-Benutzer, Administratorrechte sind nicht nötig. Zum Schluss startet „AllFileViewer jetzt
+   starten“ das Programm. Ohne Fenster (Verteilung per Skript): `AllFileViewer-<Version>-setup.exe /S`.
+2. Alternativ die Portable-Fassung (ZIP) entpacken, allfileviewer.exe ohne Datei starten und im Startfenster
+   **Installieren (für diesen Benutzer)** wählen.
 3. **Als Standard-App festlegen …** im Startfenster oder **Strg+D** bei einer geöffneten Datei öffnet die Seite
    *Einstellungen → Apps → Standard-Apps → AllFileViewer* (Windows 10: *Standard-Apps*). Dort bei jedem
    gewünschten Typ AllFileViewer wählen. Windows erlaubt einem Programm weder, sich selbst als Standard
@@ -34,9 +37,15 @@ verschwinden auch alle Einträge in der Registrierung und die gespeicherten Posi
 - Rechtsklick auf eine Datei → **AllFileViewer** (Windows 11: im klassischen Menü, *Weitere Optionen anzeigen* oder Umschalt+F10).
 - Datei ins Fenster ziehen.
 - **Strg+O** oder im Startfenster **Datei öffnen …**.
+- **Strg+V** oder im Startfenster **Aus der Zwischenablage**: kopierte Dateien, Bilder (z. B. ein Ausschnitt aus dem
+  Snipping Tool) und Text. Bilder und Text landen dafür in einem Temp-Ordner, der beim Beenden gelöscht wird.
 
-Läuft AllFileViewer schon, übernimmt das offene Fenster die Datei. Ohne Datei gestartet, öffnet es die zuletzt
-angesehene Datei an derselben Stelle.
+Läuft AllFileViewer schon, übernimmt das offene Fenster die Datei. Ohne Datei gestartet, zeigt es das Startfenster;
+**Zuletzt geöffnete Datei erneut öffnen** (oder Strg+L) öffnet die zuletzt angesehene Datei an derselben Stelle.
+
+**Datei weitergeben:** Das Symbol links in der Titelleiste ziehen (wie in der Vorschau am Mac) oder mit gedrückter
+Alt-Taste ins Bild klicken und ziehen. So landet die angezeigte Datei im Explorer, in einer E-Mail oder im
+Upload-Feld einer Webseite („Dateien hierher ziehen“).
 
 ## 3. Blättern und Zoomen
 
@@ -83,6 +92,8 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C / Strg+Umschalt+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite / Pfad kopieren |
 | Strg+A | allen Text markieren; ohne Text die ganze Seite |
+| Strg+V | Datei, Bild oder Text aus der Zwischenablage anzeigen |
+| Alt+Ziehen, Titelleistensymbol ziehen | angezeigte Datei hinausziehen (Explorer, Mail, Upload-Feld) |
 | Strg+S | winmail.dat: alle Anhänge in einem Ordner speichern |
 | Rücktaste | vom geöffneten Anhang zurück zur Nachricht |
 
@@ -90,7 +101,13 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 Mauszeiger über Text zum I-Balken. Ziehen markiert Text, auch über mehrere Seiten; ein Doppelklick markiert ein
 Wort, ein Dreifachklick die Zeile, Umschalt+Klick erweitert die Markierung. Neben Text und in Bildern, SVG,
 CAD-Zeichnungen und Bildern im ZIP zieht man einen Rahmen auf (bei Rasterbildern mit der Größe in Pixeln). Strg+C
-kopiert den markierten Text bzw. den Ausschnitt in voller Auflösung. Ein vergrößertes Foto verschiebt man weiter durch
+kopiert den markierten Text bzw. den Ausschnitt in voller Auflösung.
+
+**Text in Bildern (Texterkennung):** Steht die Maus über einem Foto, einem Bildschirmfoto oder einer gescannten
+PDF-Seite, erkennt AllFileViewer den Text darin mit der Texterkennung von Windows (wie das Snipping Tool). Danach
+markiert und kopiert man ihn wie gewohnt: Ziehen, Doppelklick, Strg+A, Strg+C. Die Erkennung läuft im Hintergrund
+und erst, wenn die Maus über dem Bild steht; Öffnen und Blättern werden dadurch nicht langsamer. Erkannt werden die
+Sprachen, die in Windows installiert sind. Ein vergrößertes Foto verschiebt man weiter durch
 Ziehen, einen Rahmen zieht man dort mit Umschalt. Ein Klick daneben oder Esc hebt die Markierung auf. Office-Dateien
 und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, entscheidet dieser.
 
@@ -136,9 +153,11 @@ mit Vorschaubildern des Ordners.
 
 ## 6. Updates
 
-AllFileViewer sieht höchstens einmal am Tag im Hintergrund nach, ob es eine neue Version gibt. Wenn ja, erscheint
-ein Hinweis im Fenster; **Strg+U** lädt das Update, prüft seine Signatur, schließt das Fenster und startet die
-neue Version. Ohne Strg+U ändert sich nichts.
+Die installierte Fassung sieht beim Start (höchstens einmal am Tag) im Hintergrund nach, ob es eine neue Version
+gibt. Wenn ja, fragt ein Dialog **Neue Version verfügbar** mit den Neuerungen unter *Was ist neu?*:
+**Jetzt installieren** lädt das Update, prüft seine Signatur, schließt das Fenster und startet die neue Version;
+**Später** lässt alles, wie es ist. **Strg+U** (oder *Nach Updates suchen* im Kontextmenü) sucht sofort bzw.
+installiert ein gefundenes Update. Die Portable-Fassung sucht nicht nach Updates.
 
 | Befehl | Wirkung |
 |---|---|

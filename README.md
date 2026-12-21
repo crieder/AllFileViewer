@@ -9,8 +9,8 @@ Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellco
 
 ## Installation
 
-`allfileviewer.exe` ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen; Administratorrechte sind nicht nötig. Danach „Als Standard-App festlegen …“ öffnet die passende Seite der Windows-Einstellungen. Deinstallieren über Einstellungen → Apps → Installierte Apps.
-*Start `allfileviewer.exe` without a file and choose “Installieren (für diesen Benutzer)” (install for this user); no administrator rights needed. “Als Standard-App festlegen …” (set as default app) then opens the matching Windows Settings page. Uninstall via Settings → Apps → Installed apps.*
+`AllFileViewer-<Version>-setup.exe` starten und „Installieren“ wählen (oder `allfileviewer.exe` aus der ZIP ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen); Administratorrechte sind nicht nötig. Danach „Als Standard-App festlegen …“ öffnet die passende Seite der Windows-Einstellungen. Deinstallieren über Einstellungen → Apps → Installierte Apps.
+*Run `AllFileViewer-<version>-setup.exe` and choose “Install” (or start `allfileviewer.exe` from the ZIP without a file and choose “Installieren (für diesen Benutzer)”); no administrator rights needed. “Als Standard-App festlegen …” (set as default app) then opens the matching Windows Settings page. Uninstall via Settings → Apps → Installed apps.*
 
 Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogramm für Dateitypen machen lässt. Rechtsklick auf eine Datei → „AllFileViewer“ öffnet sie auch ohne Zuordnung. Zugeordnete Typen bekommen ein eigenes Symbol mit der Endung in der Farbe ihrer Gruppe; Fotos und Videos behalten im Explorer ihre Miniaturansicht.
 *Ctrl+D makes the viewer the default app for the type of the file shown: Windows then asks once. Associated types get their own icon with the extension in the color of their group; photos and videos keep their thumbnails in File Explorer.*
@@ -44,7 +44,9 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | Strg+F, F3 | im PDF suchen, nächster Treffer | find in PDF, next match |
 | Strg+S, Rücktaste | winmail.dat: alle Anhänge speichern; vom Anhang zurück zur Nachricht | winmail.dat: save all attachments; back from an attachment to the message |
 | Strg+O, Datei ins Fenster ziehen | Datei öffnen | open a file |
-| Strg+U | gefundenes Update installieren | install an available update |
+| Strg+U | nach Updates suchen bzw. gefundenes installieren | check for updates or install the one found |
+| Strg+V | Datei, Bild oder Text aus der Zwischenablage | file, image or text from the clipboard |
+| Alt+Ziehen, Titelleistensymbol ziehen | Datei hinausziehen (Explorer, Mail, Upload-Feld) | drag the file out (Explorer, mail, upload field) |
 | 3D: Ziehen, Rad, ↑/↓, Umschalt+←/→, Pos1 | drehen, zoomen, Ansicht zurücksetzen | rotate, zoom, reset view |
 | Mittlere Maustaste ziehen | verschieben | pan |
 | Esc | Markierung aufheben, sonst beenden (in der Mehrfachansicht: zurück zu einer Seite) | clear selection, else quit (in multi view: back to single view) |

@@ -1,5 +1,6 @@
-//! Auto-Update: einmal am Tag im Hintergrund `latest.json` des Kanals holen; ist eine neuere Version
-//! da, erscheint ein Hinweis, Strg+U installiert sie.
+//! Auto-Update: beim Start (höchstens einmal am Tag) im Hintergrund `latest.json` des Kanals holen;
+//! ist eine neuere Version da, fragt ein Dialog wie bei KLAAS („Neue Version verfügbar“, Was ist neu?,
+//! Jetzt installieren / Später). Strg+U sucht sofort bzw. installiert ein gefundenes Update.
 //!
 //! Das Paket (ZIP mit Exe, pdfium.dll und Lizenzhinweisen) muss zur SHA-256 aus `latest.json` passen;
 //! Version und SHA-256 sind mit dem privaten Release-Schlüssel signiert (ECDSA P-256 über SHA-256,
@@ -49,35 +50,96 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
+/// Nur die installierte Fassung sucht Updates (nicht die Portable aus einem beliebigen Ordner).
+pub fn installed() -> bool {
+    crate::shell::same_file(&crate::shell::exe_dir(), &crate::setup::install_dir())
+}
+
 /// Nach dem Start im Hintergrund nachsehen (wenn eingerichtet, installiert und fällig).
 pub fn check_later(sink: Sink) {
-    let installed = crate::shell::same_file(&crate::shell::exe_dir(), &crate::setup::install_dir());
     let due = crate::setup::setting_str(LAST_CHECK_SETTING)
         .and_then(|s| s.parse::<u64>().ok())
         .is_none_or(|t| now_secs().saturating_sub(t) >= INTERVAL.as_secs());
-    if public_key().is_none()
-        || !installed
-        || !due
-        || crate::setup::setting_dword(ENABLED_SETTING) == Some(0)
-        || std::env::var_os("AFV_TIMING").is_some()
-    {
+    if !installed() || !due || crate::setup::setting_dword(ENABLED_SETTING) == Some(0) || std::env::var_os("AFV_TIMING").is_some() {
+        return;
+    }
+    // Den Start nicht stören.
+    check(sink, Duration::from_secs(8), false);
+}
+
+/// Strg+U ohne gefundenes Update: sofort nachsehen und das Ergebnis melden.
+pub fn check_now(sink: Sink) {
+    check(sink, Duration::ZERO, true);
+}
+
+fn check(sink: Sink, delay: Duration, manual: bool) {
+    if public_key().is_none() {
         return;
     }
     let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
-        // Den Start nicht stören.
-        std::thread::sleep(Duration::from_secs(8));
+        std::thread::sleep(delay);
         com_init();
         // Reste eines früheren Updates (Paket, entpackte Dateien).
         let _ = std::fs::remove_dir_all(work_dir());
+        let notice = |text: String, error: bool| sink.send(Output::Notice { text, error });
         match fetch_latest(channel()) {
-            // Gefundenes Update beim nächsten Start wieder melden, solange es nicht installiert ist.
-            Ok(r) if is_newer(&r.version, afv_core::VERSION) => sink.send(Output::UpdateAvailable(r)),
-            Ok(_) => {
+            Ok(r) => {
+                // Auch nach „Später“ fragt der Dialog erst nach dem Abstand wieder (wie bei KLAAS).
                 let _ = crate::setup::set_setting_str(LAST_CHECK_SETTING, &now_secs().to_string());
+                if is_newer(&r.version, afv_core::VERSION) {
+                    sink.send(Output::UpdateAvailable(r));
+                } else if manual {
+                    notice("Du verwendest die neueste Version.".into(), false);
+                }
             }
+            Err(e) if manual => notice(format!("Die Suche nach Updates hat nicht geklappt: {e}"), true),
             Err(_) => {}
         }
     });
+}
+
+/// Dialog wie bei KLAAS: neue Version, Versionshinweise zum Aufklappen, Jetzt installieren / Später.
+/// Some(true) = jetzt installieren; None = kein Dialog möglich.
+pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool> {
+    use windows::Win32::UI::Controls::*;
+    const ID_NOW: i32 = 100;
+    const ID_LATER: i32 = 101;
+    let f = crate::dialog::load().ok()?;
+    let de = crate::dialog::german();
+    let name = afv_core::PRODUCT_NAME;
+    let t = |a: &str, b: &str| HSTRING::from(if de { a } else { b });
+    let title = HSTRING::from(name);
+    let main = t("Neue Version verfügbar", "New version available");
+    let text = HSTRING::from(if de {
+        format!("{name} {} ist da. Du verwendest gerade {}.", r.version, afv_core::VERSION)
+    } else {
+        format!("{name} {} is available. You are using {}.", r.version, afv_core::VERSION)
+    });
+    let notes = HSTRING::from(r.notes_in(if de { "de" } else { "en" }));
+    let (show, hide) = (t("Was ist neu?", "What's new?"), t("Weniger anzeigen", "Show less"));
+    let (now, later) = (t("Jetzt installieren", "Install now"), t("Später", "Later"));
+    let buttons = [
+        TASKDIALOG_BUTTON { nButtonID: ID_NOW, pszButtonText: PCWSTR(now.as_ptr()) },
+        TASKDIALOG_BUTTON { nButtonID: ID_LATER, pszButtonText: PCWSTR(later.as_ptr()) },
+    ];
+    let cfg = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: ID_NOW,
+        pszExpandedInformation: if notes.is_empty() { PCWSTR::null() } else { PCWSTR(notes.as_ptr()) },
+        pszCollapsedControlText: PCWSTR(show.as_ptr()),
+        pszExpandedControlText: PCWSTR(hide.as_ptr()),
+        ..Default::default()
+    };
+    let mut pressed = 0i32;
+    unsafe { f(&cfg, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) }.ok().ok()?;
+    Some(pressed == ID_NOW)
 }
 
 /// Paket laden, prüfen, entpacken und die Installation daraus starten.

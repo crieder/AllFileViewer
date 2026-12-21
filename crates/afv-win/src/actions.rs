@@ -224,3 +224,24 @@ pub fn store_link(path: &Path) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+/// Datei aus dem Fenster ziehen (Explorer, Mail, Upload-Feld einer Webseite …): Shell-Datenobjekt wie
+/// beim Ziehen aus dem Explorer, also mit CF_HDROP und Dateiinhalt. Kehrt nach dem Ablegen zurück.
+pub fn drag_file(hwnd: HWND, path: &Path) {
+    use windows::Win32::System::Com::{IBindCtx, IDataObject};
+    use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, IDropSource, OleInitialize};
+    // OLE erst beim ersten Ziehen: kostet beim Start nichts.
+    static OLE: std::sync::Once = std::sync::Once::new();
+    unsafe {
+        OLE.call_once(|| {
+            let _ = OleInitialize(None);
+        });
+        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path.as_os_str()), None::<&IBindCtx>) else {
+            return;
+        };
+        let Ok(data) = item.BindToHandler::<_, IDataObject>(None::<&IBindCtx>, &BHID_DataObject) else { return };
+        // Temp-Dateien (Zwischenablage, Anhänge) verschwinden beim Beenden: dann keine Verknüpfung.
+        let effect = if path.starts_with(std::env::temp_dir()) { DROPEFFECT_COPY } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
+        let _ = SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, effect);
+    }
+}

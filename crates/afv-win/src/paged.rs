@@ -32,6 +32,8 @@ pub enum DocJob {
     Layer { page: usize },
     /// Text von `from` bis `to` (auch über Seiten) für die Zwischenablage.
     CopyText { from: Pos, to: Pos },
+    /// Texterkennung einer Seite ohne Text (Scan), gerendert mit `w`×`h`; `unit_w` = Seitenbreite in Punkt.
+    Ocr { page: usize, w: u32, h: u32, unit_w: f32 },
     Close,
 }
 
@@ -156,6 +158,12 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
                     let Some(i) = find(&docs) else { continue };
                     sink.send(Output::Layer { doc, page, layer: docs[i].1.text_layer(page) });
                 }
+                DocJob::Ocr { page, w, h, unit_w } => {
+                    let Some(i) = find(&docs) else { continue };
+                    let f = wic(docs[i].1.needs_wic());
+                    let (w, h, data) = render(&mut docs[i].1, page, w, h, f).unwrap_or_default();
+                    crate::ocr::spawn(sink.clone(), doc, page, w, h, data, unit_w);
+                }
                 DocJob::CopyText { from, to } => {
                     let Some(i) = find(&docs) else { continue };
                     let n = docs[i].1.page_count();
@@ -164,10 +172,7 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
                         let l = docs[i].1.text_layer(page);
                         let a = if page == from.page { from.idx } else { 0 };
                         let e = if page == to.page { to.idx } else { usize::MAX };
-                        if !text.is_empty() && !text.ends_with('\n') {
-                            text.push('\n');
-                        }
-                        text.push_str(&l.text(a, e));
+                        afv_core::select::append_page(&mut text, &l.text(a, e));
                     }
                     sink.send(Output::CopyText { doc, text });
                 }

@@ -160,6 +160,8 @@ pub enum ImageJob {
     Thumb { path: PathBuf, size: u32 },
     /// Bild zum Kopieren (höchstens `max_px` Pixel).
     Copy { path: PathBuf, max_px: u64 },
+    /// Texterkennung; `unit_w` = Bildbreite in Einheiten der Textebene.
+    Ocr { path: PathBuf, unit_w: f32 },
 }
 
 pub fn start_image_workers(n: usize, sink: Sink) -> Arc<JobQueue<ImageJob>> {
@@ -188,6 +190,12 @@ pub fn start_image_workers(n: usize, sink: Sink) -> Arc<JobQueue<ImageJob>> {
                         if let Some((w, h, data)) = own.or_else(|| shell_thumb(&path, size)) {
                             sink.send(Output::FileThumb { path, w, h, data });
                         }
+                        Ok(())
+                    }
+                    ImageJob::Ocr { path, unit_w } => {
+                        // Fehler: leere Textebene, das Bild bleibt mit Rahmen markierbar.
+                        let (w, h, data) = wic_thumb(f, &path, crate::ocr::OCR_PX).unwrap_or_default();
+                        crate::ocr::spawn(sink.clone(), doc, 0, w, h, data, unit_w);
                         Ok(())
                     }
                     ImageJob::Copy { path, max_px } => {

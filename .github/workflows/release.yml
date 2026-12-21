@@ -2,7 +2,8 @@ name: Release
 
 # Beim Tag v<version> bauen, signieren und auf den Webspace laden (Auto-Update):
 #   - tools/build.ps1 (Tests, Release-Build, PDFium mit geprüfter SHA-256), Lizenzen der Rust-Crates anhängen
-#   - tools/release.py: ZIP <Produkt>-<version>-win-x64.zip, SHA-256, ECDSA-P-256-Signatur, latest.json
+#   - tools/release.py: ZIP <Produkt>-<version>-win-x64.zip, Setup <Produkt>-<version>-setup.exe (Exe + ZIP),
+#     SHA-256, ECDSA-P-256-Signatur, latest.json
 #     (Produktname, Dateiname und Update-Adresse kommen aus crates/afv-core: product_name!/product_file!/UPDATE_BASE)
 #   - Upload per SFTP: zuerst der Versionsordner, latest.json des Kanals ZULETZT (keine halben Releases)
 #   - Alte Versionsordner bleiben zunächst stehen (Download-Links der Website). Erst wenn die Website auf die
@@ -152,7 +153,9 @@ jobs:
             curl -fsS "$BASE/$K/latest.json" -o check.json
             URL=$(python -c "import json,sys; j=json.load(open('check.json')); sys.exit('latest.json meldet '+j['version']) if j['version']!='$V' else print(j['url'])")
             curl -fsSI -o /dev/null "$URL"
-            echo "Online ($K): $URL"
+            SETUP=$(python -c "import json; print(json.load(open('check.json'))['setup_url'])")
+            curl -fsSI -o /dev/null "$SETUP"
+            echo "Online ($K): $URL, $SETUP"
           done
 
   aufraeumen:

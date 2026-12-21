@@ -6,13 +6,17 @@ mod actions;
 mod app;
 mod cadhelper;
 mod decode;
+mod dialog;
 mod explorer;
 mod gpu;
 mod icons;
+mod installer;
 mod instance;
 mod media;
 mod model;
+mod ocr;
 mod paged;
+mod paste;
 mod preview;
 mod setup;
 mod shell;
@@ -45,6 +49,10 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
     }
+    // Setup-Exe mit angehängtem Paket: Installationsassistent statt Viewer.
+    if let Some(code) = installer::run() {
+        std::process::exit(code);
+    }
     // --install, --register, --uninstall
     if let Some(code) = setup::handle_args() {
         std::process::exit(code);
@@ -61,15 +69,12 @@ fn main() {
         return;
     }
     let store = StateStore::open(&shell::data_dir());
-    // Ohne Datei: zuletzt geöffnete Datei, sonst das Startfenster.
-    let start: Option<Position> = match arg {
-        Some(p) => Some(match store.current() {
-            // Dieselbe Datei wie zuletzt: dort weitermachen, wo sie verlassen wurde.
-            Some(c) if shell::same_file(&c.path, &p) => c.clone(),
-            _ => Position::new(p),
-        }),
-        None => store.current().filter(|c| c.path.exists()).cloned(),
-    };
+    // Ohne Datei: Startfenster (die zuletzt geöffnete Datei bietet es als Knopf an).
+    let start: Option<Position> = arg.map(|p| match store.current() {
+        // Dieselbe Datei wie zuletzt: dort weitermachen, wo sie verlassen wurde.
+        Some(c) if shell::same_file(&c.path, &p) => c.clone(),
+        _ => Position::new(p),
+    });
 
     // Dekodierung startet vor dem Fensteraufbau.
     let (tx, rx) = std::sync::mpsc::channel();
