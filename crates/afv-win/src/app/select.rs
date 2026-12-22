@@ -459,7 +459,7 @@ impl App {
             self.toast("Kein Text in der Markierung");
         } else {
             actions::copy_text(self.hwnd, &clipboard_text(&text));
-            self.toast("Text kopiert");
+            self.copied("Text kopiert");
         }
     }
 

@@ -315,3 +315,14 @@ pub fn open_with_handler(handler: &IAssocHandler, path: &Path) -> bool {
         handler.Invoke(&data).is_ok()
     }
 }
+
+/// Leiser Klick als Rückmeldung nach dem Kopieren (Klang „Navigation“ von Windows), ohne zu warten.
+pub fn click_sound() {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+    let Some(win) = std::env::var_os("WINDIR") else { return };
+    let wav = Path::new(&win).join("Media").join("Windows Navigation Start.wav");
+    let w = wide(&wav);
+    unsafe {
+        let _ = PlaySoundW(PCWSTR(w.as_ptr()), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    }
+}

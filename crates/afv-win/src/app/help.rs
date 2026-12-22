@@ -107,7 +107,7 @@ impl App {
         let upd = if installed {
             "Updates kommen von selbst: Gibt es eine neue Version, lädt AllFileViewer sie im Hintergrund und fragt beim Beenden, ob sie installiert werden soll."
         } else {
-            "In der portablen Fassung gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren."
+            "In Windows Portable gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren."
         };
         // Höhe vorab: Kopfzeile, Updatetext, Knopf, Links, aufgeklappte Texte.
         let upd_h = gpu.measure(upd, body, inner).1;
@@ -118,7 +118,10 @@ impl App {
         if h.legal {
             extra.extend(crate::about::sections());
         }
-        let extra_h: f32 = extra.iter().map(|(_, t)| 28.0 * u + gpu.measure(t, body, inner).1 + 12.0 * u).sum();
+        // Der Link steht im Impressum in der Zeile „E-Mail:“ (Platzhalter EMAIL_LINK).
+        let link = crate::about::EMAIL_LINK;
+        let shown = |t: &str| t.replace(link, crate::about::EMAIL_TEXT);
+        let extra_h: f32 = extra.iter().map(|(_, t)| 28.0 * u + gpu.measure(&shown(t), body, inner).1 + 12.0 * u).sum();
         // Links, bei schmalem Fenster umgebrochen: (Ziel, Text, x, Zeile, Breite).
         let small = Font::new(13.0 * u);
         let mut links = Vec::new();
@@ -127,7 +130,6 @@ impl App {
             (HelpHit::License, if h.license { "Lizenztext ausblenden" } else { "Lizenztext anzeigen (MIT)" }),
             (HelpHit::Notices, "Lizenzen Dritter"),
             (HelpHit::Legal, if h.legal { "Impressum und Datenschutz ausblenden" } else { "Impressum und Datenschutz" }),
-            (HelpHit::Email, "E-Mail-Adresse kopieren"),
         ] {
             let tw = gpu.measure(text, small, 0.0).0;
             if lx2 + tw > inner && lx2 > 0.0 {
@@ -173,8 +175,29 @@ impl App {
         for (head, text) in &extra {
             gpu.label(head, rect(lx, cy, inner, 24.0 * u), TEXT, 1.0, Font::new(14.0 * u).bold());
             cy += 28.0 * u;
-            let th = gpu.measure(text, body, inner).1;
-            gpu.label(text, rect(lx, cy, inner, th + 4.0 * u), MUTED, 1.0, body);
+            let th = gpu.measure(&shown(text), body, inner).1;
+            match text.split_once(link) {
+                // Text bis „E-Mail: “, dahinter der Link, danach der Rest der Zeilen.
+                Some((before, after)) => {
+                    let (lines, last) = before.rsplit_once('\n').unwrap_or(("", before));
+                    let top_h = if lines.is_empty() { 0.0 } else { gpu.measure(lines, body, inner).1 };
+                    gpu.label(before, rect(lx, cy, inner, th + 4.0 * u), MUTED, 1.0, body);
+                    let lw = gpu.advance(last, Font::new(13.0 * u), 0.0).0;
+                    let tw = gpu.measure(crate::about::EMAIL_TEXT, small, 0.0).0;
+                    let (ex, ey) = (lx + lw, cy + top_h);
+                    gpu.label(crate::about::EMAIL_TEXT, rect(ex, ey, tw + 2.0 * u, 20.0 * u), ACCENT, 1.0, small);
+                    if h.hover == Some(HelpHit::Email) {
+                        gpu.fill(rect(ex, ey + 17.0 * u, tw, 1.0 * u), ACCENT, 1.0);
+                    }
+                    push_visible(&mut h.hits, HelpHit::Email, [ex, ey, tw, 20.0 * u], top, bottom);
+                    let rest = after.trim_start_matches('\n');
+                    if !rest.is_empty() {
+                        let lines_h = gpu.measure(&shown(before), body, inner).1;
+                        gpu.label(rest, rect(lx, cy + lines_h, inner, th), MUTED, 1.0, body);
+                    }
+                }
+                None => gpu.label(text, rect(lx, cy, inner, th + 4.0 * u), MUTED, 1.0, body),
+            }
             cy += th + 12.0 * u;
         }
         y + card_h

@@ -1,7 +1,7 @@
 //! Aktionen auf der aktuellen Datei: Editor, Papierkorb, Zielordner, Kopieren,
 //! PDF-Suche, Kontextmenü, Hinweise.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use afv_core::pdf::Hit;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
@@ -52,6 +52,7 @@ const CMD_PASTE: usize = 20;
 const CMD_UPDATE: usize = 21;
 const CMD_EXTRACT: usize = 22;
 const CMD_NEW_WINDOW: usize = 23;
+const CMD_NAV: usize = 24;
 /// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
 const CMD_HANDLER: usize = 200;
 /// Rasteransicht: `CMD_GRID + Taste` (1 = Einzelansicht, 16 = 4 × 4 ohne eigene Taste).
@@ -67,6 +68,7 @@ const KEYS: &[(usize, &str)] = &[
     (CMD_OPEN_WITH, keys::OPEN_WITH),
     (CMD_FULL, keys::FULL),
     (CMD_INFO, keys::INFO),
+    (CMD_NAV, keys::NAV),
     (CMD_STRIP, keys::STRIP),
     (CMD_ROT_RIGHT, keys::ROT_RIGHT),
     (CMD_ROT_LEFT, keys::ROT_LEFT),
@@ -138,17 +140,36 @@ impl App {
         // Bleibt gemerkt: schlägt der Download fehl, kann Strg+U es noch einmal versuchen.
         match self.update.clone() {
             Some((r, exe)) => {
-                self.toast(format!("Version {} wird installiert …", r.version));
-                if let Err(e) = crate::update::run_installer(&exe, true) {
-                    self.toast_error(format!("Update fehlgeschlagen: {e}"));
+                if crate::update::ask(self.hwnd, &r) == Some(true) {
+                    self.install_now(&r, &exe);
                 }
             }
             None if crate::update::installed() => {
                 self.toast("Suche nach Updates …");
+                self.update_manual = true;
                 crate::update::check(self.sink.clone(), true);
             }
-            None => self.toast("Updates kommen in der installierten Fassung von selbst (Startfenster: Installieren)."),
+            None => crate::update::inform(
+                self.hwnd,
+                "In Windows Portable gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren; danach kommen Updates von selbst.",
+                false,
+            ),
         }
+    }
+
+    /// Geladenes Update jetzt installieren (das Setup schließt die Fenster und startet neu).
+    pub(super) fn install_now(&mut self, r: &afv_core::update::Release, exe: &Path) {
+        self.toast(format!("Version {} wird installiert …", r.version));
+        if let Err(e) = crate::update::run_installer(exe, true) {
+            self.toast_error(format!("Update fehlgeschlagen: {e}"));
+        }
+    }
+
+    /// Rückmeldung nach dem Kopieren: Meldung, kurzes Aufblitzen und ein leiser Klick.
+    pub(super) fn copied(&mut self, msg: impl Into<String>) {
+        self.toast(msg);
+        self.flash = Some(Instant::now());
+        actions::click_sound();
     }
 
     pub(super) fn toast(&mut self, msg: impl Into<String>) {
@@ -163,7 +184,7 @@ impl App {
     fn show_toast(&mut self, msg: String, error: bool, ms: u32) {
         self.toast = Some((msg, error));
         // Vollbild: die Statuszeile blendet sich für die Meldung ein.
-        self.status.shown |= self.fullscreen.is_some();
+        self.status.shown |= self.status_auto();
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_TOAST, ms, None);
         }
@@ -347,7 +368,7 @@ impl App {
         let file = (!cropped).then_some(p.as_path());
         let ok = !data.is_empty() && actions::copy_to_clipboard(self.hwnd, file, Some((w, h, &data)));
         if ok {
-            self.toast(if cropped { "Ausschnitt kopiert" } else { "Kopiert" });
+            self.copied(if cropped { "Ausschnitt kopiert" } else { "Kopiert" });
         } else {
             self.toast_error("Kopieren fehlgeschlagen");
         }
@@ -365,7 +386,7 @@ impl App {
     pub(super) fn copy_path(&mut self) {
         if let Some(p) = self.cur_path() {
             actions::copy_text(self.hwnd, &p.to_string_lossy());
-            self.toast(format!("Pfad kopiert: {}", p.display()));
+            self.copied(format!("Dateipfad kopiert: {}", p.display()));
         }
     }
 
@@ -509,15 +530,17 @@ impl App {
             Item::sub("Rasteransicht", grid).enabled(has),
             Item::sub("Zoom", zoom).enabled(self.view.is_some()),
             Item::new(CMD_FULL, "Vollbild", key(CMD_FULL)).checked(self.fullscreen.is_some()),
-            Item::new(CMD_INFO, "Infoleiste", key(CMD_INFO)).checked(self.show_info).enabled(has),
+            Item::new(CMD_INFO, "Dateiinformationen", key(CMD_INFO)).checked(self.show_info).enabled(has),
+            Item::new(CMD_NAV, "Navigationszeile", key(CMD_NAV)).checked(self.show_nav),
             Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
             Item::new(CMD_ROT_RIGHT, "Rechts drehen", key(CMD_ROT_RIGHT)).enabled(has),
             Item::new(CMD_ROT_LEFT, "Links drehen", key(CMD_ROT_LEFT)).enabled(has),
             Item::sep(),
             Item::new(CMD_EXPLORER, "Im Explorer anzeigen", key(CMD_EXPLORER)).enabled(has),
+            Item::new(CMD_COPY_PATH, "Dateipfad kopieren", key(CMD_COPY_PATH)).enabled(has),
+            Item::sep(),
             Item::new(CMD_COPY, "Kopieren", key(CMD_COPY)).enabled(has),
-            Item::new(CMD_COPY_PATH, "Pfad kopieren", key(CMD_COPY_PATH)).enabled(has),
-            Item::new(CMD_EXTRACT, "Text kopieren", key(CMD_EXTRACT)).enabled(texty),
+            Item::new(CMD_EXTRACT, "Text erkennen und kopieren", key(CMD_EXTRACT)).enabled(texty),
             Item::new(CMD_PASTE, "Aus der Zwischenablage öffnen", key(CMD_PASTE)).enabled(crate::paste::available()),
             Item::new(CMD_RECYCLE, "In den Papierkorb", key(CMD_RECYCLE)).enabled(has),
             Item::new(CMD_PROPS, "Eigenschaften", key(CMD_PROPS)).enabled(has),
@@ -557,6 +580,7 @@ impl App {
             CMD_RECYCLE => self.recycle_current(),
             CMD_PROPS => self.properties(),
             CMD_INFO => self.toggle_info(),
+            CMD_NAV => self.toggle_nav(),
             CMD_STRIP => self.toggle_strip(),
             CMD_FULL => self.toggle_fullscreen(),
             CMD_ZOOM_IN => self.zoom_center(1.25),
@@ -595,12 +619,18 @@ impl App {
         self.fit_view();
     }
 
+    /// N: Navigationszeile (Statuszeile unten) ein- und ausblenden.
+    pub(super) fn toggle_nav(&mut self) {
+        self.show_nav = !self.show_nav;
+        self.fit_view();
+    }
+
     pub(super) fn toggle_strip(&mut self) {
         self.show_strip = !self.show_strip;
         self.fit_view();
     }
 
-    /// Dokumentfläche ohne Infoleiste und Filmstreifen: das Bild bleibt ganz sichtbar.
+    /// Dokumentfläche ohne Dateiinformationen und Filmstreifen: das Bild bleibt ganz sichtbar.
     fn fit_view(&mut self) {
         let (vw, vh) = (self.view_w(), self.view_h());
         if let Some(v) = self.view.as_mut() {
@@ -692,7 +722,7 @@ fn save_targets(t: &[Option<PathBuf>; 9]) {
 }
 
 // ---------------------------------------------------------------------------
-// Dateiangaben für die Infoleiste
+// Dateiangaben für die Dateiinformationen
 
 /// Größe und Änderungszeit (Ortszeit) einer Datei.
 pub fn file_facts(path: &Path) -> (u64, String) {

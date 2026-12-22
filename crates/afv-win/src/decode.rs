@@ -33,7 +33,7 @@ pub enum Output {
     /// Pixel einer Seite: ganz (`region == None`) oder eine Kachel in Originalpixeln.
     Pixels { doc: DocId, page: usize, region: Option<[u32; 4]>, w: u32, h: u32, data: Vec<u8> },
     Failed { doc: DocId, error: String },
-    /// Angaben für die Infoleiste (EXIF, PDF-Metadaten).
+    /// Angaben für die Dateiinformationen (EXIF, PDF-Metadaten).
     Info { doc: DocId, lines: Vec<(String, String)> },
     /// Vorschaubild einer Datei für den Filmstreifen.
     FileThumb { path: PathBuf, w: u32, h: u32, data: Vec<u8> },
@@ -55,8 +55,10 @@ pub enum Output {
     Media { doc: DocId },
     /// Update geladen und geprüft: Release und neue Exe im entpackten Paket.
     UpdateReady(afv_core::update::Release, std::path::PathBuf),
-    /// Hinweis im Fenster (z. B. Fehler beim Update).
-    Notice { text: String, error: bool },
+    /// Windows-Eigenschaften der Datei (Dateiinformationen).
+    Props { doc: DocId, props: Vec<crate::props::Prop> },
+    /// Hinweis; `popup`: als Fenster statt in der Statuszeile (Ergebnis von Strg+U).
+    Notice { text: String, error: bool, popup: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -375,7 +377,7 @@ fn preview(f: &IWICImagingFactory, sink: &Sink, doc: DocId, path: &Path, max_w: 
     };
     crate::timing::event("dek-bild");
     sink.send(Output::Pixels { doc, page: 0, region: None, w: pw, h: ph, data });
-    // EXIF für die Infoleiste erst danach: das Auslesen kostet bei TIFF spürbar Zeit.
+    // EXIF für die Dateiinformationen erst danach: das Auslesen kostet bei TIFF spürbar Zeit.
     if let Ok(r) = unsafe { s.decode.GetMetadataQueryReader() } {
         sink.send(Output::Info { doc, lines: photo_info(&r) });
     }

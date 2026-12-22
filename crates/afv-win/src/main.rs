@@ -8,6 +8,7 @@ mod cadhelper;
 mod decode;
 mod dialog;
 mod explorer;
+mod frame;
 mod gpu;
 mod icons;
 mod instance;
@@ -18,6 +19,7 @@ mod ocr;
 mod paged;
 mod paste;
 mod preview;
+mod props;
 mod setup;
 mod shell;
 mod textdoc;
@@ -183,6 +185,9 @@ fn run(hwnd: HWND) {
             std::mem::take(&mut a.quit)
         })
         .unwrap_or(false);
+        if let Some(on) = with_app(|a| a.own_caption()) {
+            frame::set(hwnd, on);
+        }
         if quit {
             unsafe {
                 let _ = DestroyWindow(hwnd);
@@ -223,6 +228,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_ERASEBKGND => return LRESULT(1),
         _ => {}
+    }
+    if let Some(r) = frame::handle(hwnd, msg, wp, lp) {
+        return r;
     }
     let handled = APP.with(|a| match a.try_borrow_mut() {
         Ok(mut g) => g.as_mut().and_then(|app| app.handle(msg, wp, lp)),

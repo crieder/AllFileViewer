@@ -121,7 +121,11 @@ fn plausible(words: &[String]) -> bool {
 fn double(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     let mut out = Vec::with_capacity(px.len() * 4);
     for row in px.chunks_exact(w as usize * 4) {
-        let wide: Vec<u8> = row.chunks_exact(4).flat_map(|p| [p, p].concat()).collect();
+        let mut wide = Vec::with_capacity(row.len() * 2);
+        for p in row.chunks_exact(4) {
+            wide.extend_from_slice(p);
+            wide.extend_from_slice(p);
+        }
         out.extend_from_slice(&wide);
         out.extend_from_slice(&wide);
     }

@@ -7,12 +7,7 @@ Schneller Datei-Viewer für Windows. Alle Tastenkürzel zeigt die Hilfe (F1) unt
 Software.Solutions.ForYou.at\
 Inhaber: Carsten Rieder\
 Fischlstraße 61, A-9020 Klagenfurt, Österreich\
-Telefon +43-664-1817841\
-E-Mail: {EMAIL_KOPIEREN}\
-UID: ATU63390501
-
-Mitglied der Wirtschaftskammer Kärnten. Gewerbewortlaut: EDV Dienstleistungen.\
-Gewerbebehörde: Magistrat Klagenfurt. Gerichtsstand: Klagenfurt.
+E-Mail: {EMAIL_KOPIEREN}
 
 ## Datenschutz
 
@@ -63,12 +58,7 @@ Fast file viewer for Windows. All keyboard shortcuts are listed in the help (F1)
 Software.Solutions.ForYou.at\
 Owner: Carsten Rieder\
 Fischlstrasse 61, A-9020 Klagenfurt, Austria\
-Phone +43-664-1817841\
-Email: {EMAIL_COPY}\
-VAT ID: ATU63390501
-
-Member of the Carinthian Economic Chamber (Wirtschaftskammer Kärnten). Trade: IT services.\
-Trade authority: Magistrat Klagenfurt. Place of jurisdiction: Klagenfurt.
+Email: {EMAIL_COPY}
 
 ## Privacy
 

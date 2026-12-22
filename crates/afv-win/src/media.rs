@@ -108,7 +108,7 @@ pub fn clock(secs: f64) -> String {
 // ---------------------------------------------------------------------------
 // Video
 
-/// Erstes Bild als PBGRA (deckend) mit Angaben für die Infoleiste.
+/// Erstes Bild als PBGRA (deckend) mit Angaben für die Dateiinformationen.
 pub fn first_frame(path: &Path) -> Res<(u32, u32, Vec<u8>, Vec<(String, String)>)> {
     let vs = MF_SOURCE_READER_FIRST_VIDEO_STREAM;
     let r = reader(path, vs, &MFMediaType_Video, &MFVideoFormat_RGB32)?;

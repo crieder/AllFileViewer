@@ -31,9 +31,11 @@ pub const KEYS: &[Group] = &[
             (&[&["Strg", "1"]], "100 %", false),
             (&[&["Strg", "2"]], "Breite", false),
             (&[&["F11"]], "Vollbild", false),
-            (&[&["I"]], "Infoleiste", false),
+            (&[&["I"]], "Dateiinformationen", true),
+            (&[&["N"]], "Navigationszeile ein/aus", true),
             (&[&["F"]], "Filmstreifen", false),
-            (&[&["R"], &["Umschalt", "R"]], "Ansicht drehen", false),
+            (&[&["R"]], "Rechts drehen", false),
+            (&[&["L"], &["Umschalt", "R"]], "Links drehen", true),
         ],
     },
     Group {
@@ -52,8 +54,8 @@ pub const KEYS: &[Group] = &[
         rows: &[
             (&[&["Strg", "C"]], "Markierung kopieren, sonst Bild oder Seite", false),
             (&[&["Strg", "A"]], "Alles markieren", false),
-            (&[&["Strg", "Umschalt", "C"]], "Pfad kopieren", false),
-            (&[&["Strg", "Win", "T"]], "Text erkennen und kopieren", true),
+            (&[&["Strg", "Umschalt", "C"]], "Dateipfad kopieren", false),
+            (&[&["Strg", "Umschalt", "T"]], "Text erkennen und kopieren", true),
             (&[&["Strg", "F"], &["F3"]], "Suchen / nächster Treffer", false),
             (&[&["Esc"]], "Markierung aufheben", false),
         ],
@@ -137,13 +139,14 @@ pub const EDIT: &str = "Enter";
 pub const OPEN_WITH: &str = "Umschalt+Enter";
 pub const FULL: &str = "F11";
 pub const INFO: &str = "I";
+pub const NAV: &str = "N";
 pub const STRIP: &str = "F";
 pub const ROT_RIGHT: &str = "R";
-pub const ROT_LEFT: &str = "Umschalt+R";
+pub const ROT_LEFT: &str = "L";
 pub const EXPLORER: &str = "E";
 pub const COPY: &str = "Strg+C";
 pub const COPY_PATH: &str = "Strg+Umschalt+C";
-pub const EXTRACT: &str = "Strg+Win+T";
+pub const EXTRACT: &str = "Strg+Umschalt+T";
 pub const PASTE: &str = "Strg+V";
 pub const RECYCLE: &str = "Entf";
 pub const PROPS: &str = "Alt+Enter";
@@ -163,6 +166,7 @@ pub const MENU: &[&str] = &[
     OPEN_WITH,
     FULL,
     INFO,
+    NAV,
     STRIP,
     ROT_RIGHT,
     ROT_LEFT,

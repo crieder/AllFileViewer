@@ -4,6 +4,11 @@
 
 pub const EMAIL: &str = "office@software.solutions.foryou.at";
 
+/// Platzhalter im Impressum: dort zeichnet die Hilfe den Link „E-Mail-Adresse kopieren“.
+pub const EMAIL_LINK: char = '\u{1}';
+/// Text des Links.
+pub const EMAIL_TEXT: &str = "E-Mail-Adresse kopieren";
+
 /// Texte (docs/UEBER.md, Markdown): erst Deutsch, nach `---` Englisch.
 const UEBER: &str = include_str!("../../../docs/UEBER.md");
 const LICENSE: &str = include_str!("../../../LICENSE");
@@ -22,7 +27,7 @@ pub fn sections() -> Vec<(String, String)> {
     let de = md.split("\n---\n").next().unwrap_or(&md);
     let de = de
         .replace("{VERSION}", afv_core::VERSION)
-        .replace("{EMAIL_KOPIEREN}", "„E-Mail-Adresse kopieren“ unten")
+        .replace("{EMAIL_KOPIEREN}", &EMAIL_LINK.to_string())
         .replace("{LICENSE}", "Den Lizenztext zeigt „Lizenztext anzeigen“ unten.")
         .replace("{THIRD_PARTY}", "Siehe „Lizenzen Dritter“ unten.");
     let mut out: Vec<(String, String)> = Vec::new();

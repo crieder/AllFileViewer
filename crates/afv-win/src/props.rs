@@ -1,0 +1,121 @@
+//! Dateiinformationen: alle anzeigbaren Windows-Eigenschaften einer Datei (Eigenschaftensystem, wie
+//! im Explorer unter „Details“) lesen und einzelne Werte ändern.
+//!
+//! Gelesen wird in einem eigenen Thread, erst wenn die Dateiinformationen offen sind: das Öffnen
+//! einer Datei wird dadurch nicht langsamer.
+
+use std::path::{Path, PathBuf};
+
+use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::System::Com::StructuredStorage::{InitPropVariantFromStringAsVector, PROPVARIANT, PropVariantClear};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemAlloc, CoTaskMemFree};
+use windows::Win32::System::Variant::{VT_LPWSTR, VT_VECTOR};
+use windows::Win32::UI::Shell::PropertiesSystem::*;
+use windows::core::{HSTRING, PWSTR};
+
+use crate::decode::{DocId, Output, Sink};
+
+/// Eine Eigenschaft: Schlüssel, Name, angezeigter Wert, änderbar, mehrere Werte (mit „;“ getrennt).
+#[derive(Clone)]
+pub struct Prop {
+    pub key: PROPERTYKEY,
+    pub name: String,
+    pub value: String,
+    pub writable: bool,
+    pub multi: bool,
+}
+
+/// Im Hintergrund lesen; Ergebnis als `Output::Props`.
+pub fn load(sink: Sink, doc: DocId, path: PathBuf) {
+    let _ = std::thread::Builder::new().name("props".into()).spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        sink.send(Output::Props { doc, props: read(&path) });
+    });
+}
+
+fn take(p: PWSTR) -> String {
+    if p.is_null() {
+        return String::new();
+    }
+    let s = unsafe { p.to_string() }.unwrap_or_default();
+    unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+    s
+}
+
+fn read(path: &Path) -> Vec<Prop> {
+    let mut out = Vec::new();
+    let Ok(store) = (unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(&HSTRING::from(path.as_os_str()), None, GPS_DEFAULT) }) else {
+        return out;
+    };
+    let n = unsafe { store.GetCount() }.unwrap_or(0);
+    for i in 0..n {
+        let mut key = PROPERTYKEY::default();
+        if unsafe { store.GetAt(i, &mut key) }.is_err() {
+            continue;
+        }
+        let Ok(desc) = describe(&key) else { continue };
+        let flags = unsafe { desc.GetTypeFlags(PDTF_MASK_ALL) }.unwrap_or_default();
+        if flags.0 & PDTF_ISVIEWABLE.0 == 0 {
+            continue;
+        }
+        let Ok(mut v) = (unsafe { store.GetValue(&key) }) else { continue };
+        let value = unsafe { PSFormatForDisplayAlloc(&key, &v, PDFF_DEFAULT) }.map(take).unwrap_or_default();
+        unsafe {
+            let _ = PropVariantClear(&mut v);
+        }
+        let name = unsafe { desc.GetDisplayName() }.map(take).unwrap_or_default();
+        if name.is_empty() || value.trim().is_empty() {
+            continue;
+        }
+        let ty = unsafe { desc.GetPropertyType() }.unwrap_or(0);
+        let text = ty & 0x0FFF == VT_LPWSTR.0;
+        out.push(Prop {
+            key,
+            name,
+            value,
+            writable: text && flags.0 & PDTF_ISINNATE.0 == 0,
+            multi: ty & VT_VECTOR.0 != 0,
+        });
+    }
+    out
+}
+
+fn describe(key: &PROPERTYKEY) -> windows::core::Result<IPropertyDescription> {
+    use windows::core::Interface;
+    let mut ptr = std::ptr::null_mut();
+    unsafe {
+        PSGetPropertyDescription(key, &IPropertyDescription::IID, &mut ptr)?;
+        Ok(IPropertyDescription::from_raw(ptr))
+    }
+}
+
+/// Wert schreiben (Text; bei mehreren Werten mit „;“ getrennt). Fehlertext für die Statuszeile.
+pub fn write(path: &Path, p: &Prop, text: &str) -> Result<(), String> {
+    let err = |e: windows::core::Error| e.message();
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreFromParsingName(&HSTRING::from(path.as_os_str()), None, GPS_READWRITE).map_err(err)?;
+        let mut v = if p.multi { InitPropVariantFromStringAsVector(&HSTRING::from(text)).map_err(err)? } else { lpwstr(text) };
+        let res = PSCoerceToCanonicalValue(&p.key, &mut v).and_then(|_| store.SetValue(&p.key, &v)).and_then(|_| store.Commit());
+        let _ = PropVariantClear(&mut v);
+        res.map_err(err)
+    }
+}
+
+/// PROPVARIANT mit einer Zeichenkette (Speicher von CoTaskMemAlloc, gibt PropVariantClear frei).
+unsafe fn lpwstr(text: &str) -> PROPVARIANT {
+    let w: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+    let mut v = PROPVARIANT::default();
+    unsafe {
+        let mem = CoTaskMemAlloc(w.len() * 2) as *mut u16;
+        if mem.is_null() {
+            return v;
+        }
+        std::ptr::copy_nonoverlapping(w.as_ptr(), mem, w.len());
+        let inner = &mut *v.Anonymous.Anonymous;
+        inner.vt = VT_LPWSTR;
+        inner.Anonymous.pwszVal = PWSTR(mem);
+    }
+    v
+}

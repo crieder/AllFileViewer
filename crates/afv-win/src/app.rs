@@ -50,6 +50,8 @@ const SWIPE_THRESHOLD: f32 = 150.0;
 const SWIPE_PAUSE: Duration = Duration::from_millis(350);
 /// Größte Kantenlänge einer gerenderten PDF-Seite.
 const PDF_MAX_PX: u32 = 8192;
+/// Dauer des Aufblitzens nach dem Kopieren.
+const FLASH_SECS: f32 = 0.18;
 
 struct PageBmp {
     bmp: Bitmap,
@@ -72,8 +74,10 @@ struct Doc {
     tiles_requested: bool,
     /// Bild: bildschirmgroße Fassung ist da (nicht nur das EXIF-Vorschaubild).
     preview_ready: bool,
-    /// Angaben für die Infoleiste (EXIF bzw. PDF-Metadaten).
+    /// Angaben für die Dateiinformationen (EXIF bzw. PDF-Metadaten).
     info: Vec<(String, String)>,
+    /// Windows-Eigenschaften (erst geladen, wenn die Dateiinformationen offen sind).
+    props: Option<Vec<crate::props::Prop>>,
     /// 3D-Modell in der GPU und seine Lage.
     model: Option<Box<ModelGpu>>,
     pose: Pose,
@@ -117,6 +121,21 @@ pub struct App {
     first_shown: bool,
     sharp_shown: bool,
     show_info: bool,
+    /// Navigationszeile (Statuszeile unten) sichtbar (N).
+    show_nav: bool,
+    /// Dateiinformationen: Klickflächen änderbarer Werte (Index in `props`), Bildlauf, offenes Eingabefeld.
+    info_hits: Vec<(usize, [f32; 4])>,
+    info_scroll: f32,
+    /// Dokument, für das `info_scroll` gilt; Index des Werts unter der Maus.
+    info_doc: Option<DocId>,
+    info_hot: Option<usize>,
+    info_edit: Option<overlay::InfoEdit>,
+    /// Rechte Taste gedrückt (Startpunkt): Ziehen nimmt die Datei mit.
+    rdrag: Option<(i32, i32)>,
+    /// Strg+U läuft: Ergebnis als Fenster zeigen.
+    update_manual: bool,
+    /// Aufblitzen nach dem Kopieren (Beginn).
+    flash: Option<Instant>,
     show_strip: bool,
     /// Filmstreifen: Vorschaubild je Datei (`None` = angefordert).
     thumbs: HashMap<PathBuf, Option<(Bitmap, u32, u32)>>,
@@ -215,6 +234,15 @@ impl App {
             first_shown: false,
             sharp_shown: false,
             show_info: false,
+            show_nav: true,
+            flash: None,
+            update_manual: false,
+            rdrag: None,
+            info_hits: Vec::new(),
+            info_scroll: 0.0,
+            info_doc: None,
+            info_hot: None,
+            info_edit: None,
             show_strip: false,
             thumbs: HashMap::new(),
             strip_hits: Vec::new(),
@@ -378,6 +406,7 @@ impl App {
             tiles: Vec::new(),
             tiles_requested: false,
             preview_ready: false,
+            props: None,
             model: None,
             pose: Pose::default(),
         });
@@ -552,6 +581,12 @@ impl App {
                 }
                 self.dirty |= is_cur;
             }
+            Output::Props { doc, props } => {
+                if let Some(d) = self.doc_mut(doc) {
+                    d.props = Some(props);
+                }
+                self.dirty |= self.show_info;
+            }
             Output::Info { doc, lines } => {
                 if let Some(d) = self.doc_mut(doc) {
                     d.info = lines;
@@ -599,14 +634,23 @@ impl App {
                 }
             }
             Output::UpdateReady(r, exe) => {
-                // Still: Hinweis in der Statuszeile; gefragt wird beim Beenden (Strg+U: sofort).
-                if self.update.as_ref().is_none_or(|(u, _)| u.version != r.version) {
+                // Strg+U: gleich fragen; sonst still ein Hinweis, gefragt wird beim Beenden.
+                if std::mem::take(&mut self.update_manual) {
+                    self.toast_expired();
+                    if crate::update::ask(self.hwnd, &r) == Some(true) {
+                        self.install_now(&r, &exe);
+                    }
+                } else if self.update.as_ref().is_none_or(|(u, _)| u.version != r.version) {
                     self.toast(format!("Update {} ist geladen – es wird beim Beenden installiert (Strg+U: jetzt).", r.version));
                 }
                 self.update = Some((r, exe));
             }
-            Output::Notice { text, error } => {
-                if error {
+            Output::Notice { text, error, popup } => {
+                if popup {
+                    self.update_manual = false;
+                    self.toast_expired();
+                    crate::update::inform(self.hwnd, &text, error);
+                } else if error {
                     self.toast_error(text);
                 } else {
                     self.toast(text);
@@ -691,8 +735,17 @@ impl App {
     // -----------------------------------------------------------------------
     // Zeichnen
 
+    /// Startfenster: Logo bis in die Titelzeile (eigene Fensterknöpfe). Außerhalb des App-Borrows
+    /// umschalten, damit das WM_SIZE aus SetWindowPos sofort ankommt.
+    pub fn own_caption(&self) -> bool {
+        self.start_screen() && self.fullscreen.is_none()
+    }
+
     pub fn needs_frame(&self) -> bool {
-        self.dirty || self.view.as_ref().is_some_and(|v| v.is_animating()) || self.cur_player().is_some_and(|p| p.playing())
+        self.dirty
+            || self.flash.is_some()
+            || self.view.as_ref().is_some_and(|v| v.is_animating())
+            || self.cur_player().is_some_and(|p| p.playing())
     }
 
     /// Wiedergabe des aktuellen Dokuments, falls sie läuft oder angehalten ist.
@@ -748,6 +801,8 @@ impl App {
         }
         // Laufende Wiedergabe: jedes Bild zeichnen (Present wartet auf VSync).
         self.dirty |= self.cur_player().is_some_and(|p| p.playing());
+        // Aufblitzen nach dem Kopieren: bis es abgeklungen ist, jedes Bild zeichnen.
+        self.dirty |= self.flash.is_some();
         if !self.dirty {
             return;
         }
@@ -886,6 +941,15 @@ impl App {
                 gpu.text("Keine Dateien mehr in diesem Ordner.", rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
             }
         }
+        // Nach dem Kopieren blitzt die Dokumentfläche kurz auf (wie beim Snipping Tool).
+        if let Some(t) = self.flash {
+            let k = t.elapsed().as_secs_f32() / FLASH_SECS;
+            if k >= 1.0 {
+                self.flash = None;
+            } else {
+                gpu.fill(rect(0.0, 0.0, self.view_w(), self.view_h()), Rgb(1.0, 1.0, 1.0), 0.35 * (1.0 - k));
+            }
+        }
         self.draw_overlays(&mut gpu);
         self.request_layers(missing_layers);
         let shown = grid_seen.0 || model.is_some() || self.cur().is_some_and(|d| !d.pages.is_empty() || d.error.is_some());
@@ -965,6 +1029,7 @@ impl App {
                 }
                 self.vw = w as f32;
                 self.vh = h as f32;
+                self.info_end_edit(true);
                 if let Some(g) = self.gpu.as_mut() {
                     if g.resize(w, h).is_err() {
                         self.reset_gpu();
@@ -1091,7 +1156,7 @@ impl App {
                 unsafe {
                     let _ = ScreenToClient(self.hwnd, &mut pt);
                 }
-                if self.help_wheel(delta) {
+                if self.help_wheel(delta) || self.info_wheel(pt.x as f32, pt.y as f32, delta) {
                     return Some(LRESULT(0));
                 }
                 let vh = self.view_h();
@@ -1127,8 +1192,17 @@ impl App {
                 }
                 return None;
             }
+            overlay::WM_INFO_EDIT => {
+                self.info_edit_msg(wp, lp);
+                return Some(LRESULT(0));
+            }
             WM_LBUTTONDOWN => {
                 let (x, y) = mouse_pos(lp);
+                // Offenes Eingabefeld der Dateiinformationen: Klick daneben speichert.
+                self.info_end_edit(true);
+                if self.info_click(x as f32, y as f32) {
+                    return Some(LRESULT(0));
+                }
                 // Alt+Ziehen: die angezeigte Datei hinausziehen. DragDetect hat das Loslassen schon
                 // verbraucht; ein bloßer Alt+Klick tut deshalb nichts weiter.
                 if key_down(VK_MENU) && self.cur().is_some() {
@@ -1180,12 +1254,35 @@ impl App {
                 }
                 return Some(LRESULT(1));
             }
+            // Rechte Taste ziehen: Datei hinausziehen (z. B. nach Edge); nur geklickt bleibt es das Menü.
+            WM_RBUTTONDOWN => {
+                let (x, y) = mouse_pos(lp);
+                let free = self.help.is_none() && !self.on_status(y as f32) && !self.start_screen();
+                self.rdrag = (free && self.cur().is_some()).then_some((x, y));
+                return None;
+            }
+            WM_RBUTTONUP => {
+                self.rdrag = None;
+                return None;
+            }
+            WM_MOUSEMOVE if self.rdrag.is_some() && (wp.0 & 0x0002) != 0 => {
+                let (x, y) = mouse_pos(lp);
+                let (x0, y0) = self.rdrag.unwrap_or((x, y));
+                let (dx, dy) = unsafe { (GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG)) };
+                if (x - x0).abs() > dx || (y - y0).abs() > dy {
+                    self.rdrag = None;
+                    if let Some(path) = self.cur().map(|d| d.path.clone()).filter(|p| p.is_file()) {
+                        crate::actions::drag_file(self.hwnd, &path);
+                    }
+                }
+            }
             WM_MOUSEMOVE => {
                 if self.drag.is_none() {
                     let (x, y) = mouse_pos(lp);
                     let (fx, fy) = (x as f32, y as f32);
                     self.grid_hover_at(Some((fx, fy)));
                     self.status_mouse(fx, fy);
+                    self.info_mouse(fx, fy);
                     if self.help.is_some() {
                         self.help_mouse(fx, fy);
                     } else if self.start_screen() {
@@ -1252,7 +1349,6 @@ impl App {
         if self.help.is_some() && self.help_key(vk, ctrl, shift) {
             return true;
         }
-        let win = key_down(VK_LWIN) || key_down(VK_RWIN);
         match vk {
             // Ein Fehlerhinweis geht mit ESC weg; sonst beendet ESC sofort.
             VK_ESCAPE if self.toast.as_ref().is_some_and(|t| t.1) => self.toast_expired(),
@@ -1290,8 +1386,8 @@ impl App {
                     self.start_search();
                 }
             }
-            // Strg+Win+T: Text erkennen und kopieren (Strg+Win+C belegt Windows immer selbst).
-            _ if ctrl && win && vk == VK_T => self.extract_text(),
+            // Strg+Umschalt+T: Text erkennen und kopieren.
+            _ if ctrl && shift && vk == VK_T => self.extract_text(),
             _ if ctrl && vk == VK_N => self.new_window(),
             _ if ctrl && vk == VK_O => self.pick_and_open(),
             _ if ctrl && vk == VK_V => self.paste(),
@@ -1303,6 +1399,8 @@ impl App {
             _ if ctrl && vk == VK_A => self.select_all(),
             _ if !ctrl && vk == VK_R => self.rotate(if shift { -1 } else { 1 }),
             _ if !ctrl && vk == VK_I => self.toggle_info(),
+            _ if !ctrl && vk == VK_N => self.toggle_nav(),
+            _ if !ctrl && !shift && vk == VK_L => self.rotate(-1),
             _ if !ctrl && !shift && !key_down(VK_MENU) && vk == VK_E => self.show_in_explorer(),
             _ if !ctrl && vk == VK_F => self.toggle_strip(),
             // Ziffern: Umschalt wählt den Zielordner, Alt verschiebt dorthin, allein = Mehrfachansicht.
@@ -1433,6 +1531,7 @@ impl App {
     }
 
     fn view_changed(&mut self) {
+        self.info_end_edit(true);
         self.dirty = true;
         self.save_state(false);
     }

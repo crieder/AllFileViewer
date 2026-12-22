@@ -411,6 +411,24 @@ impl Gpu {
                 self.dc.PushLayer(&params, None::<&ID2D1Layer>);
             }
             let a = if layered { 1.0 } else { alpha };
+            // Erst alle Lamellen füllen, dann alle Fugen mit runden Ecken ziehen (wie im SVG,
+            // stroke-linejoin="round"): sonst deckt die nächste Lamelle die halbe Fuge der vorigen ab
+            // und an den spitzen Ecken entstehen Zacken.
+            let round = factory
+                .CreateStrokeStyle(
+                    &D2D1_STROKE_STYLE_PROPERTIES {
+                        startCap: D2D1_CAP_STYLE_ROUND,
+                        endCap: D2D1_CAP_STYLE_ROUND,
+                        dashCap: D2D1_CAP_STYLE_ROUND,
+                        lineJoin: D2D1_LINE_JOIN_ROUND,
+                        miterLimit: 1.0,
+                        dashStyle: D2D1_DASH_STYLE_SOLID,
+                        dashOffset: 0.0,
+                    },
+                    None,
+                )
+                .ok();
+            let mut blades = Vec::with_capacity(BLADES.len());
             for (color, q) in BLADES {
                 let Some(g) = path(&|k| {
                     k.BeginFigure(p(q[0].0, q[0].1), D2D1_FIGURE_BEGIN_FILLED);
@@ -429,8 +447,11 @@ impl Gpu {
                 };
                 self.brush.SetColor(&hex(color).d2d(a));
                 self.dc.FillGeometry(&g, &self.brush, None);
-                self.brush.SetColor(&gap.d2d(a));
-                self.dc.DrawGeometry(&g, &self.brush, 5.0 * s, None);
+                blades.push(g);
+            }
+            self.brush.SetColor(&gap.d2d(a));
+            for g in &blades {
+                self.dc.DrawGeometry(g, &self.brush, 5.0 * s, round.as_ref());
             }
             if layered {
                 self.dc.PopLayer();

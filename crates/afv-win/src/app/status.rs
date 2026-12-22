@@ -18,6 +18,8 @@ pub(crate) enum StatusBtn {
     Next,
     Help,
     Menu,
+    ZoomOut,
+    ZoomIn,
 }
 
 #[derive(Default)]
@@ -36,13 +38,18 @@ impl App {
         self.current.is_none() && self.files.is_empty() && self.next_id == 1
     }
 
+    /// Vollbild oder mit N ausgeblendet: die Zeile liegt über dem Bild und erscheint nur bei Bedarf.
+    pub(super) fn status_auto(&self) -> bool {
+        self.fullscreen.is_some() || !self.show_nav
+    }
+
     /// Höhe, die die Statuszeile vom Dokument abzieht (im Vollbild liegt sie darüber).
     pub(super) fn status_h(&self) -> f32 {
-        if self.fullscreen.is_some() || self.start_screen() { 0.0 } else { STATUS_H * self.ui() }
+        if self.status_auto() || self.start_screen() { 0.0 } else { STATUS_H * self.ui() }
     }
 
     fn status_visible(&self) -> bool {
-        !self.start_screen() && (self.fullscreen.is_none() || self.status.shown || self.status.peek || self.toast.is_some())
+        !self.start_screen() && (!self.status_auto() || self.status.shown || self.status.peek || self.toast.is_some())
     }
 
     /// Oberkante der Statuszeile (auch im Vollbild, wenn sie eingeblendet ist).
@@ -100,11 +107,23 @@ impl App {
             self.status.hits.push((b, r));
             right -= w + 4.0 * u;
         }
+        // Zoom − und + (nur mit Ansicht, ab 400 px).
+        if self.view.is_some() && self.grid_mode().is_none() && self.vw >= 400.0 * u {
+            right -= 4.0 * u;
+            for (b, g) in [(StatusBtn::ZoomIn, "\u{E710}"), (StatusBtn::ZoomOut, "\u{E738}")] {
+                let r = [right - 28.0 * u, by, 28.0 * u, bh];
+                btn(gpu, self.status.hover == Some(b), r);
+                gpu.label(g, rect(r[0], r[1], r[2], r[3]), TEXT, 1.0, glyph);
+                self.status.hits.push((b, r));
+                right -= 28.0 * u;
+            }
+            right -= 4.0 * u;
+        }
         // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
         let failed = self.cur().is_some_and(|d| d.error.is_some()).then(|| ("Datei nicht darstellbar".to_string(), true));
         let idle = self.idle_text();
         // Zähler (unter 400 px weg) und Trenner, dieser nur, wenn dahinter etwas steht.
-        let more = self.toast.is_some() || failed.is_some() || matches!(self.status.hover, Some(StatusBtn::Prev | StatusBtn::Next)) || !idle.is_empty();
+        let more = self.toast.is_some() || failed.is_some() || matches!(self.status.hover, Some(StatusBtn::Prev | StatusBtn::Next | StatusBtn::ZoomIn | StatusBtn::ZoomOut)) || !idle.is_empty();
         if n > 0 && self.vw >= 400.0 * u {
             let count = format!("{} / {n}", self.index + 1);
             let cw = gpu.measure(&count, small, 0.0).0;
@@ -123,6 +142,8 @@ impl App {
         let hint = match self.status.hover {
             Some(StatusBtn::Prev) => Some("Vorige Datei (←)"),
             Some(StatusBtn::Next) => Some("Nächste Datei (→)"),
+            Some(StatusBtn::ZoomIn) => Some("Vergrößern (+)"),
+            Some(StatusBtn::ZoomOut) => Some("Verkleinern (−)"),
             _ => None,
         };
         match (self.toast.as_ref().or(failed.as_ref()), hint) {
@@ -167,7 +188,7 @@ impl App {
             self.status.hover = hover;
             self.dirty = true;
         }
-        if self.fullscreen.is_some() {
+        if self.status_auto() {
             let peek = y >= self.vh - REVEAL_H * self.ui();
             if peek != self.status.peek {
                 self.status.peek = peek;
@@ -194,7 +215,7 @@ impl App {
 
     /// Vollbild: Zeile nach kurzer Zeit ausblenden, wenn weder Maus noch Meldung sie halten.
     pub(super) fn status_hide_later(&mut self) {
-        if self.fullscreen.is_some() {
+        if self.status_auto() {
             unsafe {
                 SetTimer(Some(self.hwnd), TIMER_STATUS, HIDE_AFTER, None);
             }
@@ -220,6 +241,8 @@ impl App {
             Some(StatusBtn::Prev) => self.step_file(-1),
             Some(StatusBtn::Next) => self.step_file(1),
             Some(StatusBtn::Help) => self.toggle_help(),
+            Some(StatusBtn::ZoomIn) => self.zoom_center(1.25),
+            Some(StatusBtn::ZoomOut) => self.zoom_center(0.8),
             Some(StatusBtn::Menu) => {
                 if let Some((_, r)) = self.status.hits.iter().find(|(b, _)| *b == StatusBtn::Menu) {
                     let mut pt = POINT { x: (r[0] + r[2]) as i32, y: r[1] as i32 };

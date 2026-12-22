@@ -33,23 +33,24 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | Alt+Enter | Eigenschaften der Datei | file properties |
 | E | im Explorer anzeigen (Datei markiert) | show in File Explorer (file selected) |
 | Rechtsklick | Kontextmenü | context menu |
-| R / Umschalt+R | rechts / links drehen | rotate right / left |
+| R / L | rechts / links drehen | rotate right / left |
 | Entf | in den Papierkorb | move to the Recycle Bin |
 | Alt+1–9 / Umschalt+1–9 | in Zielordner verschieben / Zielordner festlegen | move to target folder / set target folder |
 | Strg+D | Einstellungen zum Festlegen als Standard öffnen | open Settings to set as default |
 | F1 | Hilfe (Tasten, Maus, Über) | help (keys, mouse, about) |
-| I | Infoleiste (EXIF, Größe, Seiten) | info panel (EXIF, size, pages) |
+| I | Dateiinformationen (alle Angaben, änderbar) | file information (all properties, editable) |
+| N | Navigationszeile ein/aus | show/hide the navigation bar |
 | F | Filmstreifen | filmstrip |
 | Ziehen, Doppel-/Dreifachklick, Strg+A | Text markieren bzw. Rahmen aufziehen | select text or draw a rectangle |
 | Strg+C | Markierung, sonst Bild bzw. Seite kopieren | copy selection, else image or page |
-| Strg+Umschalt+C | Pfad kopieren | copy path |
-| Strg+Win+T | Text erkennen und kopieren | recognize and copy text |
+| Strg+Umschalt+C | Dateipfad kopieren | copy file path |
+| Strg+Umschalt+T | Text erkennen und kopieren | recognize and copy text |
 | Strg+F, F3 | im PDF suchen, nächster Treffer | find in PDF, next match |
 | Strg+S, Rücktaste | winmail.dat: alle Anhänge speichern; vom Anhang zurück zur Nachricht | winmail.dat: save all attachments; back from an attachment to the message |
 | Strg+O, Datei ins Fenster ziehen | Datei öffnen | open a file |
 | Strg+U | nach Updates suchen bzw. geladenes gleich installieren | check for updates or install the downloaded one now |
 | Strg+V | Datei, Bild oder Text aus der Zwischenablage | file, image or text from the clipboard |
-| Alt+Ziehen, Titelleistensymbol ziehen | Datei hinausziehen (Explorer, Mail, Upload-Feld) | drag the file out (Explorer, mail, upload field) |
+| Alt+Ziehen, rechte Maustaste ziehen, Titelleistensymbol ziehen | Datei hinausziehen (Explorer, Mail, Upload-Feld) | drag the file out (Explorer, mail, upload field) |
 | 3D: Ziehen, Rad, ↑/↓, Umschalt+←/→, Pos1 | drehen, zoomen, Ansicht zurücksetzen | rotate, zoom, reset view |
 | Mittlere Maustaste ziehen | verschieben | pan |
 | Esc | Markierung aufheben, sonst beenden (in der Mehrfachansicht: zurück zu einer Seite) | clear selection, else quit (in multi view: back to single view) |

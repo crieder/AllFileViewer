@@ -13,7 +13,7 @@ verändert nie eine Datei.
 1. **AllFileViewer-<Version>-setup.exe** von der Website starten und **Installieren** wählen. Installiert wird nur
    für Deinen Windows-Benutzer, Administratorrechte sind nicht nötig. Zum Schluss startet „AllFileViewer jetzt
    starten“ das Programm. Ohne Fenster (Verteilung per Skript): `AllFileViewer-<Version>-setup.exe /S`.
-2. Alternativ die Portable-Fassung (ZIP) entpacken, allfileviewer.exe ohne Datei starten und im Startfenster
+2. Alternativ Windows Portable (ZIP) entpacken, allfileviewer.exe ohne Datei starten und im Startfenster
    **Installieren (für diesen Benutzer)** wählen.
 3. **Als Standard-App festlegen …** im Startfenster oder **Strg+D** bei einer geöffneten Datei öffnet die Seite
    *Einstellungen → Apps → Standard-Apps → AllFileViewer* (Windows 10: *Standard-Apps*). Dort bei jedem
@@ -43,17 +43,18 @@ verschwinden auch alle Einträge in der Registrierung und die gespeicherten Posi
 Läuft AllFileViewer schon, übernimmt das oberste Fenster eine geöffnete Datei. Ohne Datei gestartet, öffnet sich ein
 weiteres Fenster mit dem Startfenster; ebenso mit **Strg+N** (*Neues Fenster* im Menü). Das Startfenster zeigt das
 Logo groß im Hintergrund und darüber die Knöpfe; **Zuletzt: <Datei>** (oder Strg+L) öffnet die zuletzt angesehene
-Datei an derselben Stelle.
+Datei an derselben Stelle. Im Startfenster reicht das Logo bis an den oberen Fensterrand.
 
 **Statuszeile:** Unten zeigt eine Zeile Hinweise und Fehler, sonst Seite und Zoom. Links blättern ‹ › zur vorigen
-bzw. nächsten Datei, daneben steht die Position im Ordner („12 / 348“); rechts öffnen **Hilfe** (F1) und **Menü**
-das Kontextmenü. Im Vollbild erscheint sie, wenn die Maus an den unteren Rand kommt oder eine Meldung eintrifft.
+bzw. nächsten Datei, daneben steht die Position im Ordner („12 / 348“); rechts zoomen **−** und **+**, **Hilfe** (F1)
+und **Menü** öffnen Hilfe und Kontextmenü. **N** blendet die Zeile aus und wieder ein. Im Vollbild und ausgeblendet
+erscheint sie, wenn die Maus an den unteren Rand kommt oder eine Meldung eintrifft.
 
 **Hilfe (F1):** eine eigene Seite im Fenster mit den Tabs **Tasten**, **Maus** und **Über** (Version, Updates,
 Lizenz, Impressum und Datenschutz). F1, Esc oder ✕ schließen sie; das Dokument darunter bleibt geladen.
 
 **Datei weitergeben:** Das Symbol links in der Titelleiste ziehen (wie in der Vorschau am Mac) oder mit gedrückter
-Alt-Taste ins Bild klicken und ziehen. So landet die angezeigte Datei im Explorer, in einer E-Mail oder im
+Alt-Taste ins Bild klicken und ziehen; ebenso mit der rechten Maustaste ins Bild klicken und ziehen. So landet die angezeigte Datei im Explorer, in einer E-Mail oder im
 Upload-Feld einer Webseite („Dateien hierher ziehen“).
 
 ## 3. Blättern und Zoomen
@@ -99,13 +100,13 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
 | Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen mit), Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
-| R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
+| R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
-| Strg+Umschalt+C | Pfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
-| Strg+Win+T | Text erkennen und kopieren: den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
+| Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
+| Strg+Umschalt+T | Text erkennen und kopieren: den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
 | Strg+A | allen Text markieren; ohne Text die ganze Seite |
 | Strg+V | Datei, Bild oder Text aus der Zwischenablage anzeigen |
-| Alt+Ziehen, Titelleistensymbol ziehen | angezeigte Datei hinausziehen (Explorer, Mail, Upload-Feld) |
+| Alt+Ziehen, Ziehen mit der rechten Maustaste, Titelleistensymbol ziehen | angezeigte Datei hinausziehen (Explorer, Mail, Upload-Feld) |
 | Strg+S | winmail.dat: alle Anhänge in einem Ordner speichern |
 | Rücktaste | vom geöffneten Anhang zurück zur Nachricht |
 
@@ -139,12 +140,12 @@ und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, e
 | 3D-Modelle | .stl, .3mf, .obj | mit der Maus drehen, siehe unten |
 | CAD-Modelle | .stp, .step, .ifc | STEP-Bauteile und -Baugruppen, IFC-Gebäudemodelle mit Fenster- und Türöffnungen; Ansicht wie bei 3D-Modellen |
 | CAD-Zeichnungen | .dwg, .dxf | Modellbereich gezeichnet, bei jedem Zoom scharf; Layerfarben, Linientypen, Blöcke, Bemaßungen, Texte, Voll- und Musterschraffuren, Rasterbilder (liegt die Bilddatei nicht vor, nur ihr Rahmen). Eingerichtete Layouts folgen als weitere Seiten. Lässt sich eine Zeichnung nicht lesen, erscheint ihr eingebettetes Vorschaubild. |
-| CAD-Vorschaubilder | .skp, .f3d, .f3z, .dwf, .dwfx | das in der Datei eingebettete Vorschaubild; die Infoleiste zeigt dann „Vorschaubild“ |
-| Video | .mp4, .mov, .mkv, .avi, .wmv, .webm u. a. | spielt sofort; Größe und Dauer in der Infoleiste |
+| CAD-Vorschaubilder | .skp, .f3d, .f3z, .dwf, .dwfx | das in der Datei eingebettete Vorschaubild; die Dateiinformationen zeigen dann „Vorschaubild“ |
+| Video | .mp4, .mov, .mkv, .avi, .wmv, .webm u. a. | spielt sofort; Größe und Dauer in den Dateiinformationen |
 | Audio | .mp3, .wav, .flac, .m4a, .ogg u. a. | spielt sofort, mit Wellenform und Abspielmarke; Dauer, Abtastrate |
 
 **3D-Modelle:** Ziehen mit der Maus dreht, das Mausrad und + / − zoomen, ↑ / ↓ kippen, Umschalt+← / → drehen,
-Pos1 oder 0 stellt die Ansicht zurück. Die Infoleiste nennt Dreiecke und Abmessungen.
+Pos1 oder 0 stellt die Ansicht zurück. Die Dateiinformationen nennen Dreiecke und Abmessungen.
 
 **STEP und IFC** liest das Hilfsprogramm afv-cad.exe im Programmordner, getrennt vom Viewer und mit Zeit- und
 Speichergrenze. Lässt sich eine Datei nicht zerlegen (fehlerhaft, zu groß, nicht unterstützte Flächenart),
@@ -160,8 +161,12 @@ nicht, und Bilder aus dem Internet werden nicht nachgeladen. Geöffnete Anhänge
 Temp-Ordner und werden beim Beenden gelöscht. Erkannt wird die Datei am Inhalt, nicht am Namen: Andere .dat-Dateien
 öffnet AllFileViewer nicht.
 
-**I** blendet die Infoleiste ein (Ordner, Größe, Datum, EXIF, PDF-Angaben, Dauer …), **F** den Filmstreifen
-mit Vorschaubildern des Ordners.
+**I** blendet die Dateiinformationen ein: rechts neben dem Bild und so hoch wie es, mit allen Angaben, die Windows
+zur Datei kennt (Ordner, Größe, Datum, EXIF, Kamera, Autor, Titel, Markierungen, PDF-Angaben, Dauer …). Werte mit
+Stift lassen sich ändern: anklicken, eingeben, Enter speichert in die Datei, Esc bricht ab. **F** blendet den
+Filmstreifen mit Vorschaubildern des Ordners ein.
+
+Nach dem Kopieren und nach der Texterkennung blitzt das Bild kurz auf und ein leiser Ton bestätigt es.
 
 ## 6. Updates
 
@@ -170,7 +175,7 @@ dem Start bzw. dem Öffnen einer Datei alles fertig geladen ist. Gibt es eine, l
 prüft die Signatur und meldet in der Statuszeile „Update … ist geladen“. Beim Beenden fragt ein Dialog
 **Update auf … installieren?** mit den Neuerungen: **Jetzt installieren** aktualisiert nach dem Schließen,
 **Beim nächsten Mal** fragt beim nächsten Beenden wieder. **Strg+U** (oder *Nach Updates suchen* im Menü bzw. in der
-Hilfe) sucht sofort bzw. installiert ein geladenes Update gleich und startet neu. Die Portable-Fassung sucht nicht
+Hilfe) sucht sofort bzw. installiert ein geladenes Update gleich und startet neu. Windows Portable sucht nicht
 nach Updates.
 
 | Befehl | Wirkung |

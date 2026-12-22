@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.8.0] – 2026-12-22
+
+### Deutsch
+- Dateiinformationen (I, früher Infoleiste): alle Angaben, die Windows zur Datei kennt, auch Kamera, Autor, Titel und Markierungen; änderbare Werte lassen sich direkt bearbeiten. Die Leiste ist so hoch wie das Bild.
+- Navigationszeile mit N aus- und einblenden; dort neu − und + zum Zoomen.
+- Texterkennung mit Strg+Umschalt+T; ein Foto ohne Text liefert keine Zeichenreste mehr.
+- Kopieren und Texterkennung bestätigen sich mit kurzem Aufblitzen und einem Ton.
+- Links drehen auch mit L; „Dateipfad kopieren“ steht im Menü direkt unter „Im Explorer anzeigen“.
+- Datei mit der rechten Maustaste ins Upload-Feld einer Webseite oder in den Explorer ziehen.
+- Manuelle Update-Suche meldet ihr Ergebnis in einem Fenster.
+- Startfenster: Logo sauberer gezeichnet und bis an den oberen Fensterrand.
+- „Windows Portable“ statt „portable Fassung“; Impressum gekürzt.
+
+### English
+- File information (I, formerly info panel): every property Windows knows for the file, including camera, author, title and tags; editable values can be changed in place. The panel is as tall as the image.
+- Show or hide the navigation bar with N; it now has − and + to zoom.
+- Text recognition with Ctrl+Shift+T; a photo without text no longer yields stray characters.
+- Copy and text recognition confirm with a short flash and a sound.
+- Rotate left also with L; “Dateipfad kopieren” (copy file path) is right below “Im Explorer anzeigen” in the menu.
+- Drag the file with the right mouse button into a web page upload field or File Explorer.
+- A manual update check shows its result in a dialog.
+- Start window: logo drawn more cleanly and up to the top edge of the window.
+- “Windows Portable” wording; shorter legal notice.
+
 ## [1.7.0] – 2026-12-22
 
 ### Deutsch

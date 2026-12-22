@@ -117,7 +117,7 @@ impl PreviewHost {
         }
     }
 
-    /// Bereich ändern (Fenstergröße, Infoleiste, Filmstreifen).
+    /// Bereich ändern (Fenstergröße, Dateiinformationen, Filmstreifen).
     pub fn place(&mut self, r: RECT) {
         if r == self.rect {
             return;

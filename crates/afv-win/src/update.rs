@@ -77,7 +77,10 @@ pub fn check(sink: Sink, manual: bool) {
     }
     let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
         com_init();
-        let notice = |text: String, error: bool| sink.send(Output::Notice { text, error });
+        let notice = |text: String, error: bool| {
+            let popup = manual && !text.ends_with('…');
+            sink.send(Output::Notice { text, error, popup })
+        };
         if let Some((r, exe)) = prepared() {
             return sink.send(Output::UpdateReady(r, exe));
         }
@@ -152,6 +155,35 @@ pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool>
     let mut pressed = 0i32;
     unsafe { f(&cfg, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) }.ok().ok()?;
     Some(pressed == ID_NOW)
+}
+
+/// Ergebnis der Suche mit Strg+U als Hinweisfenster (neueste Version, Fehler).
+pub fn inform(owner: windows::Win32::Foundation::HWND, text: &str, error: bool) {
+    use windows::Win32::UI::Controls::*;
+    let Ok(f) = crate::dialog::load() else { return };
+    let de = crate::dialog::german();
+    let title = HSTRING::from(afv_core::PRODUCT_NAME);
+    let main = HSTRING::from(match (error, de) {
+        (false, true) => "Kein Update nötig",
+        (false, false) => "You are up to date",
+        (true, true) => "Update-Suche fehlgeschlagen",
+        (true, false) => "Update check failed",
+    });
+    let text = HSTRING::from(text);
+    let cfg = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwCommonButtons: TDCBF_OK_BUTTON,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: if error { TD_WARNING_ICON } else { TD_INFORMATION_ICON } },
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
+        ..Default::default()
+    };
+    unsafe {
+        let _ = f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    }
 }
 
 /// urlmon erwartet COM im Thread.
