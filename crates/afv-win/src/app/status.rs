@@ -119,7 +119,9 @@ impl App {
             Some(StatusBtn::Next) => Some("Nächste Datei (→)"),
             _ => None,
         };
-        match (&self.toast, hint) {
+        // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
+        let failed = self.cur().filter(|d| d.error.is_some()).map(|d| (format!("Datei nicht darstellbar: {}", d.path.file_name().unwrap_or_default().to_string_lossy()), true));
+        match (self.toast.as_ref().or(failed.as_ref()), hint) {
             (_, Some(t)) => gpu.label(t, rect(x, y, w, h), MUTED, 1.0, small),
             (Some((msg, error)), _) => {
                 let (mark, sign) = if *error { (WARN, "\u{E7BA}") } else { (ACCENT, "\u{E73E}") };

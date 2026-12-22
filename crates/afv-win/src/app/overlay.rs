@@ -223,14 +223,18 @@ impl App {
         let left = if w >= cw + 176.0 * u { 88.0 * u } else { (w - cw) / 2.0 };
         let (cx, cy) = (left, ((h - ch) / 2.0).max(8.0 * u));
         let card = rect(cx, cy, cw, ch);
-        gpu.round(rect(cx, cy + 12.0 * u, cw, ch), 16.0 * u, Rgb(0.0, 0.0, 0.0), 0.35);
+        // Weicher Schatten (0 30 80): gestufte, nach außen schwächer werdende Flächen statt Blur.
+        for i in (1..=10).rev() {
+            let e = i as f32 * 4.0 * u;
+            gpu.round(rect(cx - e, cy + 18.0 * u - e, cw + 2.0 * e, ch + 2.0 * e), 16.0 * u + e, Rgb(0.0, 0.0, 0.0), 0.05);
+        }
         gpu.round(card, 16.0 * u, SURFACE, 0.92);
         gpu.round_line(card, 16.0 * u, Rgb(1.0, 1.0, 1.0), 0.12, 1.0 * u);
         // Kopf: Symbol und Wortmarke „AllFile“ + „Viewer“, darunter die Version.
         let (px, mut py) = (cx + 28.0 * u, cy + 28.0 * u);
         gpu.logo(px + 24.0 * u, py + 26.0 * u, 48.0 * u / 240.0, 1.0, BG, true);
         let mark = Font::new(26.0 * u).bold();
-        let aw = gpu.measure("AllFile", mark, 0.0).0;
+        let aw = gpu.advance("AllFile", mark, 0.0).0;
         gpu.label("AllFile", rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT, 1.0, mark);
         gpu.label("Viewer", rect(px + 58.0 * u + aw, py, cw, 52.0 * u), ACCENT, 1.0, mark);
         py += 56.0 * u;

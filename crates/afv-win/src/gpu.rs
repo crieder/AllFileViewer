@@ -357,6 +357,13 @@ impl Gpu {
 
     /// Breite einer einzeiligen Beschriftung bzw. Höhe eines umbrochenen Textes bei Breite `w`.
     pub fn measure(&mut self, s: &str, f: Font, w: f32) -> (f32, f32) {
+        // Aufgerundet: genau gemessene Breite als Kasten kürzt sonst durch Rundung mit „…“.
+        let (aw, h) = self.advance(s, f, w);
+        (aw.ceil() + 1.0, h)
+    }
+
+    /// Genaue Breite und Höhe (zum Aneinandersetzen, etwa der Wortmarke).
+    pub fn advance(&mut self, s: &str, f: Font, w: f32) -> (f32, f32) {
         let (Some(fmt), Some(dw)) = (self.format(f), self.dwrite()) else { return (0.0, 0.0) };
         let wide: Vec<u16> = s.encode_utf16().collect();
         let mut m = DWRITE_TEXT_METRICS::default();
@@ -364,8 +371,7 @@ impl Gpu {
         if ok.is_err() {
             return (0.0, 0.0);
         }
-        // Aufgerundet: genau gemessene Breite als Kasten kürzt sonst durch Rundung mit „…“.
-        (m.widthIncludingTrailingWhitespace.ceil() + 1.0, m.height)
+        (m.widthIncludingTrailingWhitespace, m.height)
     }
 
     /// Logo (Blende mit Stern) um (cx, cy); `s` = Pixel je Einheit (Radius 92 Einheiten).
@@ -389,6 +395,22 @@ impl Gpu {
                 self.brush.SetColor(&hex(0x0d1430).d2d(alpha));
                 self.dc.FillEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: 96.0 * s, radiusY: 96.0 * s }, &self.brush);
             }
+            // Durchscheinende Blende als Ganzes (eine Ebene): sonst scheinen die Fugen über den Lamellen
+            // doppelt durch. Der Funke liegt darüber, bei kräftiger Blende fast deckend.
+            let layered = alpha < 1.0;
+            if layered {
+                let params = D2D1_LAYER_PARAMETERS1 {
+                    contentBounds: D2D_RECT_F { left: -f32::MAX, top: -f32::MAX, right: f32::MAX, bottom: f32::MAX },
+                    geometricMask: core::mem::ManuallyDrop::new(None),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: windows_numerics::Matrix3x2::identity(),
+                    opacity: alpha,
+                    opacityBrush: core::mem::ManuallyDrop::new(None),
+                    layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+                };
+                self.dc.PushLayer(&params, None::<&ID2D1Layer>);
+            }
+            let a = if layered { 1.0 } else { alpha };
             for (color, q) in BLADES {
                 let Some(g) = path(&|k| {
                     k.BeginFigure(p(q[0].0, q[0].1), D2D1_FIGURE_BEGIN_FILLED);
@@ -403,12 +425,15 @@ impl Gpu {
                     });
                     k.EndFigure(D2D1_FIGURE_END_CLOSED);
                 }) else {
-                    return;
+                    continue;
                 };
-                self.brush.SetColor(&hex(color).d2d(alpha));
+                self.brush.SetColor(&hex(color).d2d(a));
                 self.dc.FillGeometry(&g, &self.brush, None);
-                self.brush.SetColor(&gap.d2d(alpha));
+                self.brush.SetColor(&gap.d2d(a));
                 self.dc.DrawGeometry(&g, &self.brush, 5.0 * s, None);
+            }
+            if layered {
+                self.dc.PopLayer();
             }
             let star = path(&|k| {
                 k.BeginFigure(p(0.0, -20.0), D2D1_FIGURE_BEGIN_FILLED);
@@ -418,7 +443,8 @@ impl Gpu {
                 k.EndFigure(D2D1_FIGURE_END_CLOSED);
             });
             if let Some(g) = star {
-                self.brush.SetColor(&Rgb(1.0, 1.0, 1.0).d2d(alpha));
+                let star_alpha = if alpha >= 0.5 { alpha.max(0.95) } else { alpha };
+                self.brush.SetColor(&Rgb(1.0, 1.0, 1.0).d2d(star_alpha));
                 self.dc.FillGeometry(&g, &self.brush, None);
             }
         }
