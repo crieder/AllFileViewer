@@ -649,7 +649,7 @@ impl App {
                 if popup {
                     self.update_manual = false;
                     self.toast_expired();
-                    crate::update::inform(self.hwnd, &text, error);
+                    crate::update::inform(self.hwnd, &text, error, false);
                 } else if error {
                     self.toast_error(text);
                 } else {

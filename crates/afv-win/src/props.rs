@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{PROPERTYKEY, S_OK};
 use windows::Win32::System::Com::StructuredStorage::{InitPropVariantFromStringAsVector, PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemAlloc, CoTaskMemFree};
 use windows::Win32::System::Variant::{VT_LPWSTR, VT_VECTOR};
@@ -44,15 +44,30 @@ fn take(p: PWSTR) -> String {
     s
 }
 
+/// Felder, die der Explorer unter „Details“ auch leer zum Ausfüllen anbietet (wenn die Datei sie speichern kann).
+const EDITABLE: [&str; 5] = ["System.Title", "System.Subject", "System.Keywords", "System.Comment", "System.Author"];
+
 fn read(path: &Path) -> Vec<Prop> {
     let mut out = Vec::new();
+    // Was sich schreiben lässt, sagt der Eigenschaftenhandler der Datei (nur geöffnet, nichts geändert).
+    // Verzögert geöffnet: die Datei ist beim Anzeigen schon offen, die Frage braucht sie nicht.
+    let caps = unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStoreCapabilities>(&HSTRING::from(path.as_os_str()), None, GPS_READWRITE | GPS_DELAYCREATION) }.ok();
+    let can_write = |key: &PROPERTYKEY| caps.as_ref().is_some_and(|c| unsafe { c.IsPropertyWritable(key) } == S_OK);
+    // Schon oben in den Dateiinformationen (Datei, Ordner, Größe, Geändert): nicht doppelt.
+    let shown: Vec<PROPERTYKEY> = ["System.ItemNameDisplay", "System.FileName", "System.ItemFolderNameDisplay", "System.ItemFolderPathDisplay", "System.ItemPathDisplay", "System.Size", "System.DateModified"]
+        .iter()
+        .filter_map(|n| {
+            let mut k = PROPERTYKEY::default();
+            unsafe { PSGetPropertyKeyFromName(&HSTRING::from(*n), &mut k) }.ok().map(|_| k)
+        })
+        .collect();
     let Ok(store) = (unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(&HSTRING::from(path.as_os_str()), None, GPS_DEFAULT) }) else {
         return out;
     };
     let n = unsafe { store.GetCount() }.unwrap_or(0);
     for i in 0..n {
         let mut key = PROPERTYKEY::default();
-        if unsafe { store.GetAt(i, &mut key) }.is_err() {
+        if unsafe { store.GetAt(i, &mut key) }.is_err() || shown.contains(&key) {
             continue;
         }
         let Ok(desc) = describe(&key) else { continue };
@@ -75,9 +90,21 @@ fn read(path: &Path) -> Vec<Prop> {
             key,
             name,
             value,
-            writable: text && flags.0 & PDTF_ISINNATE.0 == 0,
+            writable: text && flags.0 & PDTF_ISINNATE.0 == 0 && can_write(&key),
             multi: ty & VT_VECTOR.0 != 0,
         });
+    }
+    for name in EDITABLE {
+        let mut key = PROPERTYKEY::default();
+        if unsafe { PSGetPropertyKeyFromName(&HSTRING::from(name), &mut key) }.is_err() || out.iter().any(|p| p.key == key) || !can_write(&key) {
+            continue;
+        }
+        let Ok(desc) = describe(&key) else { continue };
+        let name = unsafe { desc.GetDisplayName() }.map(take).unwrap_or_default();
+        let ty = unsafe { desc.GetPropertyType() }.unwrap_or(0);
+        if !name.is_empty() && ty & 0x0FFF == VT_LPWSTR.0 {
+            out.push(Prop { key, name, value: String::new(), writable: true, multi: ty & VT_VECTOR.0 != 0 });
+        }
     }
     out
 }

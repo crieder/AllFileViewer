@@ -193,7 +193,9 @@ impl App {
                 gpu.label("\u{E70F}", rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT } else { MUTED }, if hot { 1.0 } else { 0.5 }, Font::new(11.0 * u).icons());
                 self.info_hits.push((*i, r));
             }
-            gpu.label(v, rect(x + p, cy, inner - 20.0 * u, vh + 2.0 * u), TEXT, 1.0, body);
+            // Leeres Feld, das sich ausfüllen lässt (Titel, Markierungen …).
+            let (shown, color) = if v.is_empty() { ("Hinzufügen …", MUTED) } else { (v.as_str(), TEXT) };
+            gpu.label(shown, rect(x + p, cy, inner - 20.0 * u, vh + 2.0 * u), color, 1.0, body);
             cy += vh + 10.0 * u;
         }
         let total = cy + self.info_scroll - y + p;

@@ -153,6 +153,7 @@ impl App {
                 self.hwnd,
                 "In Windows Portable gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren; danach kommen Updates von selbst.",
                 false,
+                true,
             ),
         }
     }

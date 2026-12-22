@@ -158,12 +158,14 @@ pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool>
 }
 
 /// Ergebnis der Suche mit Strg+U als Hinweisfenster (neueste Version, Fehler).
-pub fn inform(owner: windows::Win32::Foundation::HWND, text: &str, error: bool) {
+/// `portable`: Hinweis, dass Windows Portable keine Updates sucht (statt eines Suchergebnisses).
+pub fn inform(owner: windows::Win32::Foundation::HWND, text: &str, error: bool, portable: bool) {
     use windows::Win32::UI::Controls::*;
     let Ok(f) = crate::dialog::load() else { return };
     let de = crate::dialog::german();
     let title = HSTRING::from(afv_core::PRODUCT_NAME);
     let main = HSTRING::from(match (error, de) {
+        _ if portable => "Windows Portable",
         (false, true) => "Kein Update nötig",
         (false, false) => "You are up to date",
         (true, true) => "Update-Suche fehlgeschlagen",
