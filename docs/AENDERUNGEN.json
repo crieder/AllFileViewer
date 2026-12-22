@@ -10,8 +10,8 @@
         "en": ["Context menu", "reordered, view bars moved to Settings"] },
       { "de": ["Öffnen in", "Programme von A bis Z, gleichnamige mit Version"],
         "en": ["Open in", "apps from A to Z, same names with their version"] },
-      { "de": ["Löschen", "neuer Name für „In den Papierkorb“"],
-        "en": ["Delete", "new name for “Move to Recycle Bin”"] }
+      { "de": ["Löschen", "ersetzt „In den Papierkorb“ im Menü"],
+        "en": ["Delete", "replaces “Move to Recycle Bin” in the menu"] }
     ]
   },
   {
@@ -29,10 +29,10 @@
     "fixed": [
       { "de": ["Umbenennen", "auch nur Groß- und Kleinschreibung mit Umlauten"],
         "en": ["Renaming", "case-only changes also work with umlauts"] },
-      { "de": ["Protokolle", "mit NUL-Zeichen oder Farben als Text"],
+      { "de": ["Protokolle", "mit NUL-Zeichen oder Farben erscheinen als Text"],
         "en": ["Logs", "with NUL characters or colours shown as text"] },
-      { "de": ["Kalenderdateien", "Termine ohne Abschlusszeile"],
-        "en": ["Calendar files", "events without a closing line"] }
+      { "de": ["Kalenderdateien", "zeigen auch Termine ohne Abschlusszeile"],
+        "en": ["Calendar files", "also show events without a closing line"] }
     ]
   },
   {
