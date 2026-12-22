@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.9.2] – in Arbeit
+## [1.9.2] – 2026-12-23
 
 ### Deutsch
 - Neues Update-Fenster: dunkel mit Logo, installierte und neue Version nebeneinander, Versionshinweise gegliedert in Neu, Verbessert und Behoben (auch für übersprungene Versionen). Ohne Wahl startet die Installation nach 60 Sekunden von selbst; ein Balken und die Sekunden im Knopf zeigen den Countdown, „Später“ bricht ab.
