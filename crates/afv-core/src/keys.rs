@@ -34,6 +34,7 @@ pub const KEYS: &[Group] = &[
             (&[&["I"]], "Dateiinformationen", true),
             (&[&["N"]], "Navigationszeile ein/aus", true),
             (&[&["F"]], "Filmstreifen", false),
+            (&[&["G"]], "Code gliedern ein/aus (JSON, XML)", true),
             (&[&["R"]], "Rechts drehen", false),
             (&[&["L"], &["Umschalt", "R"]], "Links drehen", true),
         ],
@@ -141,6 +142,7 @@ pub const FULL: &str = "F11";
 pub const INFO: &str = "I";
 pub const NAV: &str = "N";
 pub const STRIP: &str = "F";
+pub const CODE: &str = "G";
 pub const ROT_RIGHT: &str = "R";
 pub const ROT_LEFT: &str = "L";
 pub const EXPLORER: &str = "E";
@@ -168,6 +170,7 @@ pub const MENU: &[&str] = &[
     INFO,
     NAV,
     STRIP,
+    CODE,
     ROT_RIGHT,
     ROT_LEFT,
     EXPLORER,

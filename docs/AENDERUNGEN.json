@@ -3,7 +3,9 @@
     "version": "1.9.2",
     "new": [
       { "de": ["Update-Fenster", "neu gestaltet, mit gegliederten Versionshinweisen"],
-        "en": ["Update window", "redesigned, with structured release notes"] }
+        "en": ["Update window", "redesigned, with structured release notes"] },
+      { "de": ["Code gliedern", "auch in .txt erkannt und gefärbt, G schaltet um"],
+        "en": ["Code structure", "also recognised and coloured in .txt, G toggles"] }
     ],
     "improved": [
       { "de": ["Kontextmenü", "neu geordnet, Ansichtsleisten unter Einstellungen"],

@@ -223,16 +223,47 @@ fn cp1252(b: u8) -> char {
 // ---------------------------------------------------------------------------
 // Quellcode und Text
 
-/// Text mit Syntaxfarben nach Endung `ext`; JSON und XML werden eingerückt, wenn sie gepresst sind.
-pub fn code(text: &str, ext: &str) -> RichText {
+/// Text mit Syntaxfarben. Die Sprache kommt aus der Endung `ext`; bei Endungen ohne eigene Sprache
+/// (.txt, .log, .cfg, keine) aus dem Inhalt. `structure`: JSON einrücken, gepresstes XML ebenso
+/// (im Menü umschaltbar; aus = Text wie in der Datei).
+pub fn code(text: &str, ext: &str, structure: bool) -> RichText {
     let ext = ext.to_ascii_lowercase();
-    let pretty = match ext.as_str() {
-        "json" | "jsonc" | "geojson" if is_compact(text) => pretty_json(text),
-        "xml" | "xsd" | "xsl" | "xslt" | "plist" | "csproj" | "props" | "targets" | "svg" if is_compact(text) => pretty_xml(text),
+    let syntax = syntaxes().find_syntax_by_extension(&ext).or_else(|| sniff(text)).unwrap_or_else(|| syntax_for(&ext));
+    let pretty = match syntax.name.as_str() {
+        _ if !structure => None,
+        "JSON" if ext != "jsonc" || is_compact(text) => pretty_json(text),
+        "XML" if is_compact(text) => pretty_xml(text),
         _ => None,
     };
     let text = pretty.as_deref().unwrap_or(text);
-    RichText { paras: lines(text, 0.0, None), wrap: false, colors: Some(Colorizer::new(syntax_for(&ext))) }
+    RichText { paras: lines(text, 0.0, None), wrap: false, colors: Some(Colorizer::new(syntax)) }
+}
+
+/// Sprache am Inhalt erkennen: JSON, XML, HTML, SQL, erste Zeile (`#!/bin/sh`, `<?php` …).
+fn sniff(text: &str) -> Option<&'static SyntaxReference> {
+    let ss = syntaxes();
+    let t = text.trim_start_matches('\u{feff}').trim();
+    let head: String = t.chars().take(64).collect::<String>().to_ascii_lowercase();
+    let token = match t.as_bytes().first()? {
+        b'{' if t.ends_with('}') => "json",
+        b'[' if t.ends_with(']') && t[1..].trim_start().starts_with(['{', '[', '"']) => "json",
+        b'<' if head.starts_with("<!doctype html") || head.starts_with("<html") => "html",
+        b'<' if head.starts_with("<?php") => "php",
+        b'<' if t.ends_with('>') => "xml",
+        _ => {
+            let first = t.lines().next().unwrap_or_default();
+            if let Some(s) = ss.find_syntax_by_first_line(first) {
+                return Some(s);
+            }
+            let word = head.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or_default();
+            if matches!(word, "select" | "insert" | "update" | "delete" | "create" | "alter" | "drop" | "with") && head.len() > word.len() {
+                "sql"
+            } else {
+                return None;
+            }
+        }
+    };
+    ss.find_syntax_by_extension(token)
 }
 
 /// Gepresst = wenige, sehr lange Zeilen.
@@ -708,19 +739,41 @@ mod tests {
 
     #[test]
     fn code_lines_and_colors() {
-        let mut t = code("fn main() {\n\tlet x = 1;\n}\n", "rs");
+        let mut t = code("fn main() {\n\tlet x = 1;\n}\n", "rs", true);
         assert!(t.paras.iter().all(|p| p.spans.is_empty()));
         t.color(usize::MAX);
         assert!(!t.wrap);
         assert_eq!(t.paras.len(), 3);
         assert_eq!(t.paras[1].text, "    let x = 1;");
         assert!(t.paras[0].spans.iter().any(|s| s.color != INK));
-        let mut long = code(&format!("\"{}\"", "x".repeat(498)), "json");
+        let mut long = code(&format!("\"{}\"", "x".repeat(498)), "json", true);
         assert_eq!(long.paras.len(), 3);
         assert!(long.paras[1].cont && long.paras[2].cont && !long.paras[0].cont);
         long.color(usize::MAX);
         // Die Zeichenkette ist über alle drei Teile gefärbt.
         assert!(long.paras.iter().all(|p| p.spans.iter().any(|s| s.color != INK)));
+    }
+
+    #[test]
+    fn code_by_content() {
+        // JSON in einer .txt: erkannt, eingerückt und gefärbt; ausgeschaltet bleibt es eine Zeile.
+        let j = r#"{"a": [1, 2], "b": {"c": "x"}}"#;
+        let mut t = code(j, "txt", true);
+        assert_eq!(t.paras[0].text, "{");
+        assert!(t.paras.len() > 4);
+        t.color(usize::MAX);
+        assert!(t.paras.iter().any(|p| p.spans.iter().any(|s| s.color != INK)));
+        assert_eq!(code(j, "txt", false).paras.len(), 1);
+        // XML, Shell (erste Zeile) und SQL ohne passende Endung.
+        assert_eq!(sniff("<root><a/></root>").map(|s| s.name.as_str()), Some("XML"));
+        assert_eq!(sniff("<!DOCTYPE html><html></html>").map(|s| s.name.as_str()), Some("HTML"));
+        assert_eq!(sniff("#!/bin/bash\necho hi\n").map(|s| s.name.as_str()), Some("Bourne Again Shell (bash)"));
+        assert_eq!(sniff("SELECT * FROM t;").map(|s| s.name.as_str()), Some("SQL"));
+        // Gewöhnlicher Text bleibt Text.
+        assert!(sniff("Hallo Welt\nzweite Zeile").is_none());
+        assert!(sniff("[2026-12-22 10:00] Start").is_none());
+        let x = code("<a><b>1</b></a>", "log", true);
+        assert_eq!(x.paras.len(), 1);
     }
 
     #[test]

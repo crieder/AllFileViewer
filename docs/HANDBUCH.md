@@ -106,7 +106,7 @@ mit Umschalt+Leertaste zur vorigen.
 | Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
-| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen), Hilfe |
+| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern), Hilfe |
 | R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
 | Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
@@ -142,7 +142,7 @@ und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, e
 | JPEG XL | .jxl | eigener Decoder |
 | PDF | .pdf | Suche mit Strg+F, nächster Treffer F3 |
 | SVG | .svg, .svgz | bei jedem Zoom scharf, auch mit eingebetteten Bildern |
-| Text und Quellcode | .txt, .log, .rs, .py, .json, .xml u. v. a. | Syntaxfarben; gepresstes JSON/XML wird eingerückt |
+| Text und Quellcode | .txt, .log, .rs, .py, .json, .xml u. v. a. | Syntaxfarben, auch für Code in .txt, .log oder .cfg (JSON, XML, HTML, SQL, Skripte mit `#!`); JSON und gepresstes XML werden eingerückt, **G** schaltet das um |
 | Markdown | .md | gestaltet dargestellt |
 | Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
 | Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers; Esc führt aus dem angeklickten Dokument zurück |

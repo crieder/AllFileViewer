@@ -272,6 +272,9 @@ impl TextDoc {
     }
 }
 
+/// Code gliedern (JSON, gepresstes XML einrücken): Einstellung im Menü, ohne Eintrag an.
+pub const STRUCTURE_SETTING: &str = "CodeStructure";
+
 /// Text- oder Markdown-Datei lesen und aufbereiten.
 pub fn load(path: &std::path::Path, markdown: bool) -> std::result::Result<TextDoc, String> {
     // Nur so viel lesen, wie angezeigt wird (große Logdateien nicht ganz in den Speicher).
@@ -291,7 +294,7 @@ pub fn load(path: &std::path::Path, markdown: bool) -> std::result::Result<TextD
         match calendar {
             Some(c) => c,
             None if markdown => afv_core::text::markdown(&text),
-            None => afv_core::text::code(&text, &ext),
+            None => afv_core::text::code(&text, &ext, crate::setup::setting_dword(STRUCTURE_SETTING) != Some(0)),
         }
     };
     TextDoc::new(rich).map_err(|e| e.message().to_string())

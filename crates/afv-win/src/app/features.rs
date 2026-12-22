@@ -58,6 +58,7 @@ const CMD_EXTRACT: usize = 22;
 const CMD_NEW_WINDOW: usize = 23;
 const CMD_NAV: usize = 24;
 const CMD_OCR_HINT: usize = 25;
+const CMD_CODE: usize = 26;
 /// Einstellung: Hinweis nach der Texterkennung ohne Rahmen (0 = aus).
 const OCR_HINT_SETTING: &str = "TexterkennungHinweis";
 /// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
@@ -77,6 +78,7 @@ const KEYS: &[(usize, &str)] = &[
     (CMD_INFO, keys::INFO),
     (CMD_NAV, keys::NAV),
     (CMD_STRIP, keys::STRIP),
+    (CMD_CODE, keys::CODE),
     (CMD_ROT_RIGHT, keys::ROT_RIGHT),
     (CMD_ROT_LEFT, keys::ROT_LEFT),
     (CMD_EXPLORER, keys::EXPLORER),
@@ -95,6 +97,11 @@ const KEYS: &[(usize, &str)] = &[
     (CMD_ACTUAL, keys::ACTUAL),
     (CMD_WIDTH, keys::WIDTH),
 ];
+
+/// Code gliedern ist an, solange es nicht ausgeschaltet wurde.
+fn code_structure() -> bool {
+    crate::setup::setting_dword(crate::textdoc::STRUCTURE_SETTING) != Some(0)
+}
 
 fn key(cmd: usize) -> &'static str {
     KEYS.iter().find(|k| k.0 == cmd).map_or("", |k| k.1)
@@ -631,6 +638,7 @@ impl App {
                     Item::new(CMD_INFO, "Dateiinformationen", key(CMD_INFO)).checked(self.show_info).enabled(has),
                     Item::new(CMD_NAV, "Navigationszeile", key(CMD_NAV)).checked(self.show_nav),
                     Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
+                    Item::new(CMD_CODE, "Code gliedern", key(CMD_CODE)).checked(code_structure()),
                     Item::sep(),
                     Item::new(CMD_OCR_HINT, "Hinweis bei Texterkennung ohne Rahmen", "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
                 ],
@@ -674,6 +682,7 @@ impl App {
             CMD_INFO => self.toggle_info(),
             CMD_NAV => self.toggle_nav(),
             CMD_STRIP => self.toggle_strip(),
+            CMD_CODE => self.toggle_code(),
             CMD_FULL => self.toggle_fullscreen(),
             CMD_ZOOM_IN => self.zoom_center(1.25),
             CMD_ZOOM_OUT => self.zoom_center(0.8),
@@ -715,6 +724,24 @@ impl App {
     pub(super) fn toggle_nav(&mut self) {
         self.show_nav = !self.show_nav;
         self.fit_view();
+    }
+
+    /// G: Code gliedern (JSON und gepresstes XML eingerückt) oder wie in der Datei zeigen. Textdateien
+    /// werden neu geladen, auch die vorgeladenen.
+    pub(super) fn toggle_code(&mut self) {
+        let on = !code_structure();
+        let _ = crate::setup::set_setting_dword(crate::textdoc::STRUCTURE_SETTING, u32::from(on));
+        let msg = if on { "Code gegliedert" } else { "Code wie in der Datei" }.to_string();
+        let others: Vec<DocId> = self.docs.iter().filter(|d| d.kind == Kind::Text && Some(d.id) != self.current).map(|d| d.id).collect();
+        for id in others {
+            self.docs.retain(|d| d.id != id);
+            self.pdf.retain(|d, _| d != id);
+            self.pdf.push(id, DocJob::Close);
+        }
+        match self.cur().filter(|d| d.kind == Kind::Text).map(|d| d.path.clone()) {
+            Some(p) => self.show_changed(&p, p.clone(), msg),
+            None => self.toast(msg),
+        }
     }
 
     pub(super) fn toggle_strip(&mut self) {

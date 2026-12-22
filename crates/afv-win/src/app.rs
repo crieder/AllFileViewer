@@ -1475,6 +1475,7 @@ impl App {
             _ if !ctrl && !shift && vk == VK_L => self.rotate(-1),
             _ if !ctrl && !shift && !key_down(VK_MENU) && vk == VK_E => self.show_in_explorer(),
             _ if !ctrl && vk == VK_F => self.toggle_strip(),
+            _ if !ctrl && !shift && vk == VK_G => self.toggle_code(),
             // Ziffern: Umschalt wählt den Zielordner, Alt verschiebt dorthin, allein = Mehrfachansicht.
             _ if !ctrl && digit(vk).is_some() => {
                 let n = digit(vk).unwrap_or(1);

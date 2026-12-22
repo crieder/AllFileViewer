@@ -6,11 +6,13 @@
 - Neues Update-Fenster: dunkel mit Logo, installierte und neue Version nebeneinander, Versionshinweise gegliedert in Neu, Verbessert und Behoben (auch für übersprungene Versionen). Ohne Wahl startet die Installation nach 60 Sekunden von selbst.
 - Kontextmenü neu geordnet: „Öffnen in“ statt „Öffnen mit“, „Löschen“ statt „In den Papierkorb“ (die Datei landet weiter im Papierkorb), „Eigenschaften“ bei den Dateiaktionen, „Links drehen“ vor „Rechts drehen“; Dateiinformationen, Navigationszeile und Filmstreifen stehen unter „Einstellungen“ (Tasten I, N, F bleiben).
 - „Öffnen in“ listet die Programme von A bis Z; gleichnamige Programme zeigen ihre Version.
+- Code wird auch in .txt-, .log- oder .cfg-Dateien erkannt und eingefärbt (JSON, XML, HTML, SQL, Skripte mit `#!`); JSON und gepresstes XML werden eingerückt. **G** (oder Menü › Einstellungen › Code gliedern) zeigt den Text wie in der Datei.
 
 ### English
 - New update window: dark with the logo, installed and new version side by side, release notes grouped into New, Improved and Fixed (also for skipped versions). Without a choice, installation starts on its own after 60 seconds.
 - Context menu reordered: “Öffnen in” instead of “Öffnen mit”, “Löschen” instead of “In den Papierkorb” (the file still goes to the Recycle Bin), “Eigenschaften” among the file actions, rotate left before rotate right; file information, navigation bar and filmstrip are under “Einstellungen” (keys I, N, F stay).
 - “Öffnen in” lists the apps from A to Z; apps with the same name show their version.
+- Code is also recognised and coloured in .txt, .log or .cfg files (JSON, XML, HTML, SQL, scripts with `#!`); JSON and compressed XML are indented. **G** (or Menu › Einstellungen › Code gliedern) shows the text as it is in the file.
 
 ## [1.9.1] – 2026-12-22
 
