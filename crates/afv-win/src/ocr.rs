@@ -57,6 +57,8 @@ pub fn spawn(sink: Sink, doc: DocId, page: usize, w: u32, h: u32, bgra: Vec<u8>,
 fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32) -> windows::core::Result<TextLayer> {
     let max = OcrEngine::MaxImageDimension().unwrap_or(OCR_PX).max(1);
     let (w, h, px) = shrink(w, h, bgra, max);
+    // Kleine Bilder (Bildschirmausschnitte) doppelt so groß: kleine Schrift wird sonst schlecht erkannt.
+    let (w, h, px) = if w.max(h) < 1200 && w.max(h) * 2 <= max { double(w, h, &px) } else { (w, h, px) };
     let writer = DataWriter::new()?;
     writer.WriteBytes(&px)?;
     let bmp = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
@@ -69,6 +71,16 @@ fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32) -> wi
     let result = engine.RecognizeAsync(&bmp)?.join()?;
     let k = unit_w / w as f32;
     let mut layer = TextLayer::default();
+    // Fotos ohne Schrift liefern oft Bruchstücke wie „(4/1/0“: ohne ein echtes Wort gilt das als kein Text.
+    let mut words = Vec::new();
+    for line in result.Lines()? {
+        for word in line.Words()? {
+            words.push(word.Text()?.to_string_lossy());
+        }
+    }
+    if !plausible(&words) {
+        return Ok(layer);
+    }
     for line in result.Lines()? {
         let mut prev: Option<[f32; 4]> = None;
         for word in line.Words()? {
@@ -89,6 +101,31 @@ fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32) -> wi
         layer.push('\n', [0.0; 4]);
     }
     Ok(layer)
+}
+
+/// Erkannter Text ist glaubhaft, wenn mindestens ein Wort drei Buchstaben in Folge hat oder es
+/// mehrere Zahlen mit mindestens drei Ziffern gibt (Rechnungen, Tabellen).
+fn plausible(words: &[String]) -> bool {
+    let run = |w: &str, f: fn(char) -> bool| {
+        let (mut best, mut cur) = (0, 0);
+        for c in w.chars() {
+            cur = if f(c) { cur + 1 } else { 0 };
+            best = cur.max(best);
+        }
+        best
+    };
+    words.iter().any(|w| run(w, char::is_alphabetic) >= 3) || words.iter().filter(|w| run(w, |c| c.is_ascii_digit()) >= 3).count() >= 2
+}
+
+/// Pixel verdoppeln (jede Kante × 2).
+fn double(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
+    let mut out = Vec::with_capacity(px.len() * 4);
+    for row in px.chunks_exact(w as usize * 4) {
+        let wide: Vec<u8> = row.chunks_exact(4).flat_map(|p| [p, p].concat()).collect();
+        out.extend_from_slice(&wide);
+        out.extend_from_slice(&wide);
+    }
+    (w * 2, h * 2, out)
 }
 
 /// Auf höchstens `max` Pixel längste Kante verkleinern (Mittel über ganzzahlige Blöcke).
@@ -118,7 +155,23 @@ fn shrink(w: u32, h: u32, px: &[u8], max: u32) -> (u32, u32, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::shrink;
+    use super::{double, plausible, shrink};
+
+    #[test]
+    fn rejects_photo_noise() {
+        let v = |s: &[&str]| s.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert!(!plausible(&v(&["(4/1/0"])));
+        assert!(!plausible(&v(&["4711"])));
+        assert!(plausible(&v(&["Rechnung", "4711"])));
+        assert!(plausible(&v(&["1410/4", "2026"])));
+    }
+
+    #[test]
+    fn double_repeats_pixels() {
+        let (w, h, out) = double(1, 1, &[1, 2, 3, 4]);
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(out, [1, 2, 3, 4].repeat(4));
+    }
 
     #[test]
     fn shrink_averages_blocks() {
