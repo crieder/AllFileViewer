@@ -139,6 +139,7 @@ impl App {
         // Erst den Hinweis „Update installiert“, wenn die Datei fertig gezeigt ist.
         if let Some(from) = self.installed_from.take() {
             crate::updatedlg::show_installed(self.hwnd, &from);
+            crate::update::mark_seen();
         }
         if std::mem::take(&mut self.update_due) {
             crate::update::check(self.sink.clone(), false);

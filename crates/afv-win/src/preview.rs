@@ -76,12 +76,15 @@ pub struct PreviewHost {
     child: HWND,
     accel: HACCEL,
     rect: RECT,
+    /// Änderungszeit der Datei beim Laden: Ist sie danach anders, zeigt der Host einen alten Stand.
+    pub modified: Option<std::time::SystemTime>,
 }
 
 impl PreviewHost {
     /// Vorschau von `path` im Bereich `r` des Hauptfensters zeigen. Blockiert, bis der Handler
     /// die Datei geladen hat (bei Office beim ersten Mal etwa eine Sekunde).
     pub fn open(main: HWND, path: &Path, r: RECT) -> Result<PreviewHost, String> {
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         let clsid = handler_for(path).ok_or("Für diesen Dateityp ist keine Windows-Vorschau installiert.")?;
         let err = |e: windows::core::Error| format!("Windows-Vorschau nicht möglich: {}", e.message());
         unsafe {
@@ -106,7 +109,7 @@ impl PreviewHost {
             .map_err(err)?;
             let table: Vec<ACCEL> = KEYS.iter().map(|k| ACCEL { fVirt: FVIRTKEY, key: k.0, cmd: k.0 }).collect();
             let accel = CreateAcceleratorTableW(&table).unwrap_or_default();
-            let host = PreviewHost { handler, child, accel, rect: r };
+            let host = PreviewHost { handler, child, accel, rect: r, modified };
             if let Ok(site) = host.handler.cast::<IObjectWithSite>() {
                 let frame: IPreviewHandlerFrame = Frame { main: main.0 as isize, accel: accel.0 as isize }.into();
                 let _ = site.SetSite(&frame);

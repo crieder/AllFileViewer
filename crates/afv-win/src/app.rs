@@ -161,7 +161,7 @@ pub struct App {
     preview_pending: bool,
     /// Zuletzt gezeigte Vorschauen (ausgeblendet, Pfad und Änderungszeit): Office-Dateien öffnen beim
     /// Zurückblättern sofort. Neueste zuletzt.
-    preview_cache: Vec<(PathBuf, Option<std::time::SystemTime>, crate::preview::PreviewHost)>,
+    preview_cache: Vec<(PathBuf, crate::preview::PreviewHost)>,
     /// Startfenster: installiert und registriert (einmal ermittelt).
     start_installed: Option<bool>,
     /// Startfenster: gibt es die zuletzt angesehene Datei noch?
@@ -881,9 +881,8 @@ impl App {
                 match self.docs.iter().find(|d| d.id == id).map(|d| d.mail.as_ref().map_or_else(|| d.path.clone(), |m| m.shown.clone())) {
                     Some(path) => {
                         host.show(false);
-                        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                        self.preview_cache.retain(|(p, ..)| !shell::same_file(p, &path));
-                        self.preview_cache.push((path, modified, host));
+                        self.preview_cache.retain(|(p, _)| !shell::same_file(p, &path));
+                        self.preview_cache.push((path, host));
                         if self.preview_cache.len() > PREVIEW_CACHE {
                             self.preview_cache.remove(0);
                         }
@@ -922,10 +921,9 @@ impl App {
         let Some(d) = self.preview_doc() else { return };
         let (id, path) = (d.id, d.mail.as_ref().map_or_else(|| d.path.clone(), |m| m.shown.clone()));
         // Schon einmal geladen und unverändert: aus dem Zwischenspeicher.
-        let cached = self.preview_cache.iter().position(|(p, ..)| shell::same_file(p, &path)).map(|i| self.preview_cache.remove(i));
-        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let cached = self.preview_cache.iter().position(|(p, _)| shell::same_file(p, &path)).map(|i| self.preview_cache.remove(i));
         let opened = match cached {
-            Some((_, m, mut host)) if m == modified => {
+            Some((_, mut host)) if host.modified == std::fs::metadata(&path).and_then(|m| m.modified()).ok() => {
                 host.show(true);
                 host.place(self.preview_rect());
                 Ok(host)
@@ -1102,7 +1100,16 @@ impl App {
                 self.dirty = true;
                 self.frame();
             }
+            // Ausgeblendete Vorschauen halten ihre Dateien offen: sobald der Benutzer zu einem anderen
+            // Programm wechselt (z. B. um die Datei zu bearbeiten oder zu löschen), freigeben.
+            WM_ACTIVATEAPP if wp.0 == 0 => {
+                self.preview_cache.clear();
+                return None;
+            }
             WM_SIZE => {
+                if wp.0 as u32 == SIZE_MINIMIZED {
+                    self.preview_cache.clear();
+                }
                 let (w, h) = ((lp.0 & 0xFFFF) as u32, ((lp.0 >> 16) & 0xFFFF) as u32);
                 if w == 0 || h == 0 {
                     return Some(LRESULT(0));

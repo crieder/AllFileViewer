@@ -83,7 +83,8 @@ def changes(version):
             items = c.get(group, [])
             for p in items:
                 for lang in ("de", "en"):
-                    head, rest = p[lang]
+                    pair = p.get(lang) or p.get("de") or ["", ""]
+                    head, rest = (list(pair) + ["", ""])[:2]
                     if len(head) > 24 or len(rest) > 60 or rest.endswith("."):
                         print(f"::warning::AENDERUNGEN.json {c['version']}: „{head}“ zu lang oder mit Punkt")
         if sum(len(c.get(g, [])) for g in ("new", "improved", "fixed")) > 6:
@@ -91,9 +92,9 @@ def changes(version):
     return data[:3]
 
 
-def changes_from(version):
+def changes_from(listed_changes):
     """Version vor dem ältesten Eintrag in changes (aus den Überschriften im CHANGELOG)."""
-    listed = [c["version"] for c in changes(version)]
+    listed = [c["version"] for c in listed_changes]
     if not listed:
         return ""
     all_versions = re.findall(r"^## \[?([0-9][^\]\s]*)\]?", read("CHANGELOG.md").replace("\r\n", "\n"), re.M)
@@ -140,6 +141,7 @@ def main():
     digest = hashlib.sha256(data).hexdigest()
     signed = f"{version}\n{digest}".encode()
     der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=signed, capture_output=True, check=True).stdout
+    listed = changes(version)
     latest = {
         "version": version,
         "notes": notes(version),
@@ -149,8 +151,8 @@ def main():
         "setup_url": f"{base}/{version}/{setup}",
         "sha256": digest,
         "signature": base64.b64encode(der_to_raw(der)).decode(),
-        "changes": changes(version),
-        "changes_from": changes_from(version),
+        "changes": listed,
+        "changes_from": changes_from(listed),
     }
     if not latest["notes"]:
         print(f"::warning::Keine Versionshinweise für {version} im CHANGELOG")

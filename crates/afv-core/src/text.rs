@@ -229,11 +229,13 @@ fn cp1252(b: u8) -> char {
 pub fn code(text: &str, ext: &str, structure: bool) -> RichText {
     let ext = ext.to_ascii_lowercase();
     // .txt gehört in syntect zu „Plain Text“: dann wie eine unbekannte Endung am Inhalt erkennen.
-    let known = syntaxes().find_syntax_by_extension(&ext).filter(|s| s.name != "Plain Text");
+    let ss = syntaxes();
+    let known = ss.find_syntax_by_extension(&ext).or_else(|| ss.find_syntax_by_token(&ext)).filter(|s| s.name != "Plain Text");
     let syntax = known.or_else(|| sniff(text)).unwrap_or_else(|| syntax_for(&ext));
     let pretty = match syntax.name.as_str() {
         _ if !structure => None,
-        "JSON" if ext != "jsonc" || is_compact(text) => pretty_json(text),
+        // Schon gegliederte große Dateien nicht neu umbrechen (langsam, kaum Gewinn).
+        "JSON" if is_compact(text) || text.len() <= PRETTY_MAX => pretty_json(text),
         "XML" if is_compact(text) => pretty_xml(text),
         _ => None,
     };
@@ -253,8 +255,12 @@ fn sniff(text: &str) -> Option<&'static SyntaxReference> {
         b'<' if head.starts_with("<?php") => "php",
         b'<' if t.ends_with('>') => "xml",
         _ => {
+            // Nur bei #! oder Editor-Modezeile: die Erste-Zeile-Muster aller Sprachen zu übersetzen
+            // kostet beim ersten Mal spürbar Zeit.
             let first = t.lines().next().unwrap_or_default();
-            if let Some(s) = ss.find_syntax_by_first_line(first) {
+            if (first.starts_with("#!") || first.contains("-*-"))
+                && let Some(s) = ss.find_syntax_by_first_line(first)
+            {
                 return Some(s);
             }
             let word = head.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or_default();
@@ -267,6 +273,9 @@ fn sniff(text: &str) -> Option<&'static SyntaxReference> {
     };
     ss.find_syntax_by_extension(token)
 }
+
+/// Bis zu dieser Größe wird auch schon gegliedertes JSON einheitlich eingerückt.
+const PRETTY_MAX: usize = 1 << 20;
 
 /// Gepresst = wenige, sehr lange Zeilen.
 fn is_compact(text: &str) -> bool {
@@ -434,6 +443,8 @@ pub fn pretty_json(s: &str) -> Option<String> {
             continue;
         }
         match c {
+            // Nach dem ersten Wert nichts mehr (JSON Lines u. Ä. bleiben wie in der Datei).
+            _ if depth == 0 && !out.is_empty() && !c.is_whitespace() => return None,
             '"' => {
                 in_str = true;
                 out.push(c);
@@ -461,11 +472,13 @@ pub fn pretty_json(s: &str) -> Option<String> {
                 newline(&mut out, depth);
             }
             ':' => out.push_str(": "),
-            c if c.is_whitespace() => {}
-            c => out.push(c),
+            c if c.is_whitespace() || c == '\u{feff}' => {}
+            // Nur Zahlen und true/false/null; Kommentare oder freie Wörter: kein JSON, nicht anfassen.
+            c if c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E' | 't' | 'r' | 'u' | 'f' | 'a' | 'l' | 's' | 'n') => out.push(c),
+            _ => return None,
         }
     }
-    (depth == 0 && !in_str).then_some(out)
+    (depth == 0 && !in_str && !out.is_empty()).then_some(out)
 }
 
 /// Gepresstes XML einrücken; `None` bei Lesefehlern.
@@ -709,6 +722,11 @@ mod tests {
         assert_eq!(p, "{\n  \"a\": [\n    1,\n    2,\n    {}\n  ],\n  \"b\": \"x,{y}\",\n  \"c\": []\n}");
         assert!(pretty_json("{\"a\":1").is_none());
         assert!(pretty_json("}").is_none());
+        // Kommentare, JSON Lines und freie Wörter bleiben unangetastet.
+        assert!(pretty_json("{\n  // Kommentar\n  \"a\": 1\n}").is_none());
+        assert!(pretty_json("{\"a\":1}\n{\"b\":2}").is_none());
+        assert!(pretty_json("{ hello world }").is_none());
+        assert!(pretty_json("\u{feff}{\"a\":true,\"b\":null,\"c\":-1.5e3}").is_some());
     }
 
     #[test]

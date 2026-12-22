@@ -29,21 +29,31 @@ const LAST_CHECK_SETTING: &str = "UpdateGeprueft";
 /// Zuletzt gestartete Version: Ist die laufende neuer, kommt einmal der Hinweis „Update installiert“.
 const LAST_VERSION_SETTING: &str = "LetzteVersion";
 
-/// Erster Start nach einem Update? Dann die Vorversion (leer, wenn unbekannt). Merkt sich die laufende
-/// Version, damit der Hinweis nur einmal kommt; nach einer Erstinstallation kommt er nicht.
+/// Erster Start nach einem Update? Dann die Vorversion (leer, wenn unbekannt). Nach einer
+/// Erstinstallation kommt nichts. Gemerkt wird die Version erst mit `mark_seen`, nachdem der Hinweis
+/// zu sehen war (wer sofort wieder schließt, bekommt ihn beim nächsten Start).
 pub fn installed_from() -> Option<String> {
     let last = crate::setup::setting_str(LAST_VERSION_SETTING);
     if last.as_deref() == Some(afv_core::VERSION) {
         return None;
     }
-    let _ = crate::setup::set_setting_str(LAST_VERSION_SETTING, afv_core::VERSION);
-    match last {
+    let from = match last {
         Some(v) => afv_core::update::is_newer(afv_core::VERSION, &v).then_some(v),
         // Bis 1.9.1 gab es den Eintrag nicht: Hat AllFileViewer schon nach Updates gesucht, lief vorher
         // eine ältere Version.
         None => crate::setup::setting_str(LAST_CHECK_SETTING).map(|_| String::new()),
+    };
+    if from.is_none() {
+        mark_seen();
     }
+    from
 }
+
+/// Laufende Version merken: Der Hinweis „Update installiert“ kommt nicht noch einmal.
+pub fn mark_seen() {
+    let _ = crate::setup::set_setting_str(LAST_VERSION_SETTING, afv_core::VERSION);
+}
+
 /// Höchstens so oft nachsehen (stündlich: ein neues Release erscheint beim nächsten Start).
 pub const INTERVAL: Duration = Duration::from_secs(3600);
 

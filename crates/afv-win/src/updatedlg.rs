@@ -316,7 +316,8 @@ impl Dlg {
         g.logo(52.0 * u, 52.0 * u, 56.0 / 232.0 * u, 1.0, true);
         g.label(self.t.title, rect(96.0 * u, 27.0 * u, ww - 150.0 * u, 28.0 * u), hex(0xeef1ff), 1.0, Font::new(20.0 * u).bold());
         g.label(self.t.sub, rect(96.0 * u, 57.0 * u, ww - 120.0 * u, 20.0 * u), hex(0xa9b0d6), 1.0, Font::new(14.0 * u));
-        let (cx, cy, cs) = (ww - 40.0 * u, 8.0 * u, 32.0 * u);
+        let (cx, cy, cs) = self.close_rect();
+        let g = &mut self.gpu;
         if self.hot == Some(Hot::Close) {
             g.round(rect(cx, cy, cs, cs), 4.0 * u, hex(0x2a2f4a), 1.0);
         }
@@ -386,7 +387,6 @@ impl Dlg {
             let frac = (self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / COUNTDOWN as f32).clamp(0.0, 1.0);
             g.fill(rect(0.0, ft, ww * frac, 3.0 * u), ACCENT(), 1.0);
         }
-        let _ = g;
         let buttons = self.buttons();
         let g = &mut self.gpu;
         for (which, b) in buttons {
@@ -575,7 +575,10 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
                     let delta = ((msg.wParam.0 >> 16) & 0xffff) as i16 as f32;
                     d.scroll_by(-delta / 120.0 * 48.0 * u);
                 }
-                WM_KEYDOWN | WM_SYSKEYDOWN => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                // Nur echte Tastendrücke: eine schon gehaltene Taste (Wiederholung) oder Alt+Enter
+                // löst keinen Knopf aus.
+                WM_KEYDOWN => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE | VK_RETURN | VK_SPACE if msg.lParam.0 & (1 << 30) != 0 => changed = false,
                     VK_ESCAPE => break false,
                     VK_RETURN | VK_SPACE => break d.focus == Hot::Now,
                     VK_TAB | VK_LEFT | VK_RIGHT if d.countdown => d.focus = if d.focus == Hot::Now { Hot::Later } else { Hot::Now },
