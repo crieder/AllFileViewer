@@ -228,7 +228,9 @@ fn cp1252(b: u8) -> char {
 /// (im Menü umschaltbar; aus = Text wie in der Datei).
 pub fn code(text: &str, ext: &str, structure: bool) -> RichText {
     let ext = ext.to_ascii_lowercase();
-    let syntax = syntaxes().find_syntax_by_extension(&ext).or_else(|| sniff(text)).unwrap_or_else(|| syntax_for(&ext));
+    // .txt gehört in syntect zu „Plain Text“: dann wie eine unbekannte Endung am Inhalt erkennen.
+    let known = syntaxes().find_syntax_by_extension(&ext).filter(|s| s.name != "Plain Text");
+    let syntax = known.or_else(|| sniff(text)).unwrap_or_else(|| syntax_for(&ext));
     let pretty = match syntax.name.as_str() {
         _ if !structure => None,
         "JSON" if ext != "jsonc" || is_compact(text) => pretty_json(text),
