@@ -11,7 +11,7 @@ use windows::Win32::System::Com::StructuredStorage::{InitPropVariantFromStringAs
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemAlloc, CoTaskMemFree};
 use windows::Win32::System::Variant::{VT_LPWSTR, VT_VECTOR};
 use windows::Win32::UI::Shell::PropertiesSystem::*;
-use windows::core::{HSTRING, PWSTR};
+use windows::core::{HSTRING, Interface, PWSTR};
 
 use crate::decode::{DocId, Output, Sink};
 
@@ -92,15 +92,39 @@ fn read(path: &Path) -> Vec<Prop> {
     }
     // Lesespeicher zuerst schließen: sonst kann der Handler die Datei nicht zum Schreiben öffnen.
     drop(store);
-    // Was sich schreiben lässt, sagt der Eigenschaftenhandler der Datei (nur geöffnet, nichts geändert).
-    let caps = unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStoreCapabilities>(&HSTRING::from(path.as_os_str()), None, GPS_READWRITE | GPS_DELAYCREATION) }.ok();
-    let can_write = |key: &PROPERTYKEY| caps.as_ref().is_some_and(|c| unsafe { c.IsPropertyWritable(key) } == S_OK);
+    // Schreiben kann nur der Eigenschaftenhandler der Datei (nur geöffnet, nichts geändert). Kennt er
+    // IPropertyStoreCapabilities, entscheidet er selbst; sonst seine eigenen Felder und die üblichen
+    // Felder zum Ausfüllen. Ohne Handler (oder schreibgeschützt) lässt sich nichts ändern.
+    let handler = unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(&HSTRING::from(path.as_os_str()), None, GPS_READWRITE | GPS_HANDLERPROPERTIESONLY) }.ok();
+    let caps = handler.as_ref().and_then(|h| h.cast::<IPropertyStoreCapabilities>().ok());
+    let own: Vec<PROPERTYKEY> = handler
+        .as_ref()
+        .map(|h| {
+            (0..unsafe { h.GetCount() }.unwrap_or(0))
+                .filter_map(|i| {
+                    let mut k = PROPERTYKEY::default();
+                    unsafe { h.GetAt(i, &mut k) }.ok().map(|_| k)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let editable: Vec<PROPERTYKEY> = EDITABLE
+        .iter()
+        .filter_map(|n| {
+            let mut k = PROPERTYKEY::default();
+            unsafe { PSGetPropertyKeyFromName(&HSTRING::from(*n), &mut k) }.ok().map(|_| k)
+        })
+        .collect();
+    let can_write = |key: &PROPERTYKEY| match (&handler, &caps) {
+        (None, _) => false,
+        (_, Some(c)) => unsafe { c.IsPropertyWritable(key) } == S_OK,
+        (Some(_), None) => own.contains(key) || editable.contains(key),
+    };
     for p in out.iter_mut().filter(|p| p.writable) {
         p.writable = can_write(&p.key);
     }
-    for name in EDITABLE {
-        let mut key = PROPERTYKEY::default();
-        if unsafe { PSGetPropertyKeyFromName(&HSTRING::from(name), &mut key) }.is_err() || out.iter().any(|p| p.key == key) || !can_write(&key) {
+    for &key in &editable {
+        if out.iter().any(|p| p.key == key) || !can_write(&key) {
             continue;
         }
         let Ok(desc) = describe(&key) else { continue };
@@ -114,7 +138,6 @@ fn read(path: &Path) -> Vec<Prop> {
 }
 
 fn describe(key: &PROPERTYKEY) -> windows::core::Result<IPropertyDescription> {
-    use windows::core::Interface;
     let mut ptr = std::ptr::null_mut();
     unsafe {
         PSGetPropertyDescription(key, &IPropertyDescription::IID, &mut ptr)?;

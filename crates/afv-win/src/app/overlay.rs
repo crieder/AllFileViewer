@@ -107,7 +107,8 @@ impl App {
     fn info_rect(&self) -> [f32; 4] {
         let (iw, vh) = (self.info_w(), self.view_h());
         let (mut y0, mut y1) = (0.0, vh);
-        if let Some(v) = self.view.as_ref().filter(|v| v.page_count() > 0) {
+        // Rasteransicht: volle Höhe (die Seite ist dort nur ein Vorschaubild).
+        if let Some(v) = self.view.as_ref().filter(|v| v.page_count() > 0 && self.grid_mode().is_none()) {
             let r = v.page_rect(v.current_page());
             let (t, b) = (r.y.max(0.0), (r.y + r.h).min(vh));
             if b - t >= 240.0 * self.ui() {
