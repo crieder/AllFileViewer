@@ -578,7 +578,7 @@ impl App {
         }
         let has = self.cur().is_some();
         let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
-        // Programme für „Öffnen mit“ (wie im Explorer), erst beim Öffnen des Menüs gesucht.
+        // Programme für „Öffnen in“ (wie „Öffnen mit“ im Explorer), erst beim Öffnen des Menüs gesucht.
         let handlers = self.cur_path().map(|p| actions::handlers(&p)).unwrap_or_default();
         let mut with: Vec<Item> = handlers.iter().enumerate().map(|(i, (name, _))| Item::new(CMD_HANDLER + i, name.as_str(), "")).collect();
         if !with.is_empty() {
@@ -606,31 +606,34 @@ impl App {
         let items = vec![
             Item::new(CMD_NEW_WINDOW, "Neues Fenster", key(CMD_NEW_WINDOW)),
             Item::new(CMD_EDIT, "Im Standardprogramm öffnen", key(CMD_EDIT)).enabled(has),
-            Item::sub("Öffnen mit", with).enabled(has),
+            Item::sub("Öffnen in", with).enabled(has),
             Item::sep(),
             Item::sub("Rasteransicht", grid).enabled(has),
             Item::sub("Zoom", zoom).enabled(self.view.is_some()),
             Item::new(CMD_FULL, "Vollbild", key(CMD_FULL)).checked(self.fullscreen.is_some()),
-            Item::new(CMD_INFO, "Dateiinformationen", key(CMD_INFO)).checked(self.show_info).enabled(has),
-            Item::new(CMD_NAV, "Navigationszeile", key(CMD_NAV)).checked(self.show_nav),
-            Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
-            Item::new(CMD_ROT_RIGHT, "Rechts drehen", key(CMD_ROT_RIGHT)).enabled(has),
             Item::new(CMD_ROT_LEFT, "Links drehen", key(CMD_ROT_LEFT)).enabled(has),
+            Item::new(CMD_ROT_RIGHT, "Rechts drehen", key(CMD_ROT_RIGHT)).enabled(has),
             Item::sep(),
             Item::new(CMD_EXPLORER, "Im Explorer anzeigen", key(CMD_EXPLORER)).enabled(has),
             Item::new(CMD_COPY_PATH, "Dateipfad kopieren", key(CMD_COPY_PATH)).enabled(has),
+            Item::new(CMD_PROPS, "Eigenschaften", key(CMD_PROPS)).enabled(has),
             Item::sep(),
             Item::new(CMD_COPY, "Kopieren", key(CMD_COPY)).enabled(has),
             Item::new(CMD_EXTRACT, "Text erkennen und kopieren", key(CMD_EXTRACT)).enabled(texty),
-            Item::new(CMD_PASTE, "Aus der Zwischenablage öffnen", key(CMD_PASTE)).enabled(crate::paste::available()),
-            Item::new(CMD_RECYCLE, "In den Papierkorb", key(CMD_RECYCLE)).enabled(has),
-            Item::new(CMD_PROPS, "Eigenschaften", key(CMD_PROPS)).enabled(has),
+            Item::new(CMD_PASTE, "Aus Zwischenablage öffnen", key(CMD_PASTE)).enabled(crate::paste::available()),
+            Item::new(CMD_RECYCLE, "Löschen", key(CMD_RECYCLE)).enabled(has),
             Item::sep(),
             Item::new(CMD_DEFAULT, if ext.is_empty() { "Als Standard festlegen …".to_string() } else { format!("Für .{ext} als Standard festlegen …") }, key(CMD_DEFAULT)),
             Item::sep(),
             Item::sub(
                 "Einstellungen",
-                vec![Item::new(CMD_OCR_HINT, "Hinweis bei Texterkennung ohne Rahmen", "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0))],
+                vec![
+                    Item::new(CMD_INFO, "Dateiinformationen", key(CMD_INFO)).checked(self.show_info).enabled(has),
+                    Item::new(CMD_NAV, "Navigationszeile", key(CMD_NAV)).checked(self.show_nav),
+                    Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
+                    Item::sep(),
+                    Item::new(CMD_OCR_HINT, "Hinweis bei Texterkennung ohne Rahmen", "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
+                ],
             ),
             Item::new(CMD_UPDATE, "Nach Updates suchen", key(CMD_UPDATE)),
             Item::new(CMD_HELP, "Hilfe …", key(CMD_HELP)),

@@ -284,8 +284,8 @@ pub fn drag_file(hwnd: HWND, path: &Path) {
     }
 }
 
-/// Passende Programme für die Datei, wie „Öffnen mit“ im Explorer (empfohlene zuerst), ohne den
-/// Viewer selbst: Anzeigename und Handler.
+/// Passende Programme für die Datei, wie „Öffnen mit“ im Explorer, ohne den Viewer selbst:
+/// Anzeigename und Handler, von A bis Z. Gleichnamige Programme bekommen ihre Version dazu.
 pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
     let Some(ext) = path.extension() else { return Vec::new() };
     let ext = HSTRING::from(format!(".{}", ext.to_string_lossy()));
@@ -311,11 +311,42 @@ pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
                 continue;
             }
             if let Some(name) = take(h.GetUIName()).filter(|n| !n.is_empty()) {
-                out.push((name, h));
+                out.push((name, exe, h));
             }
         }
     }
-    out
+    out.sort_by_key(|(name, _, _)| name.to_lowercase());
+    let twins: Vec<bool> = (0..out.len())
+        .map(|i| (i > 0 && out[i - 1].0 == out[i].0) || out.get(i + 1).is_some_and(|n| n.0 == out[i].0))
+        .collect();
+    out.into_iter()
+        .zip(twins)
+        .map(|((name, exe, h), twin)| match twin.then(|| file_version(Path::new(&exe))).flatten() {
+            Some(v) => (format!("{name} {v}"), h),
+            None => (name, h),
+        })
+        .collect()
+}
+
+/// Dateiversion einer Exe („25.1.20432“), None ohne Versionsangabe.
+fn file_version(exe: &Path) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
+    let w = wide(exe);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(w.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        GetFileVersionInfoW(PCWSTR(w.as_ptr()), None, size, buf.as_mut_ptr().cast()).ok()?;
+        let mut info: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        if !VerQueryValueW(buf.as_ptr().cast(), w!("\\"), &mut info, &mut len).as_bool() || info.is_null() {
+            return None;
+        }
+        let f = &*(info as *const VS_FIXEDFILEINFO);
+        Some(format!("{}.{}.{}", f.dwFileVersionMS >> 16, f.dwFileVersionMS & 0xFFFF, f.dwFileVersionLS >> 16))
+    }
 }
 
 /// Datei mit einem Programm aus `handlers` öffnen.

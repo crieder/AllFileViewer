@@ -96,17 +96,17 @@ mit Umschalt+Leertaste zur vorigen.
 
 | Taste | Funktion |
 |---|---|
-| Entf | in den Papierkorb |
+| Entf | löschen (in den Papierkorb) |
 | Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
 | Alt+1 … 9 | Datei in den Zielordner verschieben |
 | Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (Windows-Auswahl) |
 | F1 | Hilfe: Tasten, Maus, Über (Version, Updates, Lizenz, Impressum, Datenschutz) |
 | Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten); ist AllFileViewer selbst der Standard, das Programm, das es vorher war |
-| Umschalt+Enter | „Öffnen mit“ (anderes Programm wählen); im Menü unter *Öffnen mit* stehen die passenden Programme direkt |
+| Umschalt+Enter | in anderer App öffnen (Windows-Auswahl „Öffnen mit“); im Menü unter *Öffnen in* stehen die passenden Programme von A bis Z, gleichnamige mit Version |
 | Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
-| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen mit), Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
+| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen), Hilfe |
 | R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
 | Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
