@@ -364,7 +364,8 @@ impl Gpu {
         if ok.is_err() {
             return (0.0, 0.0);
         }
-        (m.widthIncludingTrailingWhitespace, m.height)
+        // Aufgerundet: genau gemessene Breite als Kasten kürzt sonst durch Rundung mit „…“.
+        (m.widthIncludingTrailingWhitespace.ceil() + 1.0, m.height)
     }
 
     /// Logo (Blende mit Stern) um (cx, cy); `s` = Pixel je Einheit (Radius 92 Einheiten).
