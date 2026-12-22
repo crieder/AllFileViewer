@@ -59,7 +59,7 @@ fn main() {
     if let Some(code) = setup::handle_args() {
         std::process::exit(code);
     }
-    let started = std::time::Instant::now();
+    usage::start();
     // Fehlgeschlagene Installation aus dem Startfenster: Startfenster mit Hinweis.
     let setup_error = std::env::args_os().nth(1).is_some_and(|a| a == "--setup-fehler");
     let arg = std::env::args_os()
@@ -107,7 +107,7 @@ fn main() {
     }
     with_app(|a| a.check_update());
     run(hwnd);
-    usage::add_runtime(started.elapsed());
+    usage::add_runtime();
     let install = with_app(|a| {
         a.shutdown();
         a.install_on_exit.take()

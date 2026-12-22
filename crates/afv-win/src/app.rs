@@ -1435,6 +1435,7 @@ impl App {
                 }
             }
             WM_TIMER if wp.0 == features::TIMER_UPDATE => self.update_idle(),
+            WM_TIMER if wp.0 == features::TIMER_USAGE => self.usage_poll(),
             WM_TIMER if wp.0 == features::TIMER_DEFAULT => self.default_tick(),
             // Beenden über Fenster schließen (X, Alt+F4): vorher nach einem geladenen Update fragen.
             // Schließt die Installation das Fenster (Marker in WPARAM), nicht fragen.

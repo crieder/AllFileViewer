@@ -13,6 +13,9 @@ use afv_core::keys;
 
 pub const TIMER_TOAST: usize = 2;
 pub const TIMER_UPDATE: usize = 3;
+/// Viertelstündlich: Ist die Nutzungsstatistik wieder fällig (alle 3 Stunden), wenn AFV lange läuft?
+pub const TIMER_USAGE: usize = 6;
+const USAGE_POLL_MS: u32 = 15 * 60 * 1000;
 /// Strg+D: Sekundentakt, bis die Standard-App gesetzt ist (Assistent).
 pub const TIMER_DEFAULT: usize = 5;
 /// So lange wartet der Assistent auf die Einstellung.
@@ -120,7 +123,20 @@ impl App {
         self.usage_due |= crate::usage::due();
         // Nur beim ersten Aufruf nach dem Start fällig; spätere Aufrufe lassen einen offenen Hinweis stehen.
         self.installed_from = self.installed_from.take().or_else(crate::update::installed_from);
+        unsafe {
+            SetTimer(Some(self.hwnd), TIMER_USAGE, USAGE_POLL_MS, None);
+        }
         if self.update_due || self.usage_due || self.installed_from.is_some() {
+            unsafe {
+                SetTimer(Some(self.hwnd), TIMER_UPDATE, 1000, None);
+            }
+        }
+    }
+
+    /// Lange Läufe: wird die Statistik fällig, wie beim Start im Leerlauf senden.
+    pub(super) fn usage_poll(&mut self) {
+        if !self.usage_due && crate::usage::due() {
+            self.usage_due = true;
             unsafe {
                 SetTimer(Some(self.hwnd), TIMER_UPDATE, 1000, None);
             }

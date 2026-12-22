@@ -62,9 +62,13 @@ pub fn delete_body(id: &str) -> String {
     format!(r#"{{"produkt":"afv","installation":"{id}"}}"#)
 }
 
-/// Tag als JJJJ-MM-TT (Ortszeit kommt vom Aufrufer).
-pub fn day(year: u16, month: u16, day: u16) -> String {
-    format!("{year:04}-{month:02}-{day:02}")
+/// Abstand zwischen zwei Meldungen (beim Start und während AllFileViewer läuft).
+pub const INTERVAL_SECS: u64 = 3 * 3600;
+
+/// Wieder melden? `last`: Zeitpunkt der letzten Meldung (Unix-Sekunden), `now` jetzt. Eine Uhr, die
+/// zurückgestellt wurde (`last` in der Zukunft), blockiert nicht.
+pub fn due_again(last: Option<u64>, now: u64) -> bool {
+    last.is_none_or(|t| t > now || now - t >= INTERVAL_SECS)
 }
 
 #[cfg(test)]
@@ -96,6 +100,13 @@ mod tests {
     fn bodies() {
         assert_eq!(report_body("ab", "1.9.1", "setup", 99_999), r#"{"produkt":"afv","installation":"ab","version":"1.9.1","art":"setup","laufzeit_min":20160}"#);
         assert_eq!(delete_body("ab"), r#"{"produkt":"afv","installation":"ab"}"#);
-        assert_eq!(day(2026, 12, 2), "2026-12-02");
+    }
+
+    #[test]
+    fn interval() {
+        assert!(due_again(None, 100));
+        assert!(!due_again(Some(1000), 1000 + INTERVAL_SECS - 1));
+        assert!(due_again(Some(1000), 1000 + INTERVAL_SECS));
+        assert!(due_again(Some(5000), 1000));
     }
 }

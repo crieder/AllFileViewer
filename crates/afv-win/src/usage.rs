@@ -1,6 +1,6 @@
-//! Nutzungsstatistik senden (Logik und Format: `afv_core::usage`). Höchstens einmal am Tag, im
-//! Hintergrund, erst wenn nach dem Start alles geladen ist; kurzes Zeitlimit, bei Fehlern still am
-//! nächsten Tag wieder. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+//! Nutzungsstatistik senden (Logik und Format: `afv_core::usage`). Beim Start und während AllFileViewer
+//! läuft höchstens alle 3 Stunden, im Hintergrund, erst wenn alles geladen ist; kurzes Zeitlimit, bei
+//! Fehlern still beim nächsten Mal wieder. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
 //!
 //! Recht (`recht-afv-nutzungsstatistik.md`): Vor der ersten Übermittlung erscheint einmal der Hinweis
 //! (Setup: letzte Seite, sonst Fenster mit „OK“). Widerspruch mit `--statistik-aus` (Löschanfrage,
@@ -18,7 +18,10 @@ use crate::setup::{delete_setting, set_setting_dword, set_setting_str, setting_d
 
 const ID: &str = "UsageId";
 const SECS: &str = "UsageSec";
-const DAY: &str = "UsageDay";
+/// Letzte Meldung (Unix-Sekunden)
+const LAST: &str = "UsageLast";
+/// Bis 1.9.1: Tag der letzten Meldung (wird beim nächsten Melden entfernt)
+const OLD_DAY: &str = "UsageDay";
 /// 1 = Hinweis gezeigt (Setup oder Fenster)
 pub(crate) const HINT: &str = "UsageHint";
 /// 1 = widersprochen (`--statistik-aus`)
@@ -34,14 +37,32 @@ const EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// Laufende Meldung (das Beenden wartet kurz darauf, damit eine angenommene Meldung verrechnet wird)
 static JOB: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
+/// Seit wann die Laufzeit dieses Fensters noch nicht in `SECS` steht (`start`, dann jede Meldung).
+static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// Hinweis vor der ersten Übermittlung (Recht, Abschnitt 5; wörtlich).
 pub const HINT_DE: &str = "AllFileViewer sendet höchstens einmal am Tag eine Nutzungsstatistik (Programmversion, Art der Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
 pub const HINT_EN: &str = "AllFileViewer sends usage statistics at most once a day (program version, installation type, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
 
-fn today() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    logic::day(t.wYear, t.wMonth, t.wDay)
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Programmstart: ab jetzt zählt die Laufzeit.
+pub fn start() {
+    if let Ok(mut g) = SINCE.lock() {
+        *g = Some(std::time::Instant::now());
+    }
+}
+
+/// Laufzeit seit `start` bzw. der letzten Meldung in `SECS` übernehmen (nicht nach einem Widerspruch).
+fn bank_runtime() {
+    let Some(d) = SINCE.lock().ok().and_then(|mut g| g.replace(std::time::Instant::now())).map(|t| t.elapsed()) else { return };
+    if timing_run() || off() {
+        return;
+    }
+    let secs = logic::add_secs(setting_dword(SECS).unwrap_or(0), d.as_secs());
+    let _ = set_setting_dword(SECS, secs);
 }
 
 /// Messläufe und Debug-Builds melden nicht (Statistik sauber halten).
@@ -62,25 +83,21 @@ fn off() -> bool {
     setting_dword(OFF) == Some(1)
 }
 
-/// Heute noch etwas zu tun (Meldung oder offene Löschanfrage)?
+/// Etwas zu tun (Meldung nach 3 Stunden oder offene Löschanfrage)?
 pub fn due() -> bool {
-    !timing_run() && (pending().is_some() || (!off() && setting_str(DAY).is_none_or(|d| d != today())))
+    !timing_run() && (pending().is_some() || (!off() && logic::due_again(setting_str(LAST).and_then(|s| s.parse().ok()), now_secs())))
 }
 
-/// Beim Beenden: kurz auf eine laufende Meldung warten, dann die Laufzeit dieses Fensters dazuzählen
-/// (nicht nach einem Widerspruch).
-pub fn add_runtime(d: Duration) {
+/// Beim Beenden: kurz auf eine laufende Meldung warten, dann die restliche Laufzeit dieses Fensters
+/// dazuzählen (nicht nach einem Widerspruch).
+pub fn add_runtime() {
     if let Some(job) = JOB.lock().ok().and_then(|mut g| g.take()) {
         let end = std::time::Instant::now() + EXIT_WAIT;
         while !job.is_finished() && std::time::Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    if timing_run() || off() {
-        return;
-    }
-    let secs = logic::add_secs(setting_dword(SECS).unwrap_or(0), d.as_secs());
-    let _ = set_setting_dword(SECS, secs);
+    bank_runtime();
 }
 
 /// Vorhandene Kennung oder eine neue (gespeichert). None: kein Zufall oder nicht speicherbar.
@@ -95,8 +112,8 @@ fn installation() -> Option<String> {
     Some(id)
 }
 
-/// Tageslauf nach dem Laden: offene Löschanfrage nachholen, dann (nach dem Hinweis) melden. Der Tag
-/// gilt schon mit dem Versuch als erledigt. `owner`: Fenster für den Hinweis.
+/// Lauf nach dem Laden (beim Start und alle 3 Stunden): offene Löschanfrage nachholen, dann (nach dem
+/// Hinweis) melden. Der Zeitpunkt gilt schon mit dem Versuch als erledigt. `owner`: Fenster für den Hinweis.
 pub fn report(owner: HWND) {
     if !due() {
         return;
@@ -109,7 +126,10 @@ pub fn report(owner: HWND) {
             show_hint(owner);
             let _ = set_setting_dword(HINT, 1);
         }
-        let _ = set_setting_str(DAY, &today());
+        let _ = set_setting_str(LAST, &now_secs().to_string());
+        delete_setting(OLD_DAY);
+        // Laufzeit dieses Fensters bis jetzt mitschicken (bei langen Läufen alle 3 Stunden).
+        bank_runtime();
         if let Some(id) = installation() {
             report = Some((id, logic::minutes(setting_dword(SECS).unwrap_or(0))));
         }
@@ -149,7 +169,8 @@ pub fn object() -> Result<(), String> {
         }
     }
     delete_setting(SECS);
-    delete_setting(DAY);
+    delete_setting(LAST);
+    delete_setting(OLD_DAY);
     let de = crate::dialog::german();
     let text = match (sent, de) {
         (true, true) => "Widerspruch gespeichert. AllFileViewer sendet ab jetzt nichts mehr; die Löschbitte ist beim Server angekommen.",
