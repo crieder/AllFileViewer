@@ -203,8 +203,9 @@ Die installierte Fassung sieht höchstens einmal je Stunde nach, ob es eine neue
 dem Start bzw. dem Öffnen einer Datei alles fertig geladen ist. Gibt es eine, lädt sie AllFileViewer im Hintergrund,
 prüft die Signatur und meldet in der Statuszeile „Update … ist geladen“. Beim Beenden zeigt das Fenster
 **Update bereit** die installierte und die neue Version und darunter die Neuerungen, gegliedert in Neu, Verbessert und
-Behoben: **Jetzt installieren** (Enter) aktualisiert nach dem Schließen, **Beim nächsten Mal** (Esc) fragt beim
-nächsten Beenden wieder. Ohne Wahl installiert AllFileViewer nach 60 Sekunden von selbst. **Strg+U** (oder *Nach Updates suchen* im Menü bzw. in der
+Behoben: **Jetzt installieren** (Enter) aktualisiert nach dem Schließen, **Später** (Esc) fragt beim nächsten
+Beenden wieder. Ohne Wahl installiert AllFileViewer nach 60 Sekunden von selbst; ein Balken über den Knöpfen und
+die Sekunden im Knopf zeigen den Countdown. **Strg+U** (oder *Nach Updates suchen* im Menü bzw. in der
 Hilfe) sucht sofort bzw. installiert ein geladenes Update gleich und startet neu. Windows Portable sucht nicht
 nach Updates.
 

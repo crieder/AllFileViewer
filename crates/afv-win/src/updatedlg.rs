@@ -125,7 +125,7 @@ const DE: Texts = Texts {
     old: "Installiert",
     new: "Neu",
     sentence: "Die Installation dauert nur einen Moment und startet automatisch in {} s.",
-    later: "Beim nächsten Mal",
+    later: "Später",
     now: "Jetzt installieren",
 };
 const EN: Texts = Texts {
@@ -134,7 +134,7 @@ const EN: Texts = Texts {
     old: "Installed",
     new: "New",
     sentence: "Installing takes just a moment and starts automatically in {} s.",
-    later: "Next time",
+    later: "Later",
     now: "Install now",
 };
 
@@ -214,7 +214,7 @@ impl Dlg {
             let f = if bold { Font::new(14.0 * u).bold() } else { Font::new(14.0 * u) };
             (g.measure(s, f, 0.0).0 + 32.0 * u).max(120.0 * u)
         };
-        let (now_w, later_w) = (bw(&mut self.gpu, self.t.now, true), bw(&mut self.gpu, self.t.later, false));
+        let (now_w, later_w) = (bw(&mut self.gpu, &format!("{} (60)", self.t.now), true), bw(&mut self.gpu, self.t.later, false));
         let y = self.foot_top() + 16.0 * u;
         let now_x = W * u - SIDE * u - now_w;
         let later_x = now_x - 8.0 * u - later_w;
@@ -350,6 +350,9 @@ impl Dlg {
         let ft = h - FOOT * u;
         g.fill(rect(0.0, ft, ww, FOOT * u), SURFACE(), 1.0);
         g.fill(rect(0.0, ft, ww, u), LINE(), 1.0);
+        // Countdown gut sichtbar: Balken in ACCENT über der Fußleiste, der bis zur Installation schrumpft.
+        let frac = (self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / COUNTDOWN as f32).clamp(0.0, 1.0);
+        g.fill(rect(0.0, ft, ww * frac, 3.0 * u), ACCENT(), 1.0);
         let _ = g;
         let buttons = self.buttons();
         let g = &mut self.gpu;
@@ -359,7 +362,7 @@ impl Dlg {
             if which == Hot::Now {
                 let c = if hot { Rgb(ACCENT().0 + (1.0 - ACCENT().0) * 0.08, ACCENT().1 + (1.0 - ACCENT().1) * 0.08, ACCENT().2 + (1.0 - ACCENT().2) * 0.08) } else { ACCENT() };
                 g.round(r, 4.0 * u, c, 1.0);
-                g.label(self.t.now, r, ON_ACCENT(), 1.0, Font::new(14.0 * u).bold().center());
+                g.label(&format!("{} ({left})", self.t.now), r, ON_ACCENT(), 1.0, Font::new(14.0 * u).bold().center());
             } else {
                 if hot {
                     g.round(r, 4.0 * u, HOVER(), 1.0);
@@ -462,7 +465,6 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
         let _ = SetFocus(Some(hwnd));
         d.deadline = std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN);
         let _ = SetTimer(Some(hwnd), TIMER_TICK, 250, None);
-        let mut shown = d.left();
         d.render();
         let mut pressed: Option<Hot> = None;
         let mut msg = MSG::default();
@@ -503,13 +505,11 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
                     pressed = None;
                     changed = false;
                 }
+                // Viermal je Sekunde: Balken und Sekunden nachführen.
                 WM_TIMER if mine && msg.wParam.0 == TIMER_TICK => {
-                    let left = d.left();
-                    if left == 0 {
+                    if d.left() == 0 {
                         break true;
                     }
-                    changed = left != shown;
-                    shown = left;
                 }
                 WM_MOUSEWHEEL => {
                     let delta = ((msg.wParam.0 >> 16) & 0xffff) as i16 as f32;
