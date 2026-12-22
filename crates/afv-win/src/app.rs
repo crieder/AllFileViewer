@@ -691,9 +691,15 @@ impl App {
                 }
             }
             Output::Failed { doc, error } => {
-                if let Some(d) = self.doc_mut(doc) {
-                    d.error = Some(error);
+                let Some(d) = self.doc_mut(doc) else { return };
+                // Unbekannte Endung und kein Bild (.bin, .dat …): als Text bzw. Hexansicht zeigen.
+                if d.kind == Kind::Image && kind_of(&d.path).is_none() {
+                    d.kind = Kind::Text;
+                    let path = d.path.clone();
+                    self.pdf.push(doc, DocJob::Open { path, kind: Kind::Text });
+                    return;
                 }
+                d.error = Some(error);
                 self.dirty |= self.is_shown(doc);
             }
             Output::Folder { anchor, files } => {
