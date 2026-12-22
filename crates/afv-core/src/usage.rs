@@ -3,7 +3,7 @@
 //!
 //! - Eigene Zufallskennung (UUID v4, 32 Hex-Zeichen, Kleinbuchstaben), nur dafür erzeugt und nur lokal
 //!   gespeichert; nie in einer Adresse oder einem Protokoll.
-//! - Gesendet werden nur Produkt, Kennung, Version und die vollen Minuten Laufzeit seit der letzten
+//! - Gesendet werden nur Produkt, Kennung, Version, Art (Setup oder Portable) und die vollen Minuten Laufzeit seit der letzten
 //!   angenommenen Meldung (höchstens [`MAX_MIN`] je Meldung), höchstens einmal je Kalendertag.
 //! - Antworten: 204 angenommen (gemeldete Minuten abziehen), 429 heute schon gemeldet (Minuten bleiben),
 //!   sonst morgen wieder.
@@ -51,9 +51,10 @@ pub fn settle(secs_now: u32, sent_min: u32) -> u32 {
     secs_now.saturating_sub(sent_min.saturating_mul(60))
 }
 
-/// Inhalt von `melden`. `id` ist geprüft (nur Hex), `version` kommt aus dem Programm.
-pub fn report_body(id: &str, version: &str, minutes: u32) -> String {
-    format!(r#"{{"produkt":"afv","installation":"{id}","version":"{version}","laufzeit_min":{}}}"#, minutes.min(MAX_MIN))
+/// Inhalt von `melden`. `id` ist geprüft (nur Hex), `version` kommt aus dem Programm, `art` ist
+/// „setup“ oder „portable“.
+pub fn report_body(id: &str, version: &str, art: &str, minutes: u32) -> String {
+    format!(r#"{{"produkt":"afv","installation":"{id}","version":"{version}","art":"{art}","laufzeit_min":{}}}"#, minutes.min(MAX_MIN))
 }
 
 /// Inhalt von `loeschen`.
@@ -93,7 +94,7 @@ mod tests {
 
     #[test]
     fn bodies() {
-        assert_eq!(report_body("ab", "1.9.1", 99_999), r#"{"produkt":"afv","installation":"ab","version":"1.9.1","laufzeit_min":20160}"#);
+        assert_eq!(report_body("ab", "1.9.1", "setup", 99_999), r#"{"produkt":"afv","installation":"ab","version":"1.9.1","art":"setup","laufzeit_min":20160}"#);
         assert_eq!(delete_body("ab"), r#"{"produkt":"afv","installation":"ab"}"#);
         assert_eq!(day(2026, 12, 2), "2026-12-02");
     }

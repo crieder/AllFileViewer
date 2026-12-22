@@ -29,8 +29,8 @@ const PENDING: &str = "UsageDelete";
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Hinweis vor der ersten Übermittlung (Recht, Abschnitt 5; wörtlich).
-pub const HINT_DE: &str = "AllFileViewer sendet höchstens einmal am Tag eine Nutzungsstatistik (Programmversion, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Sie können jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
-pub const HINT_EN: &str = "AllFileViewer sends usage statistics at most once a day (program version, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
+pub const HINT_DE: &str = "AllFileViewer sendet höchstens einmal am Tag eine Nutzungsstatistik (Programmversion, Art der Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
+pub const HINT_EN: &str = "AllFileViewer sends usage statistics at most once a day (program version, installation type, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
 
 fn today() -> String {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
@@ -78,6 +78,7 @@ pub fn report(owner: HWND) {
         return;
     }
     let pending = setting_str(PENDING).filter(|s| core::valid_id(s));
+    let art = if crate::update::installed() { "setup" } else { "portable" };
     let mut job = None;
     if !off() {
         if setting_dword(HINT) != Some(1) {
@@ -96,7 +97,7 @@ pub fn report(owner: HWND) {
             delete_setting(PENDING);
         }
         if let Some((id, sent)) = job
-            && post("melden", &core::report_body(&id, afv_core::VERSION, sent)) == Some(204)
+            && post("melden", &core::report_body(&id, afv_core::VERSION, art, sent)) == Some(204)
         {
             let _ = set_setting_dword(SECS, core::settle(setting_dword(SECS).unwrap_or(0), sent));
         }
