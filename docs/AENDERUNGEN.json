@@ -1,0 +1,59 @@
+[
+  {
+    "version": "1.9.2",
+    "new": [
+      { "de": ["Update-Fenster", "neu gestaltet, mit gegliederten Versionshinweisen"],
+        "en": ["Update window", "redesigned, with structured release notes"] }
+    ],
+    "improved": [
+      { "de": ["Kontextmenü", "neu geordnet, Ansichtsleisten unter Einstellungen"],
+        "en": ["Context menu", "reordered, view bars moved to Settings"] },
+      { "de": ["Öffnen in", "Programme von A bis Z, gleichnamige mit Version"],
+        "en": ["Open in", "apps from A to Z, same names with their version"] },
+      { "de": ["Löschen", "neuer Name für „In den Papierkorb“"],
+        "en": ["Delete", "new name for “Move to Recycle Bin”"] }
+    ]
+  },
+  {
+    "version": "1.9.1",
+    "new": [
+      { "de": ["Nutzungsstatistik", "einmal am Tag, ohne Dateinamen und Inhalte"],
+        "en": ["Usage statistics", "once a day, without file names or contents"] }
+    ],
+    "improved": [
+      { "de": ["Vorladen", "fragt Dateigrößen nicht mehr einzeln ab"],
+        "en": ["Preloading", "no longer queries file sizes one by one"] },
+      { "de": ["GIF speichern", "mit eigener Palette aus 256 Farben"],
+        "en": ["Saving as GIF", "with a palette of 256 colours of its own"] }
+    ],
+    "fixed": [
+      { "de": ["Umbenennen", "auch nur Groß- und Kleinschreibung mit Umlauten"],
+        "en": ["Renaming", "case-only changes also work with umlauts"] },
+      { "de": ["Protokolle", "mit NUL-Zeichen oder Farben als Text"],
+        "en": ["Logs", "with NUL characters or colours shown as text"] },
+      { "de": ["Kalenderdateien", "Termine ohne Abschlusszeile"],
+        "en": ["Calendar files", "events without a closing line"] }
+    ]
+  },
+  {
+    "version": "1.9.0",
+    "new": [
+      { "de": ["Dateiinformationen", "umbenennen, verschieben, Bildgröße ändern"],
+        "en": ["File information", "rename, move, change the image size"] },
+      { "de": ["Wiedergabeleiste", "für Video und Audio, Tempo 0,5× bis 2×"],
+        "en": ["Playback bar", "for video and audio, speed 0.5× to 2×"] },
+      { "de": ["Kalenderdateien", ".ics und .ical mit „In Kalender übernehmen“"],
+        "en": ["Calendar files", ".ics and .ical with “Add to calendar”"] }
+    ],
+    "improved": [
+      { "de": ["Texterkennung", "kopiert sofort, mit Rahmen nur den Text darin"],
+        "en": ["Text recognition", "copies right away, with a frame only its text"] },
+      { "de": ["Standard-App", "Strg+D öffnet die Windows-Auswahl"],
+        "en": ["Default app", "Ctrl+D opens the Windows chooser"] }
+    ],
+    "fixed": [
+      { "de": ["Logo", "keine Stufen an den Kanten mehr"],
+        "en": ["Logo", "no more jagged edges"] }
+    ]
+  }
+]

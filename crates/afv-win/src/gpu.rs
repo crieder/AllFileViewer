@@ -485,6 +485,52 @@ impl Gpu {
         }
     }
 
+    /// Senkrechter Verlauf über `r`: Stopps (Position 0…1, Farbe, Deckkraft).
+    pub fn vgradient(&self, r: D2D_RECT_F, stops: &[(f32, Rgb, f32)]) {
+        let stops: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|&(p, c, a)| D2D1_GRADIENT_STOP { position: p, color: c.d2d(a) }).collect();
+        unsafe {
+            let brush = self
+                .dc
+                .CreateGradientStopCollection(&stops, D2D1_COLOR_SPACE_SRGB, D2D1_COLOR_SPACE_SRGB, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_EXTEND_MODE_CLAMP, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED)
+                .and_then(|c| self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(r.left, r.top), endPoint: pt(r.left, r.bottom) }, None, &c));
+            if let Ok(b) = brush {
+                self.dc.FillRectangle(&r, &b);
+            }
+        }
+    }
+
+    /// Absatz aus Stichwort (halbfett, `colors.0`) und Nachsatz (`colors.1`), umbrochen nur zwischen
+    /// Wörtern (nie am Bindestrich), Zeilenabstand `line`, höchstens `lines` Zeilen (sonst „…“).
+    /// Gibt die Höhe zurück; zeichnet nur bei `draw`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn rich(&mut self, head: &str, rest: &str, r: D2D_RECT_F, colors: (Rgb, Rgb), px: f32, line: f32, lines: u32, draw: bool) -> f32 {
+        let (Some(fmt), Some(dw)) = (self.format(Font::new(px).wrap()), self.dwrite()) else { return 0.0 };
+        let nb = |s: &str| s.replace('-', "\u{2011}");
+        let head: Vec<u16> = nb(head).encode_utf16().collect();
+        let wide: Vec<u16> = head.iter().copied().chain(nb(rest).encode_utf16()).collect();
+        let w = r.right - r.left;
+        unsafe {
+            let Ok(layout) = dw.CreateTextLayout(&wide, &fmt, w, line * lines as f32 + 1.0) else { return 0.0 };
+            let _ = layout.SetWordWrapping(DWRITE_WORD_WRAPPING_WHOLE_WORD);
+            let _ = layout.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, line * 0.75);
+            if let Ok(sign) = dw.CreateEllipsisTrimmingSign(&layout) {
+                let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_WORD, delimiter: 0, delimiterCount: 0 };
+                let _ = layout.SetTrimming(&trim, &sign);
+            }
+            let _ = layout.SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_RANGE { startPosition: 0, length: head.len() as u32 });
+            let mut m = DWRITE_TEXT_METRICS::default();
+            let h = if layout.GetMetrics(&mut m).is_ok() { (m.lineCount.min(lines) as f32) * line } else { line };
+            if draw {
+                if let Ok(second) = self.dc.CreateSolidColorBrush(&colors.1.d2d(1.0), None) {
+                    let _ = layout.SetDrawingEffect(&second, DWRITE_TEXT_RANGE { startPosition: head.len() as u32, length: (wide.len() - head.len()) as u32 });
+                }
+                self.brush.SetColor(&colors.0.d2d(1.0));
+                self.dc.DrawTextLayout(pt(r.left, r.top), &layout, &self.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            }
+            h
+        }
+    }
+
     /// Schrift für Einblendungen an die Bildschirmskalierung anpassen (1 = 96 dpi).
     pub fn set_ui_scale(&mut self, k: f32) {
         self.text_px = 15.0 * k;

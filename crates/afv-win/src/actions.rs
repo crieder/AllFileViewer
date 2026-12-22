@@ -296,9 +296,9 @@ pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
             s
         })
     };
-    let mut out = Vec::new();
+    let mut out: Vec<(String, String, IAssocHandler)> = Vec::new();
     unsafe {
-        let Ok(list) = SHAssocEnumHandlers(&ext, ASSOC_FILTER_RECOMMENDED) else { return out };
+        let Ok(list) = SHAssocEnumHandlers(&ext, ASSOC_FILTER_RECOMMENDED) else { return Vec::new() };
         while out.len() < 16 {
             let mut one = [None];
             let mut n = 0u32;

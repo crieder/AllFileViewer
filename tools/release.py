@@ -69,6 +69,28 @@ def notes(version):
     return "\n".join(out) or m.group(1).strip()
 
 
+def changes(version):
+    """Gegliederte Hinweise der letzten 3 Versionen aus docs/AENDERUNGEN.json (neueste zuerst)."""
+    path = os.path.join(ROOT, "docs", "AENDERUNGEN.json")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    if not data or data[0].get("version") != version:
+        print(f"::warning::docs/AENDERUNGEN.json beginnt nicht mit {version}")
+    for c in data:
+        for group in ("new", "improved", "fixed"):
+            items = c.get(group, [])
+            for p in items:
+                for lang in ("de", "en"):
+                    head, rest = p[lang]
+                    if len(head) > 24 or len(rest) > 60 or rest.endswith("."):
+                        print(f"::warning::AENDERUNGEN.json {c['version']}: „{head}“ zu lang oder mit Punkt")
+        if sum(len(c.get(g, [])) for g in ("new", "improved", "fixed")) > 6:
+            print(f"::warning::AENDERUNGEN.json {c['version']}: mehr als 6 Punkte")
+    return data[:3]
+
+
 def packages(out):
     """ZIP und Setup-Exe in <out>/<version>/; gibt (Pfad der ZIP, Name der ZIP, Name des Setups) zurück."""
     name, file, _, version = product()
@@ -115,6 +137,7 @@ def main():
         "setup_url": f"{base}/{version}/{setup}",
         "sha256": digest,
         "signature": base64.b64encode(der_to_raw(der)).decode(),
+        "changes": changes(version),
     }
     if not latest["notes"]:
         print(f"::warning::Keine Versionshinweise für {version} im CHANGELOG")

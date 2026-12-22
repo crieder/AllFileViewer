@@ -1,0 +1,516 @@
+//! Update-Dialog (Design 1.9.2): eigenes dunkles Fenster mit Kopfband und Logo, Versions-Chips
+//! „Installiert → Neu“, gegliederter Liste „Was ist neu“ (Neu, Verbessert, Behoben) und Fußleiste mit
+//! „Beim nächsten Mal“ und „Jetzt installieren“. Modal wie ein Dialog: `show` kehrt erst nach der Wahl
+//! zurück. Zeichnet mit Direct2D wie Menü und Hilfe.
+
+use std::cell::Cell;
+
+use afv_core::update::Release;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient, ValidateRect};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{HSTRING, w};
+
+use crate::gpu::theme::*;
+use crate::gpu::{Font, Gpu, Rgb, hex, rect};
+
+const W: f32 = 520.0;
+const HEAD: f32 = 104.0;
+const SIDE: f32 = 24.0;
+const LIST_MAX: f32 = 264.0;
+const FOOT: f32 = 64.0;
+const CHIP: Rgb = hex(0x1c2552);
+/// Punktfarben der Gruppen (aus den Lamellen des Logos): Neu, Verbessert, Behoben.
+const DOTS: [Rgb; 3] = [hex(0x3ddc84), hex(0x22c3e6), hex(0xff9a3c)];
+
+thread_local! {
+    /// Kopfband (Ziehen) und Schließknopf in Client-Pixeln, für WM_NCHITTEST.
+    static HIT: Cell<(i32, RECT)> = const { Cell::new((0, RECT { left: 0, top: 0, right: 0, bottom: 0 })) };
+    /// Fenster per Alt+F4 oder Systemmenü geschlossen.
+    static CLOSED: Cell<bool> = const { Cell::new(false) };
+    /// Windows verlangt neu zu zeichnen.
+    static PAINT: Cell<bool> = const { Cell::new(false) };
+}
+
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => {
+            let mut p = POINT { x: (lp.0 & 0xffff) as i16 as i32, y: ((lp.0 >> 16) & 0xffff) as i16 as i32 };
+            unsafe {
+                let _ = ScreenToClient(hwnd, &mut p);
+            }
+            let (head, close) = HIT.with(Cell::get);
+            let in_close = p.x >= close.left && p.x < close.right && p.y >= close.top && p.y < close.bottom;
+            LRESULT(if p.y < head && !in_close { HTCAPTION as isize } else { HTCLIENT as isize })
+        }
+        WM_CLOSE => {
+            CLOSED.with(|c| c.set(true));
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            PAINT.with(|c| c.set(true));
+            unsafe {
+                let _ = ValidateRect(Some(hwnd), None);
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+    }
+}
+
+fn register() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let Ok(hinst) = GetModuleHandleW(None) else { return };
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DROPSHADOW,
+            lpfnWndProc: Some(proc),
+            hInstance: hinst.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: w!("AFVUpdate"),
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+    });
+}
+
+/// Zeile der Liste „Was ist neu“.
+enum Row {
+    Heading(String),
+    Version(String),
+    Group(usize, String),
+    Point(String, String),
+    Text(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Hot {
+    Close,
+    Later,
+    Now,
+}
+
+struct Texts {
+    title: &'static str,
+    sub: &'static str,
+    old: &'static str,
+    new: &'static str,
+    sentence: &'static str,
+    later: &'static str,
+    now: &'static str,
+}
+
+const DE: Texts = Texts {
+    title: "Update bereit",
+    sub: "AllFileViewer wurde geladen und geprüft.",
+    old: "Installiert",
+    new: "Neu",
+    sentence: "Die Installation dauert nur einen Moment.",
+    later: "Beim nächsten Mal",
+    now: "Jetzt installieren",
+};
+const EN: Texts = Texts {
+    title: "Update ready",
+    sub: "AllFileViewer has been downloaded and verified.",
+    old: "Installed",
+    new: "New",
+    sentence: "Installing takes just a moment.",
+    later: "Next time",
+    now: "Install now",
+};
+
+/// Zeilen der Liste: alle Versionen über der installierten, gegliedert; ohne `changes` die Hinweise als
+/// Fließtext; ohne beides leer.
+fn rows(r: &Release, de: bool) -> Vec<Row> {
+    let shown: Vec<_> = r.changes.iter().filter(|c| afv_core::update::is_newer(&c.version, afv_core::VERSION)).collect();
+    let mut out = vec![Row::Heading(if de { "Was ist neu" } else { "What\u{2019}s new" }.into())];
+    if shown.is_empty() {
+        let notes = r.notes_in(if de { "de" } else { "en" });
+        if notes.is_empty() {
+            return Vec::new();
+        }
+        out.push(Row::Text(notes));
+        return out;
+    }
+    let names = if de { ["Neu", "Verbessert", "Behoben"] } else { ["New", "Improved", "Fixed"] };
+    for c in &shown {
+        if shown.len() > 1 {
+            out.push(Row::Version(format!("Version {}", c.version)));
+        }
+        for (g, points) in c.groups.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+            out.push(Row::Group(g, names[g].into()));
+            for p in points.iter().take(6) {
+                let (head, rest) = p.get(de);
+                let rest = if rest.is_empty() { String::new() } else { format!(" \u{2013} {rest}") };
+                out.push(Row::Point(head.clone(), rest));
+            }
+        }
+    }
+    // `changes` reicht nicht bis zur installierten Version: ältere gibt es noch.
+    if r.changes.len() >= 3 && shown.len() == r.changes.len() {
+        out.push(Row::Text(if de { "und ältere Versionen" } else { "and older versions" }.into()));
+    }
+    out
+}
+
+struct Dlg {
+    hwnd: HWND,
+    gpu: Gpu,
+    u: f32,
+    t: &'static Texts,
+    old: String,
+    new: String,
+    /// Zeilen mit Oberkante und Höhe (in Pixeln, relativ zum Listenanfang).
+    rows: Vec<(Row, f32, f32)>,
+    content: f32,
+    /// Oberkante und Höhe des sichtbaren Listenbereichs.
+    list_top: f32,
+    view: f32,
+    scroll: f32,
+    hot: Option<Hot>,
+    focus: Hot,
+    h: f32,
+}
+
+impl Dlg {
+    fn foot_top(&self) -> f32 {
+        self.h - FOOT * self.u
+    }
+
+    fn buttons(&mut self) -> [(Hot, D2D_RECT_F); 2] {
+        let u = self.u;
+        let bw = |g: &mut Gpu, s: &str, bold: bool| {
+            let f = if bold { Font::new(14.0 * u).bold() } else { Font::new(14.0 * u) };
+            (g.measure(s, f, 0.0).0 + 32.0 * u).max(120.0 * u)
+        };
+        let (now_w, later_w) = (bw(&mut self.gpu, self.t.now, true), bw(&mut self.gpu, self.t.later, false));
+        let y = self.foot_top() + 16.0 * u;
+        let now_x = W * u - SIDE * u - now_w;
+        let later_x = now_x - 8.0 * u - later_w;
+        let v = |x: f32, w: f32| rect(x, y, w, 32.0 * u);
+        [(Hot::Later, v(later_x, later_w)), (Hot::Now, v(now_x, now_w))]
+    }
+
+    fn close_rect(&self) -> (f32, f32, f32) {
+        let u = self.u;
+        (W * u - 40.0 * u, 8.0 * u, 32.0 * u)
+    }
+
+    fn hit(&mut self, x: f32, y: f32) -> Option<Hot> {
+        let (cx, cy, cs) = self.close_rect();
+        if x >= cx && x < cx + cs && y >= cy && y < cy + cs {
+            return Some(Hot::Close);
+        }
+        self.buttons().into_iter().find(|(_, r)| x >= r.left && x < r.right && y >= r.top && y < r.bottom).map(|(h, _)| h)
+    }
+
+    fn max_scroll(&self) -> f32 {
+        (self.content - self.view).max(0.0)
+    }
+
+    fn scroll_by(&mut self, d: f32) {
+        self.scroll = (self.scroll + d).clamp(0.0, self.max_scroll());
+    }
+
+    /// Zeilen messen (Oberkante und Höhe je Zeile, Gesamthöhe in `content`).
+    fn layout(&mut self, rows: Vec<Row>) {
+        let u = self.u;
+        let text_w = W * u - 2.0 * SIDE * u;
+        let mut y = 0.0;
+        let mut first_version = true;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (gap, h) = match &row {
+                Row::Heading(_) => (0.0, 20.0 * u),
+                Row::Version(_) => {
+                    let g = if first_version { 8.0 } else { 12.0 };
+                    first_version = false;
+                    (g * u, 16.0 * u)
+                }
+                Row::Group(..) => (10.0 * u, 16.0 * u),
+                Row::Point(a, b) => {
+                    let h = self.gpu.rich(a, b, rect(0.0, 0.0, text_w - 16.0 * u, 0.0), (TEXT, MUTED), 14.0 * u, 20.0 * u, 2, false);
+                    (4.0 * u, h + 4.0 * u)
+                }
+                Row::Text(s) => {
+                    let h = self.gpu.measure(s, Font::new(14.0 * u).wrap(), text_w).1;
+                    (8.0 * u, h.max(20.0 * u))
+                }
+            };
+            y += gap;
+            out.push((row, y, h));
+            y += h;
+        }
+        self.content = y;
+        self.rows = out;
+    }
+
+    fn render(&mut self) {
+        let u = self.u;
+        let (ww, h) = (W * u, self.h);
+        let g = &mut self.gpu;
+        g.begin(BG);
+        // Kopfband mit Verlauf, Logo, Titel und Schließknopf.
+        g.vgradient(rect(0.0, 0.0, ww, HEAD * u), &[(0.0, hex(0x18215a), 1.0), (1.0, BG, 1.0)]);
+        g.logo(52.0 * u, 52.0 * u, 56.0 / 232.0 * u, 1.0, true);
+        g.label(self.t.title, rect(96.0 * u, 27.0 * u, ww - 150.0 * u, 28.0 * u), TEXT, 1.0, Font::new(20.0 * u).bold());
+        g.label(self.t.sub, rect(96.0 * u, 57.0 * u, ww - 120.0 * u, 20.0 * u), MUTED, 1.0, Font::new(14.0 * u));
+        let (cx, cy, cs) = (ww - 40.0 * u, 8.0 * u, 32.0 * u);
+        if self.hot == Some(Hot::Close) {
+            g.round(rect(cx, cy, cs, cs), 4.0 * u, HOVER, 1.0);
+        }
+        g.label("\u{E8BB}", rect(cx, cy, cs, cs), MUTED, 1.0, Font::new(10.0 * u).icons().center());
+        // Versions-Chips.
+        let top = (HEAD + 20.0) * u;
+        let mut x = SIDE * u;
+        for (i, (label, ver)) in [(self.t.old, &self.old), (self.t.new, &self.new)].into_iter().enumerate() {
+            let lw = g.measure(label, Font::new(12.0 * u), 0.0).0;
+            let vw = g.measure(ver, Font::new(14.0 * u).bold(), 0.0).0;
+            let cw = 12.0 * u + lw + 8.0 * u + vw + 12.0 * u;
+            let r = rect(x, top, cw, 32.0 * u);
+            g.round(r, 16.0 * u, CHIP, 1.0);
+            g.round_line(rect(x + 0.5 * u, top + 0.5 * u, cw - u, 31.0 * u), 15.5 * u, if i == 1 { ACCENT } else { LINE }, 1.0, u);
+            g.label(label, rect(x + 12.0 * u, top, lw, 32.0 * u), MUTED, 1.0, Font::new(12.0 * u));
+            g.label(ver, rect(x + 20.0 * u + lw, top, vw, 32.0 * u), if i == 1 { ACCENT } else { TEXT }, 1.0, Font::new(14.0 * u).bold());
+            x += cw;
+            if i == 0 {
+                g.label("\u{2192}", rect(x + 12.0 * u, top, 16.0 * u, 32.0 * u), MUTED, 1.0, Font::new(16.0 * u).center());
+                x += 40.0 * u;
+            }
+        }
+        g.label(self.t.sentence, rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED, 1.0, Font::new(14.0 * u));
+        // Liste.
+        if !self.rows.is_empty() {
+            g.fill(rect(SIDE * u, self.list_top - 17.0 * u, ww - 2.0 * SIDE * u, u), LINE, 1.0);
+            let (lt, view, text_w) = (self.list_top, self.view, ww - 2.0 * SIDE * u);
+            g.clip(rect(0.0, lt, ww, view));
+            for (row, ry, rh) in &self.rows {
+                let y = lt + ry - self.scroll;
+                if y + rh < lt || y > lt + view {
+                    continue;
+                }
+                let left = SIDE * u;
+                match row {
+                    Row::Heading(s) => g.label(s, rect(left, y, text_w, *rh), TEXT, 1.0, Font::new(14.0 * u).bold()),
+                    Row::Version(s) => g.label(s, rect(left, y, text_w, *rh), MUTED, 1.0, Font::new(12.0 * u).bold()),
+                    Row::Group(i, s) => {
+                        g.round(rect(left, y + 4.0 * u, 8.0 * u, 8.0 * u), 4.0 * u, DOTS[*i], 1.0);
+                        g.label(s, rect(left + 16.0 * u, y, text_w - 16.0 * u, *rh), MUTED, 1.0, Font::new(12.0 * u).bold());
+                    }
+                    Row::Point(a, b) => {
+                        g.rich(a, b, rect(left + 16.0 * u, y + 2.0 * u, text_w - 16.0 * u, *rh), (TEXT, MUTED), 14.0 * u, 20.0 * u, 2, true);
+                    }
+                    Row::Text(s) => g.label(s, rect(left, y, text_w, *rh), MUTED, 1.0, Font::new(14.0 * u).wrap()),
+                }
+            }
+            g.unclip();
+            let max = (self.content - view).max(0.0);
+            if max > 0.0 {
+                let thumb = (view * view / self.content).max(24.0 * u);
+                let ty = lt + (view - thumb) * self.scroll / max;
+                g.round(rect(ww - 16.0 * u, ty, 4.0 * u, thumb), 2.0 * u, LINE, 1.0);
+                if self.scroll < max - 0.5 {
+                    g.vgradient(rect(0.0, lt + view - 32.0 * u, ww - 20.0 * u, 32.0 * u), &[(0.0, BG, 0.0), (1.0, BG, 1.0)]);
+                }
+            }
+        }
+        // Fußleiste mit Knöpfen.
+        let ft = h - FOOT * u;
+        g.fill(rect(0.0, ft, ww, FOOT * u), SURFACE, 1.0);
+        g.fill(rect(0.0, ft, ww, u), LINE, 1.0);
+        let _ = g;
+        let buttons = self.buttons();
+        let g = &mut self.gpu;
+        for (which, b) in buttons {
+            let r = b;
+            let hot = self.hot == Some(which);
+            if which == Hot::Now {
+                let c = if hot { Rgb(ACCENT.0 + (1.0 - ACCENT.0) * 0.08, ACCENT.1 + (1.0 - ACCENT.1) * 0.08, ACCENT.2 + (1.0 - ACCENT.2) * 0.08) } else { ACCENT };
+                g.round(r, 4.0 * u, c, 1.0);
+                g.label(self.t.now, r, ON_ACCENT, 1.0, Font::new(14.0 * u).bold().center());
+            } else {
+                if hot {
+                    g.round(r, 4.0 * u, HOVER, 1.0);
+                }
+                g.round_line(rect(b.left + 0.5 * u, b.top + 0.5 * u, b.right - b.left - u, b.bottom - b.top - u), 4.0 * u, LINE, 1.0, u);
+                g.label(self.t.later, r, TEXT, 1.0, Font::new(14.0 * u).center());
+            }
+            if self.focus == which {
+                g.round_line(rect(b.left - 3.0 * u, b.top - 3.0 * u, b.right - b.left + 6.0 * u, b.bottom - b.top + 6.0 * u), 6.0 * u, ACCENT, 1.0, 2.0 * u);
+            }
+        }
+        g.outline(rect(0.5, 0.5, ww - 1.0, h - 1.0), LINE, 1.0);
+        let _ = g.end();
+    }
+}
+
+/// Dialog zeigen und warten. Some(true) = jetzt installieren; None = Fenster ging nicht (dann den
+/// einfachen Dialog nehmen).
+pub fn show(owner: HWND, r: &Release) -> Option<bool> {
+    register();
+    CLOSED.with(|c| c.set(false));
+    let de = crate::dialog::german();
+    let u = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
+    let hwnd = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("AFVUpdate"),
+            &HSTRING::from(afv_core::PRODUCT_NAME),
+            WS_POPUP | WS_SYSMENU,
+            0,
+            0,
+            1,
+            1,
+            Some(owner),
+            None,
+            GetModuleHandleW(None).ok().map(|h| h.into()),
+            None,
+        )
+        .ok()?
+    };
+    unsafe {
+        let round: u32 = 2;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&round as *const u32).cast(), 4);
+        let line: u32 = 0x005c_3f3a;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&line as *const u32).cast(), 4);
+    }
+    let Ok(gpu) = Gpu::for_window(None, hwnd, 1, 1) else {
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        return None;
+    };
+    let mut d = Dlg {
+        hwnd,
+        gpu,
+        u,
+        t: if de { &DE } else { &EN },
+        old: afv_core::VERSION.to_string(),
+        new: r.version.clone(),
+        rows: Vec::new(),
+        content: 0.0,
+        list_top: 0.0,
+        view: 0.0,
+        scroll: 0.0,
+        hot: None,
+        focus: Hot::Now,
+        h: 0.0,
+    };
+    d.layout(rows(r, de));
+    // Höhe: Kopf, Chips, Satz, (Trenner und Liste), Fußleiste.
+    let mut h = (HEAD + 20.0 + 32.0 + 12.0 + 20.0) * u;
+    if !d.rows.is_empty() {
+        d.list_top = h + (20.0 + 1.0 + 16.0) * u;
+        d.view = d.content.min(LIST_MAX * u);
+        h = d.list_top + d.view;
+    }
+    d.h = (h + (20.0 + FOOT) * u).min(600.0 * u);
+    let (wi, hi) = ((W * u).ceil() as i32, d.h.ceil() as i32);
+    // Mittig über dem Programmfenster, im Arbeitsbereich.
+    let (x, y) = unsafe {
+        let mut or = RECT::default();
+        let _ = GetWindowRect(owner, &mut or);
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi);
+        let wa = mi.rcWork;
+        let base = if IsWindowVisible(owner).as_bool() && !IsIconic(owner).as_bool() { or } else { wa };
+        let x = (base.left + (base.right - base.left - wi) / 2).clamp(wa.left, (wa.right - wi).max(wa.left));
+        let y = (base.top + (base.bottom - base.top - hi) / 2).clamp(wa.top, (wa.bottom - hi).max(wa.top));
+        (x, y)
+    };
+    let (cx, cy, cs) = d.close_rect();
+    HIT.with(|c| c.set(((HEAD * u) as i32, RECT { left: cx as i32, top: cy as i32, right: (cx + cs) as i32, bottom: (cy + cs) as i32 })));
+    let _ = d.gpu.resize(wi as u32, hi as u32);
+    let result = unsafe {
+        let owner_on = IsWindowEnabled(owner).as_bool();
+        let _ = EnableWindow(owner, false);
+        let _ = SetWindowPos(hwnd, None, x, y, wi, hi, SWP_NOZORDER | SWP_SHOWWINDOW);
+        let _ = SetForegroundWindow(hwnd);
+        let _ = SetFocus(Some(hwnd));
+        d.render();
+        let mut pressed: Option<Hot> = None;
+        let mut msg = MSG::default();
+        let result = loop {
+            if CLOSED.with(|c| c.replace(false)) {
+                break false;
+            }
+            if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                PostQuitMessage(msg.wParam.0 as i32);
+                break false;
+            }
+            let mine = msg.hwnd == hwnd;
+            let (mx, my) = ((msg.lParam.0 & 0xffff) as i16 as f32, ((msg.lParam.0 >> 16) & 0xffff) as i16 as f32);
+            let mut changed = true;
+            match msg.message {
+                WM_MOUSEMOVE if mine => {
+                    let hot = d.hit(mx, my);
+                    changed = hot != d.hot;
+                    d.hot = hot;
+                }
+                WM_NCMOUSEMOVE if mine => {
+                    changed = d.hot.is_some();
+                    d.hot = None;
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                WM_LBUTTONDOWN if mine => {
+                    pressed = d.hit(mx, my);
+                    let _ = SetCapture(hwnd);
+                    changed = false;
+                }
+                WM_LBUTTONUP if mine => {
+                    let _ = ReleaseCapture();
+                    let at = d.hit(mx, my);
+                    if at.is_some() && at == pressed {
+                        break at == Some(Hot::Now);
+                    }
+                    pressed = None;
+                    changed = false;
+                }
+                WM_MOUSEWHEEL => {
+                    let delta = ((msg.wParam.0 >> 16) & 0xffff) as i16 as f32;
+                    d.scroll_by(-delta / 120.0 * 48.0 * u);
+                }
+                WM_KEYDOWN | WM_SYSKEYDOWN => match VIRTUAL_KEY(msg.wParam.0 as u16) {
+                    VK_ESCAPE => break false,
+                    VK_RETURN | VK_SPACE => break d.focus == Hot::Now,
+                    VK_TAB | VK_LEFT | VK_RIGHT => d.focus = if d.focus == Hot::Now { Hot::Later } else { Hot::Now },
+                    VK_UP => d.scroll_by(-20.0 * u),
+                    VK_DOWN => d.scroll_by(20.0 * u),
+                    VK_PRIOR => d.scroll_by(-d.view),
+                    VK_NEXT => d.scroll_by(d.view),
+                    VK_HOME => d.scroll = 0.0,
+                    VK_END => d.scroll = d.max_scroll(),
+                    _ => {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                        changed = false;
+                    }
+                },
+                _ => {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                    changed = PAINT.with(|c| c.replace(false));
+                }
+            }
+            if changed {
+                d.render();
+            }
+        };
+        let _ = ReleaseCapture();
+        let _ = EnableWindow(owner, owner_on);
+        let _ = DestroyWindow(d.hwnd);
+        if IsWindowVisible(owner).as_bool() {
+            let _ = SetForegroundWindow(owner);
+        }
+        result
+    };
+    Some(result)
+}

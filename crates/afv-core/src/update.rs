@@ -6,7 +6,9 @@
 //!   "sha256": "<hex>", "signature": "<base64, r‖s>"}`
 //! Signiert (ECDSA P-256 über SHA-256) ist `signed_message`: Version und SHA-256 der ZIP. So passt
 //! eine alte, echt signierte ZIP nicht zu einer höheren Versionsnummer. `notes` (unsigniert) zeigt
-//! der Update-Dialog unter „Was ist neu?“: Abschnitte `[de]` und `[en]` aus dem CHANGELOG.
+//! der Update-Dialog als Fließtext: Abschnitte `[de]` und `[en]` aus dem CHANGELOG. Seit 1.9.2 gibt es
+//! dazu `changes` (unsigniert, aus docs/AENDERUNGEN.json): die letzten Versionen gegliedert in `new`,
+//! `improved` und `fixed`, je Punkt `{"de": ["Stichwort", "Nachsatz"], "en": [...]}`.
 
 /// Basis der Update-Adresse; der letzte Teil ist der Dateiname des Produkts.
 pub const UPDATE_BASE: &str = concat!("https://software.solutions.foryou.at/", crate::product_file!());
@@ -42,18 +44,42 @@ pub struct Release {
     pub signature: String,
     /// Versionshinweise, `[de]`/`[en]`-Abschnitte; leer, wenn keine da sind.
     pub notes: String,
+    /// Gegliederte Hinweise der letzten Versionen (neueste zuerst); leer bei älteren `latest.json`.
+    pub changes: Vec<Changes>,
+}
+
+/// Ein Punkt der Versionshinweise: Stichwort und Nachsatz je Sprache.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Point {
+    pub de: (String, String),
+    pub en: (String, String),
+}
+
+impl Point {
+    pub fn get(&self, de: bool) -> &(String, String) {
+        if de || self.en.0.is_empty() { &self.de } else { &self.en }
+    }
+}
+
+/// Gegliederte Hinweise einer Version: Neu, Verbessert, Behoben.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Changes {
+    pub version: String,
+    pub groups: [Vec<Point>; 3],
 }
 
 impl Release {
-    /// `latest.json` lesen; nur die flachen Textfelder werden gebraucht.
+    /// `latest.json` lesen.
     pub fn parse(json: &str) -> Result<Release, String> {
-        let get = |k: &str| json_str(json, k).ok_or_else(|| format!("latest.json: „{k}“ fehlt"));
+        let doc = Json::parse(json).ok_or("latest.json: kein gültiges JSON")?;
+        let get = |k: &str| doc.get(k).and_then(Json::str).map(str::to_string).ok_or_else(|| format!("latest.json: „{k}“ fehlt"));
         let r = Release {
             version: get("version")?,
             url: get("url")?,
             sha256: get("sha256")?.to_ascii_lowercase(),
             signature: get("signature")?,
-            notes: json_str(json, "notes").unwrap_or_default(),
+            notes: get("notes").unwrap_or_default(),
+            changes: doc.get("changes").map(changes).unwrap_or_default(),
         };
         // Die Version wird Teil eines Ordnernamens: nur Ziffern, Buchstaben, Punkt und Bindestrich.
         let plain = r.version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') && !r.version.contains("..");
@@ -86,25 +112,129 @@ impl Release {
     }
 }
 
-/// Wert eines Textfelds `"key": "…"` auf oberster Ebene (mit JSON-Escapes).
-fn json_str(json: &str, key: &str) -> Option<String> {
-    let pat = format!("\"{key}\"");
-    let mut from = 0;
-    while let Some(i) = json[from..].find(&pat) {
-        let after = from + i + pat.len();
-        let rest = json[after..].trim_start();
-        if let Some(rest) = rest.strip_prefix(':') {
-            let rest = rest.trim_start().strip_prefix('"')?;
-            return unescape(rest);
-        }
-        from = after;
-    }
-    None
+/// `changes` aus `latest.json`; Unlesbares wird übersprungen.
+fn changes(j: &Json) -> Vec<Changes> {
+    let pair = |j: Option<&Json>| -> (String, String) {
+        let a = j.map(Json::list).unwrap_or_default();
+        let s = |i: usize| a.get(i).and_then(|x| x.str()).unwrap_or_default().to_string();
+        (s(0), s(1))
+    };
+    j.list()
+        .iter()
+        .filter_map(|v| {
+            let version = v.get("version")?.str()?.to_string();
+            let group = |k: &str| -> Vec<Point> {
+                v.get(k)
+                    .map(Json::list)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|p| Point { de: pair(p.get("de")), en: pair(p.get("en")) })
+                    .filter(|p| !p.de.0.is_empty())
+                    .collect()
+            };
+            Some(Changes { version, groups: [group("new"), group("improved"), group("fixed")] })
+        })
+        .collect()
 }
 
-fn unescape(s: &str) -> Option<String> {
+/// Kleiner JSON-Leser (nur was `latest.json` braucht; Zahlen und Wahrheitswerte bleiben ungedeutet).
+#[derive(Debug)]
+enum Json {
+    Str(String),
+    List(Vec<Json>),
+    Obj(Vec<(String, Json)>),
+    Other,
+}
+
+impl Json {
+    fn parse(s: &str) -> Option<Json> {
+        let mut it = s.chars().peekable();
+        let v = Self::value(&mut it, 0)?;
+        it.all(char::is_whitespace).then_some(v)
+    }
+
+    fn get(&self, key: &str) -> Option<&Json> {
+        match self {
+            Json::Obj(kv) => kv.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    fn str(&self) -> Option<&str> {
+        match self {
+            Json::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    fn list(&self) -> &[Json] {
+        match self {
+            Json::List(l) => l,
+            _ => &[],
+        }
+    }
+
+    fn skip(it: &mut std::iter::Peekable<std::str::Chars>) {
+        while it.peek().is_some_and(|c| c.is_whitespace()) {
+            it.next();
+        }
+    }
+
+    fn value(it: &mut std::iter::Peekable<std::str::Chars>, depth: u8) -> Option<Json> {
+        if depth > 16 {
+            return None;
+        }
+        Self::skip(it);
+        match *it.peek()? {
+            '"' => {
+                it.next();
+                unescape(it).map(Json::Str)
+            }
+            open @ ('[' | '{') => {
+                it.next();
+                let close = if open == '[' { ']' } else { '}' };
+                let (mut list, mut obj) = (Vec::new(), Vec::new());
+                Self::skip(it);
+                if it.peek() == Some(&close) {
+                    it.next();
+                } else {
+                    loop {
+                        if open == '{' {
+                            Self::skip(it);
+                            (it.next()? == '"').then_some(())?;
+                            let k = unescape(it)?;
+                            Self::skip(it);
+                            (it.next()? == ':').then_some(())?;
+                            obj.push((k, Self::value(it, depth + 1)?));
+                        } else {
+                            list.push(Self::value(it, depth + 1)?);
+                        }
+                        Self::skip(it);
+                        match it.next()? {
+                            ',' => continue,
+                            c if c == close => break,
+                            _ => return None,
+                        }
+                    }
+                }
+                Some(if open == '[' { Json::List(list) } else { Json::Obj(obj) })
+            }
+            _ => {
+                // Zahl, true, false, null: bis zum nächsten Trennzeichen.
+                let mut any = false;
+                while it.peek().is_some_and(|c| !matches!(c, ',' | ']' | '}') && !c.is_whitespace()) {
+                    it.next();
+                    any = true;
+                }
+                any.then_some(Json::Other)
+            }
+        }
+    }
+}
+
+/// JSON-Zeichenkette nach dem öffnenden Anführungszeichen bis zum schließenden (mit Escapes).
+fn unescape(it: &mut impl Iterator<Item = char>) -> Option<String> {
     let mut out = String::new();
-    let mut it = s.chars();
     while let Some(c) = it.next() {
         match c {
             '"' => return Some(out),
@@ -234,13 +364,37 @@ mod tests {
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.sha256, "abcd");
         assert_eq!(r.signed_message(), "0.2.0\nabcd");
-        assert_eq!(json_str(&j, "notes").unwrap(), "[de]\nNeu: ä \"x\"\n[en]\nNew");
+        assert_eq!(r.notes, "[de]\nNeu: ä \"x\"\n[en]\nNew");
+        assert!(r.changes.is_empty());
         assert_eq!(r.notes_in("de"), "Neu: ä \"x\"");
         assert_eq!(r.notes_in("en"), "New");
         assert_eq!(Release { notes: "nur Text".into(), ..r.clone() }.notes_in("en"), "nur Text");
         assert!(Release::parse(&j.replace("\"0.2.0\"", "\"0.2.0-x\\\\..\\\\y\"")).is_err());
         let bad = j.replace(UPDATE_BASE, "https://example.com");
         assert!(Release::parse(&bad).is_err());
+    }
+
+    #[test]
+    fn structured_changes() {
+        let url = format!("{UPDATE_BASE}/1.9.2/x.zip");
+        let j = format!(
+            r#"{{"version": "1.9.2", "url": "{url}", "sha256": "ab", "signature": "AA", "n": 3, "ok": true,
+               "changes": [
+                 {{"version": "1.9.2", "new": [{{"de": ["Menü", "neu geordnet"], "en": ["Menu", "reordered"]}}],
+                   "fixed": [{{"de": ["Logo", ""]}}]}},
+                 {{"version": "1.9.1", "improved": [{{"de": ["Vorladen", "schneller \u00fcber \"x\""]}}]}}
+               ]}}"#
+        );
+        let r = Release::parse(&j).unwrap();
+        assert_eq!(r.version, "1.9.2");
+        assert_eq!(r.changes.len(), 2);
+        let c = &r.changes[0];
+        assert_eq!(c.groups[0][0].get(true), &("Menü".to_string(), "neu geordnet".to_string()));
+        assert_eq!(c.groups[0][0].get(false).0, "Menu");
+        assert!(c.groups[1].is_empty());
+        assert_eq!(c.groups[2][0].get(false).0, "Logo");
+        assert_eq!(r.changes[1].groups[1][0].de.1, "schneller über \"x\"");
+        assert!(Release::parse("{\"version\": ").is_err());
     }
 
     #[test]

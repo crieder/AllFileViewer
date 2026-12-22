@@ -114,8 +114,13 @@ pub fn run_installer(exe: &Path, restart: bool) -> Result<(), String> {
     c.spawn().map(drop).map_err(|e| e.to_string())
 }
 
-/// Beim Beenden: Update installieren? (Versionshinweise zum Aufklappen.) None = kein Dialog möglich.
+/// Update installieren? Eigenes Fenster mit gegliederten Versionshinweisen; geht das nicht, der
+/// Windows-Dialog mit Hinweisen zum Aufklappen. None = kein Dialog möglich.
 pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool> {
+    crate::updatedlg::show(owner, r).or_else(|| ask_plain(owner, r))
+}
+
+fn ask_plain(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool> {
     use windows::Win32::UI::Controls::*;
     const ID_NOW: i32 = 100;
     const ID_LATER: i32 = 101;

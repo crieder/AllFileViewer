@@ -27,6 +27,7 @@ mod shell;
 mod textdoc;
 mod timing;
 mod update;
+mod updatedlg;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
