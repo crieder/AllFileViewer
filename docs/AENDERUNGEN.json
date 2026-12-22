@@ -2,12 +2,10 @@
   {
     "version": "1.9.2",
     "new": [
-      { "de": ["Update-Fenster", "neu gestaltet, mit gegliederten Versionshinweisen"],
-        "en": ["Update window", "redesigned, with structured release notes"] },
+      { "de": ["Update-Fenster", "neu gestaltet, nach dem Update einmal alle Neuerungen"],
+        "en": ["Update window", "redesigned, shows all news once after updating"] },
       { "de": ["Code gliedern", "auch in .txt erkannt und gefärbt, G schaltet um"],
         "en": ["Code structure", "also recognised and coloured in .txt, G toggles"] },
-      { "de": ["Nach dem Update", "zeigt einmal, was neu ist, auch übersprungene Versionen"],
-        "en": ["After updating", "shows once what is new, including skipped versions"] },
       { "de": ["Helle Darstellung", "Dunkel, Hell oder wie Windows in den Einstellungen"],
         "en": ["Light appearance", "dark, light or like Windows in the settings"] }
     ],
@@ -15,14 +13,16 @@
       { "de": ["Kontextmenü", "neu geordnet, „Öffnen in“ von A bis Z"],
         "en": ["Context menu", "reordered, “Open in” sorted A to Z"] },
       { "de": ["Office-Dateien", "öffnen beim Zurückblättern sofort"],
-        "en": ["Office files", "open instantly when going back"] }
+        "en": ["Office files", "open instantly when going back"] },
+      { "de": ["Nutzungsstatistik", "beim Start und höchstens alle 3 Stunden, ohne Dateinamen und Inhalte"],
+        "en": ["Usage statistics", "at start and at most every 3 hours, without file names or contents"] }
     ]
   },
   {
     "version": "1.9.1",
     "new": [
-      { "de": ["Nutzungsstatistik", "beim Start und alle 3 Stunden, ohne Dateinamen und Inhalte"],
-        "en": ["Usage statistics", "at startup and every 3 hours, no file names or contents"] }
+      { "de": ["Nutzungsstatistik", "einmal am Tag, ohne Dateinamen und Inhalte"],
+        "en": ["Usage statistics", "once a day, without file names or contents"] }
     ],
     "improved": [
       { "de": ["Vorladen", "fragt Dateigrößen nicht mehr einzeln ab"],

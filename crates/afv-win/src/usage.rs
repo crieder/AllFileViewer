@@ -41,8 +41,8 @@ static JOB: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::M
 static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// Hinweis vor der ersten Übermittlung (Recht, Abschnitt 5; wörtlich).
-pub const HINT_DE: &str = "AllFileViewer sendet beim Start und danach alle drei Stunden, solange es läuft, eine Nutzungsstatistik (Programmversion, Art der Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
-pub const HINT_EN: &str = "At startup and then every three hours while it is running, AllFileViewer sends usage statistics (program version, installation type, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
+pub const HINT_DE: &str = "AllFileViewer sendet beim Start und während der Nutzung höchstens alle 3 Stunden eine Nutzungsstatistik (Programmversion, Art der Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
+pub const HINT_EN: &str = "AllFileViewer sends usage statistics at start and at most every 3 hours while in use (program version, installation type, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())

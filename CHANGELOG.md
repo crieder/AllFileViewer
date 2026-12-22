@@ -4,6 +4,7 @@
 
 ### Deutsch
 - Neues Update-Fenster: dunkel mit Logo, installierte und neue Version nebeneinander, Versionshinweise gegliedert in Neu, Verbessert und Behoben (auch für übersprungene Versionen). Ohne Wahl startet die Installation nach 60 Sekunden von selbst; ein Balken und die Sekunden im Knopf zeigen den Countdown, „Später“ bricht ab.
+- Nutzungsstatistik beim Start und während der Nutzung höchstens alle 3 Stunden (bisher höchstens einmal am Tag); Daten und Widerspruch unverändert.
 - Nach einem Update zeigt AllFileViewer beim ersten Start einmal „Update installiert“ mit allen Neuerungen seit der vorherigen Version.
 - Kontextmenü neu geordnet: „Öffnen in“ statt „Öffnen mit“, „Löschen“ statt „In den Papierkorb“ (die Datei landet weiter im Papierkorb), „Eigenschaften“ bei den Dateiaktionen, „Links drehen“ vor „Rechts drehen“; Dateiinformationen, Navigationszeile und Filmstreifen stehen unter „Einstellungen“ (Tasten I, N, F bleiben).
 - „Öffnen in“ listet die Programme von A bis Z; gleichnamige Programme zeigen ihre Version.
@@ -13,6 +14,7 @@
 
 ### English
 - New update window: dark with the logo, installed and new version side by side, release notes grouped into New, Improved and Fixed (also for skipped versions). Without a choice, installation starts on its own after 60 seconds; a bar and the seconds in the button show the countdown, “Später” (Later) cancels it.
+- Usage statistics at start and at most every 3 hours while in use (previously at most once a day); data and objection unchanged.
 - After an update, AllFileViewer shows “Update installed” once on first start, with everything new since the previous version.
 - Context menu reordered: “Öffnen in” instead of “Öffnen mit”, “Löschen” instead of “In den Papierkorb” (the file still goes to the Recycle Bin), “Eigenschaften” among the file actions, rotate left before rotate right; file information, navigation bar and filmstrip are under “Einstellungen” (keys I, N, F stay).
 - “Öffnen in” lists the apps from A to Z; apps with the same name show their version.
@@ -23,7 +25,7 @@
 ## [1.9.1] – 2026-12-22
 
 ### Deutsch
-- Nutzungsstatistik: AllFileViewer sendet beim Start und danach alle drei Stunden, solange es läuft, die Programmversion, die Art der Installation (Setup oder Portable), das Datum, die gerundete Laufzeit und eine zufällige Kennung dieser Installation an software.solutions.foryou.at, ohne Dateinamen oder Inhalte. Davor erscheint einmal ein Hinweis (im Setup auf der letzten Seite, sonst als Fenster); Einzelheiten stehen in der Hilfe (F1) unter „Über“. Widerspruch mit `allfileviewer.exe --statistik-aus`; AllFileViewer lässt sich danach weiter verwenden. Die Deinstallation lässt die Daten dieser Installation auf dem Server löschen.
+- Nutzungsstatistik: AllFileViewer sendet höchstens einmal am Tag die Programmversion, die Art der Installation (Setup oder Portable), das Datum, die gerundete Laufzeit und eine zufällige Kennung dieser Installation an software.solutions.foryou.at, ohne Dateinamen oder Inhalte. Davor erscheint einmal ein Hinweis (im Setup auf der letzten Seite, sonst als Fenster); Einzelheiten stehen in der Hilfe (F1) unter „Über“. Widerspruch mit `allfileviewer.exe --statistik-aus`; AllFileViewer lässt sich danach weiter verwenden. Die Deinstallation lässt die Daten dieser Installation auf dem Server löschen.
 - Umbenennen nur in Groß- und Kleinschreibung klappt auch mit Umlauten („über.jpg“ → „Über.jpg“).
 - Protokolle mit einem einzelnen NUL-Zeichen oder farbiger Ausgabe erscheinen als Text, nicht als Hexansicht.
 - Kalenderdateien: Termine ohne Abschlusszeile werden gezeigt; ein unlesbarer Beginn gilt nicht mehr als ganztägig.
@@ -32,7 +34,7 @@
 - Vorladen fragt die Dateigrößen nicht mehr einzeln ab.
 
 ### English
-- Usage statistics: AllFileViewer sends the program version, the installation type (setup or portable), the date, the rounded run time and a random ID for this installation to software.solutions.foryou.at at startup and then every three hours while it is running, without file names or contents. A notice appears once beforehand (on the last setup page, otherwise as a window); details are in the help (F1) under “Über”. Object with `allfileviewer.exe --statistik-aus`; AllFileViewer can still be used afterwards. Uninstalling has the data for this installation deleted on the server.
+- Usage statistics: AllFileViewer sends the program version, the installation type (setup or portable), the date, the rounded run time and a random ID for this installation to software.solutions.foryou.at at most once a day, without file names or contents. A notice appears once beforehand (on the last setup page, otherwise as a window); details are in the help (F1) under “Über”. Object with `allfileviewer.exe --statistik-aus`; AllFileViewer can still be used afterwards. Uninstalling has the data for this installation deleted on the server.
 - Renaming that only changes upper and lower case also works with umlauts (“über.jpg” → “Über.jpg”).
 - Logs with a single NUL character or coloured output are shown as text, not as a hex view.
 - Calendar files: events without a closing line are shown; an unreadable start no longer counts as all-day.
