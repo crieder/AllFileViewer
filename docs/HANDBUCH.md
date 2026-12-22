@@ -101,7 +101,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen mit), Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
 | R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
-| Strg+Win+C | Pfad kopieren (Strg+Umschalt+C geht weiter) |
+| Strg+Umschalt+C | Pfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
 | Strg+Win+T | Text erkennen und kopieren: den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
 | Strg+A | allen Text markieren; ohne Text die ganze Seite |
 | Strg+V | Datei, Bild oder Text aus der Zwischenablage anzeigen |

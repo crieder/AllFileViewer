@@ -42,7 +42,7 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | F | Filmstreifen | filmstrip |
 | Ziehen, Doppel-/Dreifachklick, Strg+A | Text markieren bzw. Rahmen aufziehen | select text or draw a rectangle |
 | Strg+C | Markierung, sonst Bild bzw. Seite kopieren | copy selection, else image or page |
-| Strg+Win+C | Pfad kopieren | copy path |
+| Strg+Umschalt+C | Pfad kopieren | copy path |
 | Strg+Win+T | Text erkennen und kopieren | recognize and copy text |
 | Strg+F, F3 | im PDF suchen, nächster Treffer | find in PDF, next match |
 | Strg+S, Rücktaste | winmail.dat: alle Anhänge speichern; vom Anhang zurück zur Nachricht | winmail.dat: save all attachments; back from an attachment to the message |

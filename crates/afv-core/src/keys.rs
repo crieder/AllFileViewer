@@ -52,7 +52,7 @@ pub const KEYS: &[Group] = &[
         rows: &[
             (&[&["Strg", "C"]], "Markierung kopieren, sonst Bild oder Seite", false),
             (&[&["Strg", "A"]], "Alles markieren", false),
-            (&[&["Strg", "Win", "C"]], "Pfad kopieren", true),
+            (&[&["Strg", "Umschalt", "C"]], "Pfad kopieren", false),
             (&[&["Strg", "Win", "T"]], "Text erkennen und kopieren", true),
             (&[&["Strg", "F"], &["F3"]], "Suchen / nächster Treffer", false),
             (&[&["Esc"]], "Markierung aufheben", false),
@@ -142,7 +142,7 @@ pub const ROT_RIGHT: &str = "R";
 pub const ROT_LEFT: &str = "Umschalt+R";
 pub const EXPLORER: &str = "E";
 pub const COPY: &str = "Strg+C";
-pub const COPY_PATH: &str = "Strg+Win+C";
+pub const COPY_PATH: &str = "Strg+Umschalt+C";
 pub const EXTRACT: &str = "Strg+Win+T";
 pub const PASTE: &str = "Strg+V";
 pub const RECYCLE: &str = "Entf";

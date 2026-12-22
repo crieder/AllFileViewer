@@ -10,7 +10,7 @@
 - „Öffnen mit“ zeigt die passenden Programme direkt im Menü, wie im Explorer.
 - Ist AllFileViewer Standard-App für einen Dateityp, öffnen Enter und Doppelklick die Datei im Programm, das es vorher war.
 - Weitere Fenster: Strg+N oder ein neuer Start ohne Datei öffnet ein zusätzliches Fenster.
-- Strg+Win+C kopiert den Pfad, Strg+Win+T erkennt den Text des Bildes bzw. der Seite und kopiert ihn.
+- Strg+Win+T erkennt den Text des Bildes bzw. der Seite und kopiert ihn.
 - Updates kommen im Hintergrund: Die neue Version wird geladen, sobald alles andere fertig ist, und beim Beenden fragt AllFileViewer, ob sie jetzt installiert werden soll.
 - Das Setup ist nur noch etwa so groß wie die ZIP (eigener kleiner Setup-Starter).
 
@@ -22,7 +22,7 @@
 - “Open with” lists the matching apps right in the menu, as in File Explorer.
 - If AllFileViewer is the default app for a file type, Enter and double click open the file in the app that was the default before.
 - More windows: Ctrl+N or starting again without a file opens another window.
-- Ctrl+Win+C copies the path, Ctrl+Win+T recognizes the text of the image or page and copies it.
+- Ctrl+Win+T recognizes the text of the image or page and copies it.
 - Updates arrive in the background: the new version is downloaded once everything else has loaded, and on exit AllFileViewer asks whether to install it now.
 - The setup is now about the size of the ZIP (own small setup launcher).
 

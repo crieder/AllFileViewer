@@ -1281,8 +1281,7 @@ impl App {
                     self.start_search();
                 }
             }
-            // Strg+Win: Pfad kopieren (C) und Text erkennen und kopieren (T).
-            _ if ctrl && win && vk == VK_C => self.copy_path(),
+            // Strg+Win+T: Text erkennen und kopieren (Strg+Win+C belegt Windows immer selbst).
             _ if ctrl && win && vk == VK_T => self.extract_text(),
             _ if ctrl && vk == VK_N => self.new_window(),
             _ if ctrl && vk == VK_O => self.pick_and_open(),
