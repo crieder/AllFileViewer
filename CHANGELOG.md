@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.9.0] – 2026-12-22
+
+### Deutsch
+- Dateiinformationen mit Aktionen: Datei umbenennen und verschieben, Bildgröße, Dateigröße (Zielgröße), Dateityp, Farbtiefe und Auflösung ändern (Original ersetzen oder Kopie), Attribute umschalten, Erstelldatum ändern; Copyright, Kamera und Firma lassen sich eintragen. Besitzer und Computer entfallen. Bei kleinen Bildern ist die Leiste höher als das Bild.
+- Video und Audio: Wiedergabeleiste mit Abspielen/Anhalten, Fortschrittsbalken zum Klicken und Ziehen und Geschwindigkeit 0,5× bis 2×.
+- Texterkennung (Strg+Umschalt+T) kopiert sofort; mit Rahmen nur den Text darin. Ohne Rahmen erinnert ein abschaltbarer Hinweis daran (Menü › Einstellungen).
+- Strg+D und „Als Standard-App für .jpg festlegen“ öffnen die Windows-Auswahl „Wie möchten Sie … öffnen?“; ein Assistent führt durch die Einstellungen, falls nötig, und meldet den Erfolg.
+- Logo als reine Flächen gezeichnet: keine Stufen an den Kanten mehr.
+- Updates: Suche höchstens stündlich, auch beim Öffnen einer Datei, wenn das Fenster lange offen ist.
+- Programm beenden mit zweimal Esc; aus einem angeklickten Word- oder Excel-Dokument führt Esc zuerst zurück.
+- Die zwei vorigen und zwei nächsten Dateien werden vorgeladen (bis 64 MB); kleine Bilder füllen das Fenster.
+- Kalenderdateien (.ics, .ical) mit Terminen und Knopf „In Kalender übernehmen“; .cfg und andere Textdateien als Text, Binärdateien als Hexansicht.
+- Setup: Hinweis zum Anheften an die Taskleiste.
+
+### English
+- File information with actions: rename and move the file, change image size, file size (target size), file type, colour depth and resolution (replace the original or save a copy), toggle attributes, change the creation date; copyright, camera and company are editable. Owner and computer are gone. For small images the panel is taller than the image.
+- Video and audio: playback bar with play/pause, a seek bar to click and drag, and speed from 0.5× to 2×.
+- Text recognition (Ctrl+Shift+T) copies right away; with a frame only the text inside it. Without a frame a hint (can be turned off under Menu › Settings) says so.
+- Ctrl+D and “Set as default app for .jpg” open the Windows “How do you want to open …?” dialog; if needed, a guide leads through Settings and reports success.
+- Logo drawn from filled shapes only: no more jagged edges.
+- Updates: checked at most hourly, also when opening a file in a long-running window.
+- Quit with Esc twice; in a clicked Word or Excel document Esc first returns to the viewer.
+- The two previous and two next files are preloaded (up to 64 MB); small images fill the window.
+- Calendar files (.ics, .ical) with events and an “Add to calendar” button; .cfg and other text files shown as text, binary files as a hex view.
+- Setup: hint on pinning to the taskbar.
+
 ## [1.8.0] – 2026-12-22
 
 ### Deutsch

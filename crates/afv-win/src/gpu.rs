@@ -375,8 +375,8 @@ impl Gpu {
         (m.widthIncludingTrailingWhitespace, m.height)
     }
 
-    /// Logo (Blende mit Stern) um (cx, cy); `s` = Pixel je Einheit (Radius 92 Einheiten).
-    /// `gap` = Farbe der Fugen zwischen den Lamellen, `tile` = mit Kachel wie das App-Symbol.
+    /// Logo (Blende mit Funke) um (cx, cy); `s` = Pixel je Einheit (Rahmen 232 Einheiten).
+    /// Die Fugen bleiben durchsichtig; `tile` = mit Kachel wie das App-Symbol.
     pub fn logo(&self, cx: f32, cy: f32, s: f32, alpha: f32, tile: bool) {
         let Ok(factory) = (unsafe { self.dc.GetFactory() }) else { return };
         let path = |build: &dyn Fn(&ID2D1GeometrySink)| -> Option<ID2D1PathGeometry> {
