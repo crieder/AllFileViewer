@@ -81,6 +81,12 @@ pub fn handle_args() -> Option<i32> {
             let yes = crate::update::ask(windows::Win32::Foundation::HWND::default(), &r);
             return Some(if yes == Some(true) { 0 } else { 2 });
         }
+        // Hinweis „Update installiert“ seit Version <arg> zeigen (Test und Aufnahmen; "-" = unbekannt).
+        "--update-hinweis" => {
+            let from = std::env::args().nth(2).unwrap_or_default();
+            crate::updatedlg::show_installed(windows::Win32::Foundation::HWND::default(), from.trim_start_matches('-'));
+            return Some(0);
+        }
         // Autostart eines alten Leertasten-Dienstes, der die Installation überlebt hat.
         "--leertaste" => {
             remove_space_service();

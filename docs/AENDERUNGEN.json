@@ -6,6 +6,8 @@
         "en": ["Update window", "redesigned, with structured release notes"] },
       { "de": ["Code gliedern", "auch in .txt erkannt und gefärbt, G schaltet um"],
         "en": ["Code structure", "also recognised and coloured in .txt, G toggles"] },
+      { "de": ["Nach dem Update", "zeigt einmal, was neu ist, auch übersprungene Versionen"],
+        "en": ["After updating", "shows once what is new, including skipped versions"] },
       { "de": ["Helle Darstellung", "Dunkel, Hell oder wie Windows in den Einstellungen"],
         "en": ["Light appearance", "dark, light or like Windows in the settings"] }
     ],

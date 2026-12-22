@@ -118,7 +118,9 @@ impl App {
     pub(crate) fn check_update(&mut self) {
         self.update_due |= crate::update::due();
         self.usage_due |= crate::usage::due();
-        if self.update_due || self.usage_due {
+        // Nur beim ersten Aufruf nach dem Start fällig; spätere Aufrufe lassen einen offenen Hinweis stehen.
+        self.installed_from = self.installed_from.take().or_else(crate::update::installed_from);
+        if self.update_due || self.usage_due || self.installed_from.is_some() {
             unsafe {
                 SetTimer(Some(self.hwnd), TIMER_UPDATE, 1000, None);
             }
@@ -128,11 +130,15 @@ impl App {
     /// Sekundentakt nach dem Start: Erst wenn die Dekoder eine Weile ruhen und nichts mehr
     /// gezeichnet werden muss, startet die Suche (sie stört dann das Öffnen nicht).
     pub(super) fn update_idle(&mut self) {
-        if !(self.update_due || self.usage_due) || self.last_output.elapsed() < std::time::Duration::from_millis(1500) || self.needs_frame() {
+        if !(self.update_due || self.usage_due || self.installed_from.is_some()) || self.last_output.elapsed() < std::time::Duration::from_millis(1500) || self.needs_frame() {
             return;
         }
         unsafe {
             let _ = KillTimer(Some(self.hwnd), TIMER_UPDATE);
+        }
+        // Erst den Hinweis „Update installiert“, wenn die Datei fertig gezeigt ist.
+        if let Some(from) = self.installed_from.take() {
+            crate::updatedlg::show_installed(self.hwnd, &from);
         }
         if std::mem::take(&mut self.update_due) {
             crate::update::check(self.sink.clone(), false);

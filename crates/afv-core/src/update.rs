@@ -116,6 +116,11 @@ impl Release {
     }
 }
 
+/// Änderungsliste wie `docs/AENDERUNGEN.json` (Liste, neueste Version zuerst).
+pub fn parse_changes(json: &str) -> Vec<Changes> {
+    Json::parse(json).map(|j| changes(&j)).unwrap_or_default()
+}
+
 /// `changes` aus `latest.json`; Unlesbares wird übersprungen.
 fn changes(j: &Json) -> Vec<Changes> {
     let pair = |j: Option<&Json>| -> (String, String) {
@@ -345,6 +350,14 @@ pub fn hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bundled_changes() {
+        let all = parse_changes(include_str!("../../../docs/AENDERUNGEN.json"));
+        assert!(!all.is_empty());
+        assert_eq!(all[0].version, crate::VERSION, "AENDERUNGEN.json beginnt mit der laufenden Version");
+        assert!(all.iter().all(|c| c.groups.iter().any(|g| !g.is_empty())));
+    }
+
     use super::*;
 
     #[test]

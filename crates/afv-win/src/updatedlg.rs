@@ -6,7 +6,7 @@
 
 use std::cell::Cell;
 
-use afv_core::update::Release;
+use afv_core::update::{Changes, Release};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
@@ -137,14 +137,44 @@ const EN: Texts = Texts {
     later: "Later",
     now: "Install now",
 };
+/// Hinweis nach einem Update (einmal beim ersten Start der neuen Version).
+const DE_DONE: Texts = Texts {
+    title: "Update installiert",
+    sub: "AllFileViewer ist auf dem neuesten Stand.",
+    old: "Vorher",
+    new: "Jetzt",
+    sentence: "Das ist neu seit der vorherigen Version.",
+    later: "",
+    now: "OK",
+};
+const EN_DONE: Texts = Texts {
+    title: "Update installed",
+    sub: "AllFileViewer is up to date.",
+    old: "Before",
+    new: "Now",
+    sentence: "Here is what changed since the previous version.",
+    later: "",
+    now: "OK",
+};
 
 /// Zeilen der Liste: alle Versionen über der installierten, gegliedert; ohne `changes` die Hinweise als
 /// Fließtext; ohne beides leer.
 fn rows(r: &Release, de: bool) -> Vec<Row> {
     let shown: Vec<_> = r.changes.iter().filter(|c| afv_core::update::is_newer(&c.version, afv_core::VERSION)).collect();
+    // `changes` reicht nicht bis zur installierten Version: ältere gibt es noch. Ohne `changes_from`
+    // (ältere latest.json) geschätzt: alle drei Einträge sind neuer als die installierte.
+    let missing = if r.changes_from.is_empty() {
+        r.changes.len() >= 3 && shown.len() == r.changes.len()
+    } else {
+        afv_core::update::is_newer(&r.changes_from, afv_core::VERSION)
+    };
+    list(&shown, r.notes_in(if de { "de" } else { "en" }), missing, de)
+}
+
+/// Gegliederte Liste der Versionen `shown` (neueste zuerst); ohne Einträge `notes` als Fließtext.
+fn list(shown: &[&Changes], notes: String, missing: bool, de: bool) -> Vec<Row> {
     let mut out = vec![Row::Heading(if de { "Was ist neu" } else { "What\u{2019}s new" }.into())];
     if shown.is_empty() {
-        let notes = r.notes_in(if de { "de" } else { "en" });
         if notes.is_empty() {
             return Vec::new();
         }
@@ -152,7 +182,7 @@ fn rows(r: &Release, de: bool) -> Vec<Row> {
         return out;
     }
     let names = if de { ["Neu", "Verbessert", "Behoben"] } else { ["New", "Improved", "Fixed"] };
-    for c in &shown {
+    for c in shown {
         if shown.len() > 1 {
             out.push(Row::Version(format!("Version {}", c.version)));
         }
@@ -165,13 +195,6 @@ fn rows(r: &Release, de: bool) -> Vec<Row> {
             }
         }
     }
-    // `changes` reicht nicht bis zur installierten Version: ältere gibt es noch. Ohne `changes_from`
-    // (ältere latest.json) geschätzt: alle drei Einträge sind neuer als die installierte.
-    let missing = if r.changes_from.is_empty() {
-        r.changes.len() >= 3 && shown.len() == r.changes.len()
-    } else {
-        afv_core::update::is_newer(&r.changes_from, afv_core::VERSION)
-    };
     if missing {
         out.push(Row::Text(if de { "und ältere Versionen" } else { "and older versions" }.into()));
     }
@@ -196,6 +219,8 @@ struct Dlg {
     focus: Hot,
     h: f32,
     deadline: std::time::Instant,
+    /// Update bereit (Countdown, zwei Knöpfe) oder Hinweis nach dem Update (ein Knopf).
+    countdown: bool,
 }
 
 impl Dlg {
@@ -208,18 +233,23 @@ impl Dlg {
         self.h - FOOT * self.u
     }
 
-    fn buttons(&mut self) -> [(Hot, D2D_RECT_F); 2] {
+    fn buttons(&mut self) -> Vec<(Hot, D2D_RECT_F)> {
         let u = self.u;
         let bw = |g: &mut Gpu, s: &str, bold: bool| {
             let f = if bold { Font::new(14.0 * u).bold() } else { Font::new(14.0 * u) };
             (g.measure(s, f, 0.0).0 + 32.0 * u).max(120.0 * u)
         };
-        let (now_w, later_w) = (bw(&mut self.gpu, &format!("{} (60)", self.t.now), true), bw(&mut self.gpu, self.t.later, false));
+        let now = if self.countdown { format!("{} (60)", self.t.now) } else { self.t.now.to_string() };
+        let now_w = bw(&mut self.gpu, &now, true);
         let y = self.foot_top() + 16.0 * u;
         let now_x = W * u - SIDE * u - now_w;
-        let later_x = now_x - 8.0 * u - later_w;
         let v = |x: f32, w: f32| rect(x, y, w, 32.0 * u);
-        [(Hot::Later, v(later_x, later_w)), (Hot::Now, v(now_x, now_w))]
+        if !self.countdown {
+            return vec![(Hot::Now, v(now_x, now_w))];
+        }
+        let later_w = bw(&mut self.gpu, self.t.later, false);
+        let later_x = now_x - 8.0 * u - later_w;
+        vec![(Hot::Later, v(later_x, later_w)), (Hot::Now, v(now_x, now_w))]
     }
 
     fn close_rect(&self) -> (f32, f32, f32) {
@@ -294,7 +324,8 @@ impl Dlg {
         // Versions-Chips.
         let top = (HEAD + 20.0) * u;
         let mut x = SIDE * u;
-        for (i, (label, ver)) in [(self.t.old, &self.old), (self.t.new, &self.new)].into_iter().enumerate() {
+        // Ohne bekannte Vorversion (Update von 1.9.1 oder älter) nur der Chip der neuen Version.
+        for (i, (label, ver)) in [(self.t.old, &self.old), (self.t.new, &self.new)].into_iter().enumerate().filter(|(_, (_, v))| !v.is_empty()) {
             let lw = g.measure(label, Font::new(12.0 * u), 0.0).0;
             let vw = g.measure(ver, Font::new(14.0 * u).bold(), 0.0).0;
             let cw = 12.0 * u + lw + 8.0 * u + vw + 12.0 * u;
@@ -304,13 +335,14 @@ impl Dlg {
             g.label(label, rect(x + 12.0 * u, top, lw, 32.0 * u), MUTED(), 1.0, Font::new(12.0 * u));
             g.label(ver, rect(x + 20.0 * u + lw, top, vw, 32.0 * u), if i == 1 { ACCENT() } else { TEXT() }, 1.0, Font::new(14.0 * u).bold());
             x += cw;
-            if i == 0 {
+            if i == 0 && !self.new.is_empty() {
                 g.label("\u{2192}", rect(x + 12.0 * u, top, 16.0 * u, 32.0 * u), MUTED(), 1.0, Font::new(16.0 * u).center());
                 x += 40.0 * u;
             }
         }
         let left = self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64;
-        g.label(&self.t.sentence.replace("{}", &left.to_string()), rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED(), 1.0, Font::new(14.0 * u));
+        let sentence = if self.countdown { self.t.sentence.replace("{}", &left.to_string()) } else { self.t.sentence.to_string() };
+        g.label(&sentence, rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED(), 1.0, Font::new(14.0 * u));
         // Liste.
         if !self.rows.is_empty() {
             g.fill(rect(SIDE * u, self.list_top - 17.0 * u, ww - 2.0 * SIDE * u, u), LINE(), 1.0);
@@ -351,8 +383,10 @@ impl Dlg {
         g.fill(rect(0.0, ft, ww, FOOT * u), SURFACE(), 1.0);
         g.fill(rect(0.0, ft, ww, u), LINE(), 1.0);
         // Countdown gut sichtbar: Balken in ACCENT über der Fußleiste, der bis zur Installation schrumpft.
-        let frac = (self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / COUNTDOWN as f32).clamp(0.0, 1.0);
-        g.fill(rect(0.0, ft, ww * frac, 3.0 * u), ACCENT(), 1.0);
+        if self.countdown {
+            let frac = (self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / COUNTDOWN as f32).clamp(0.0, 1.0);
+            g.fill(rect(0.0, ft, ww * frac, 3.0 * u), ACCENT(), 1.0);
+        }
         let _ = g;
         let buttons = self.buttons();
         let g = &mut self.gpu;
@@ -362,7 +396,8 @@ impl Dlg {
             if which == Hot::Now {
                 let c = if hot { Rgb(ACCENT().0 + (1.0 - ACCENT().0) * 0.08, ACCENT().1 + (1.0 - ACCENT().1) * 0.08, ACCENT().2 + (1.0 - ACCENT().2) * 0.08) } else { ACCENT() };
                 g.round(r, 4.0 * u, c, 1.0);
-                g.label(&format!("{} ({left})", self.t.now), r, ON_ACCENT(), 1.0, Font::new(14.0 * u).bold().center());
+                let label = if self.countdown { format!("{} ({left})", self.t.now) } else { self.t.now.to_string() };
+                g.label(&label, r, ON_ACCENT(), 1.0, Font::new(14.0 * u).bold().center());
             } else {
                 if hot {
                     g.round(r, 4.0 * u, HOVER(), 1.0);
@@ -382,9 +417,32 @@ impl Dlg {
 /// Dialog zeigen und warten. Some(true) = jetzt installieren; None = Fenster ging nicht (dann den
 /// einfachen Dialog nehmen).
 pub fn show(owner: HWND, r: &Release) -> Option<bool> {
+    let de = crate::dialog::german();
+    run(owner, if de { &DE } else { &EN }, afv_core::VERSION.to_string(), r.version.clone(), rows(r, de), true)
+}
+
+/// Änderungen aller Versionen, die dem Programm beiliegen (dieselbe Quelle wie latest.json).
+const CHANGES: &str = include_str!("../../../docs/AENDERUNGEN.json");
+
+/// Einmal nach einem Update: was seit `from` neu ist, auch übersprungene Versionen. `from` leer =
+/// Vorversion unbekannt (bis 1.9.1 wurde sie nicht gemerkt): dann nur die laufende Version.
+pub fn show_installed(owner: HWND, from: &str) {
+    use afv_core::update::is_newer;
+    let de = crate::dialog::german();
+    let all = afv_core::update::parse_changes(CHANGES);
+    let shown: Vec<&Changes> = all
+        .iter()
+        .filter(|c| if from.is_empty() { c.version == afv_core::VERSION } else { is_newer(&c.version, from) && !is_newer(&c.version, afv_core::VERSION) })
+        .collect();
+    // Alle beiliegenden Einträge sind neuer als die Vorversion: es gab noch ältere.
+    let missing = !from.is_empty() && !shown.is_empty() && shown.len() == all.len();
+    let rows = list(&shown, String::new(), missing, de);
+    let _ = run(owner, if de { &DE_DONE } else { &EN_DONE }, from.to_string(), afv_core::VERSION.to_string(), rows, false);
+}
+
+fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>, countdown: bool) -> Option<bool> {
     register();
     CLOSED.with(|c| c.set(false));
-    let de = crate::dialog::german();
     let u = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
     let hwnd = unsafe {
         CreateWindowExW(
@@ -419,9 +477,9 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
         hwnd,
         gpu,
         u,
-        t: if de { &DE } else { &EN },
-        old: afv_core::VERSION.to_string(),
-        new: r.version.clone(),
+        t,
+        old,
+        new,
         rows: Vec::new(),
         content: 0.0,
         list_top: 0.0,
@@ -431,8 +489,9 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
         focus: Hot::Now,
         h: 0.0,
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN),
+        countdown,
     };
-    d.layout(rows(r, de));
+    d.layout(rows);
     // Höhe: Kopf, Chips, Satz, (Trenner und Liste), Fußleiste.
     let mut h = (HEAD + 20.0 + 32.0 + 12.0 + 20.0) * u;
     if !d.rows.is_empty() {
@@ -464,7 +523,9 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
         d.deadline = std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN);
-        let _ = SetTimer(Some(hwnd), TIMER_TICK, 250, None);
+        if countdown {
+            let _ = SetTimer(Some(hwnd), TIMER_TICK, 250, None);
+        }
         d.render();
         let mut pressed: Option<Hot> = None;
         let mut msg = MSG::default();
@@ -507,7 +568,7 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
                 }
                 // Viermal je Sekunde: Balken und Sekunden nachführen.
                 WM_TIMER if mine && msg.wParam.0 == TIMER_TICK => {
-                    if d.left() == 0 {
+                    if d.countdown && d.left() == 0 {
                         break true;
                     }
                 }
@@ -518,7 +579,7 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
                 WM_KEYDOWN | WM_SYSKEYDOWN => match VIRTUAL_KEY(msg.wParam.0 as u16) {
                     VK_ESCAPE => break false,
                     VK_RETURN | VK_SPACE => break d.focus == Hot::Now,
-                    VK_TAB | VK_LEFT | VK_RIGHT => d.focus = if d.focus == Hot::Now { Hot::Later } else { Hot::Now },
+                    VK_TAB | VK_LEFT | VK_RIGHT if d.countdown => d.focus = if d.focus == Hot::Now { Hot::Later } else { Hot::Now },
                     VK_UP => d.scroll_by(-20.0 * u),
                     VK_DOWN => d.scroll_by(20.0 * u),
                     VK_PRIOR => d.scroll_by(-d.view),

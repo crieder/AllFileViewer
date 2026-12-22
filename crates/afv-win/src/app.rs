@@ -182,6 +182,8 @@ pub struct App {
     update_due: bool,
     /// Nutzungsstatistik heute noch zu senden (wartet wie die Update-Suche auf Ruhe)
     usage_due: bool,
+    /// Erster Start nach einem Update: Vorversion für den Hinweis „Update installiert“.
+    installed_from: Option<String>,
     /// Letzte Update-Prüfung beim Öffnen einer Datei (höchstens einmal je Intervall).
     update_checked: Option<Instant>,
     /// Zeitpunkt der letzten Ausgabe der Dekoder (Ruhe = alles geladen).
@@ -285,6 +287,7 @@ impl App {
             update: None,
             update_due: false,
             usage_due: false,
+            installed_from: None,
             update_checked: None,
             last_output: Instant::now(),
             install_on_exit: None,
