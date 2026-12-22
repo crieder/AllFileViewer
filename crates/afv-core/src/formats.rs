@@ -39,6 +39,11 @@ impl Kind {
     pub fn is_vector(self) -> bool {
         matches!(self, Kind::Pdf | Kind::Svg | Kind::Text | Kind::Markdown | Kind::Audio | Kind::Cad)
     }
+
+    /// Eingepasst auch über 100 % vergrößern: Vektoren und (kleine) Bilder füllen das Fenster.
+    pub fn upscales(self) -> bool {
+        self.is_vector() || matches!(self, Kind::Image | Kind::Jxl | Kind::Archive | Kind::Video)
+    }
 }
 
 /// Typgruppe: Farbe des Dateisymbols und „gleicher Typ“ in der Mehrfachansicht.
@@ -98,7 +103,7 @@ const TEXT_EXT: &[&str] = &[
     "sql", "sh", "bash", "zsh", "ps1", "psm1", "psd1", "bat", "cmd", "vb", "vbs", "fs", "fsx",
     "hs", "ml", "clj", "erl", "ex", "exs", "elm", "d", "pas", "asm", "s", "tex", "bib",
     "diff", "patch", "makefile", "mk", "cmake", "dockerfile", "gitignore", "gitattributes", "editorconfig",
-    "rst", "adoc", "srt", "vtt", "reg", "nfo",
+    "rst", "adoc", "srt", "vtt", "reg", "nfo", "ics", "ical", "ifb",
 ];
 
 /// Endungen je Art; die erste passende Liste gilt.
@@ -140,7 +145,7 @@ pub fn detect(path: &Path, any_name: bool) -> Option<Kind> {
 /// Über Vorschauhandler (Office, Outlook, Windows). Fehlt der Handler, erscheint ein Hinweis.
 const PREVIEW_EXT: &[&str] = &[
     "docx", "docm", "doc", "dotx", "rtf", "odt", "xlsx", "xlsm", "xlsb", "xls", "ods", "pptx", "pptm", "ppt",
-    "ppsx", "odp", "vsdx", "vsd", "pub", "eml", "msg", "oft", "vcf", "ics",
+    "ppsx", "odp", "vsdx", "vsd", "pub", "eml", "msg", "oft", "vcf",
 ];
 
 /// Alle Endungen, die der Viewer öffnet (für die Registrierung als Kandidat).
@@ -203,6 +208,8 @@ mod tests {
         assert_eq!(kind_of(Path::new("x.exe")), None);
         assert_eq!(kind_of(Path::new("Brief.DOCX")), Some(Kind::Preview));
         assert_eq!(kind_of(Path::new("mail.eml")), Some(Kind::Preview));
+        assert_eq!(kind_of(Path::new("Termin.ics")), Some(Kind::Text));
+        assert_eq!(kind_of(Path::new("router.cfg")), Some(Kind::Text));
         assert_eq!(kind_of(Path::new("Film.MP4")), Some(Kind::Video));
         assert_eq!(kind_of(Path::new("lied.flac")), Some(Kind::Audio));
         assert_eq!(kind_of(Path::new("teil.3mf")), Some(Kind::Model));

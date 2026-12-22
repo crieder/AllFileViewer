@@ -22,7 +22,8 @@ pub const OCR_PX: u32 = 2600;
 struct Job {
     sink: Sink,
     doc: DocId,
-    page: usize,
+    /// Seite für die Textebene; `None` = Ausschnitt erkennen und den Text kopieren.
+    page: Option<usize>,
     w: u32,
     h: u32,
     bgra: Vec<u8>,
@@ -34,6 +35,15 @@ struct Job {
 /// Textebene. Ein einziger Thread arbeitet die Aufträge nacheinander ab (Speicher und CPU bleiben
 /// begrenzt, auch wenn die Maus über viele Seiten fährt); er entsteht erst beim ersten Auftrag.
 pub fn spawn(sink: Sink, doc: DocId, page: usize, w: u32, h: u32, bgra: Vec<u8>, unit_w: f32) {
+    queue(Job { sink, doc, page: Some(page), w, h, bgra, unit_w });
+}
+
+/// Ausschnitt (Rahmen) erkennen; liefert den Text als `Output::CopyText` (leer = nichts erkannt).
+pub fn spawn_copy(sink: Sink, doc: DocId, w: u32, h: u32, bgra: Vec<u8>) {
+    queue(Job { sink, doc, page: None, w, h, bgra, unit_w: w as f32 });
+}
+
+fn queue(job: Job) {
     static QUEUE: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
     let q = QUEUE.get_or_init(|| {
         let (tx, rx) = channel::<Job>();
@@ -43,22 +53,29 @@ pub fn spawn(sink: Sink, doc: DocId, page: usize, w: u32, h: u32, bgra: Vec<u8>,
             }
             let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok();
             for j in rx {
-                let layer = engine.as_ref().and_then(|e| recognize(e, j.w, j.h, &j.bgra, j.unit_w).ok()).unwrap_or_default();
-                j.sink.send(Output::Layer { doc: j.doc, page: j.page, layer });
+                let strict = j.page.is_some();
+                let layer = engine.as_ref().and_then(|e| recognize(e, j.w, j.h, &j.bgra, j.unit_w, strict).ok()).unwrap_or_default();
+                match j.page {
+                    Some(page) => j.sink.send(Output::Layer { doc: j.doc, page, layer }),
+                    None => j.sink.send(Output::CopyText { doc: j.doc, text: layer.text(0, usize::MAX).trim().to_string() }),
+                }
             }
         });
         Mutex::new(tx)
     });
     if let Ok(tx) = q.lock() {
-        let _ = tx.send(Job { sink, doc, page, w, h, bgra, unit_w });
+        let _ = tx.send(job);
     }
 }
 
-fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32) -> windows::core::Result<TextLayer> {
+/// `strict`: Bruchstücke ohne echtes Wort verwerfen (ganze Fotos); ein gezogener Rahmen zeigt
+/// dagegen gewollt auf Text und nimmt auch kurze Wörter.
+fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32, strict: bool) -> windows::core::Result<TextLayer> {
     let max = OcrEngine::MaxImageDimension().unwrap_or(OCR_PX).max(1);
     let (w, h, px) = shrink(w, h, bgra, max);
-    // Kleine Bilder (Bildschirmausschnitte) doppelt so groß: kleine Schrift wird sonst schlecht erkannt.
+    // Kleine Bilder (Bildschirmausschnitte) größer: kleine Schrift wird sonst schlecht erkannt.
     let (w, h, px) = if w.max(h) < 1200 && w.max(h) * 2 <= max { double(w, h, &px) } else { (w, h, px) };
+    let (w, h, px) = if w.max(h) < 600 && w.max(h) * 2 <= max { double(w, h, &px) } else { (w, h, px) };
     let writer = DataWriter::new()?;
     writer.WriteBytes(&px)?;
     let bmp = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
@@ -78,7 +95,7 @@ fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32) -> wi
             words.push(word.Text()?.to_string_lossy());
         }
     }
-    if !plausible(&words) {
+    if strict && !plausible(&words) || !strict && !words.iter().any(|w| w.chars().filter(|c| c.is_alphanumeric()).count() >= 2) {
         return Ok(layer);
     }
     for line in result.Lines()? {

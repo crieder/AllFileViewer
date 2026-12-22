@@ -69,7 +69,7 @@ Upload-Feld einer Webseite („Dateien hierher ziehen“).
 | Pos1 / Ende | Anfang / Ende der Datei |
 | F11 | Vollbild |
 | Strg+L | zurück zur letzten Stelle der vorigen Sitzung |
-| Esc | Markierung aufheben; sonst beenden (die Stelle wird gespeichert); in der Mehrfachansicht zurück zu einer Seite |
+| Esc | Aus einem angeklickten Office-Dokument zurück zum Viewer; Markierung aufheben; in der Mehrfachansicht zurück zu einer Seite; sonst zeigt das erste Esc einen Hinweis und ein zweites beendet (die Stelle wird gespeichert) |
 | Ziehen mit der mittleren Maustaste | verschieben (immer); ein vergrößertes Foto auch durch Ziehen |
 
 Nachbardateien werden im Hintergrund vorgeladen; PDFs erscheinen erst grob, gleich danach scharf.
@@ -170,7 +170,7 @@ Nach dem Kopieren und nach der Texterkennung blitzt das Bild kurz auf und ein le
 
 ## 6. Updates
 
-Die installierte Fassung sieht höchstens einmal am Tag nach, ob es eine neue Version gibt, und zwar erst, wenn nach
+Die installierte Fassung sieht höchstens einmal je Stunde nach, ob es eine neue Version gibt, und zwar erst, wenn nach
 dem Start bzw. dem Öffnen einer Datei alles fertig geladen ist. Gibt es eine, lädt sie AllFileViewer im Hintergrund,
 prüft die Signatur und meldet in der Statuszeile „Update … ist geladen“. Beim Beenden fragt ein Dialog
 **Update auf … installieren?** mit den Neuerungen: **Jetzt installieren** aktualisiert nach dem Schließen,

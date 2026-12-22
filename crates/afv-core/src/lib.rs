@@ -49,6 +49,7 @@ pub mod archive;
 pub mod cad;
 pub mod formats;
 pub mod grid;
+pub mod ics;
 pub mod jxl;
 pub mod keys;
 pub mod mesh;

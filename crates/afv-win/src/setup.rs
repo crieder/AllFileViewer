@@ -231,8 +231,12 @@ pub fn is_default_for(ext: &str) -> bool {
     user_choice(ext).is_some_and(|p| is_ours(ext, &p))
 }
 
+/// Gewählte App der Endung; neuere Windows-11-Versionen führen sie unter `UserChoiceLatest`.
 fn user_choice(ext: &str) -> Option<String> {
-    read_str(&format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}\UserChoice"), "ProgId")
+    let base = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
+    read_str(&format!(r"{base}\UserChoiceLatest\ProgId"), "ProgId")
+        .or_else(|| read_str(&format!(r"{base}\UserChoiceLatest"), "ProgId"))
+        .or_else(|| read_str(&format!(r"{base}\UserChoice"), "ProgId"))
 }
 
 fn is_ours(ext: &str, progid: &str) -> bool {
@@ -385,6 +389,10 @@ fn read_str(path: &str, name: &str) -> Option<String> {
         RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(path), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut size))
     };
     (r == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&buf[..(size as usize / 2).saturating_sub(1)]))
+}
+
+pub(crate) fn set_setting_dword(name: &str, value: u32) -> Result<(), String> {
+    set_dword(APP_KEY, name, value)
 }
 
 pub(crate) fn set_setting_str(name: &str, value: &str) -> Result<(), String> {

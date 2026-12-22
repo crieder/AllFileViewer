@@ -369,6 +369,26 @@ impl Player {
         }
     }
 
+    /// An die Stelle `secs` springen (auch nach dem Ende).
+    pub fn seek(&self, secs: f64) {
+        unsafe {
+            let _ = self.engine.SetCurrentTime(secs);
+        }
+    }
+
+    /// Wiedergabegeschwindigkeit (1 = normal).
+    pub fn rate(&self) -> f64 {
+        let r = unsafe { self.engine.GetPlaybackRate() };
+        if r.is_finite() && r > 0.0 { r } else { 1.0 }
+    }
+
+    pub fn set_rate(&self, r: f64) {
+        unsafe {
+            let _ = self.engine.SetDefaultPlaybackRate(r);
+            let _ = self.engine.SetPlaybackRate(r);
+        }
+    }
+
     pub fn ended(&self) -> bool {
         unsafe { self.engine.IsEnded().as_bool() }
     }

@@ -20,6 +20,8 @@ pub(crate) enum StatusBtn {
     Menu,
     ZoomOut,
     ZoomIn,
+    /// Kalenderdatei: in den Kalender übernehmen (Standardprogramm der Endung).
+    Calendar,
 }
 
 #[derive(Default)]
@@ -107,6 +109,21 @@ impl App {
             self.status.hits.push((b, r));
             right -= w + 4.0 * u;
         }
+        // Kalenderdatei: „In Kalender übernehmen“ (öffnet das Standardprogramm, z. B. Outlook).
+        if self.is_calendar() && self.vw >= 400.0 * u {
+            let word = "In Kalender übernehmen";
+            let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
+            let w = 8.0 * u + 12.0 * u + if words { 6.0 * u + tw } else { 0.0 } + 8.0 * u;
+            let r = [right - w, by, w, bh];
+            gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, if self.status.hover == Some(StatusBtn::Calendar) { ACCENT } else { HOVER }, 1.0);
+            let ink = if self.status.hover == Some(StatusBtn::Calendar) { ON_ACCENT } else { TEXT };
+            gpu.label("\u{E787}", rect(r[0] + 8.0 * u, by, 12.0 * u, bh), ink, 1.0, glyph);
+            if words {
+                gpu.label(word, rect(r[0] + 26.0 * u, by, tw + 2.0 * u, bh), ink, 1.0, small);
+            }
+            self.status.hits.push((StatusBtn::Calendar, r));
+            right -= w + 4.0 * u;
+        }
         // Zoom − und + (nur mit Ansicht, ab 400 px).
         if self.view.is_some() && self.grid_mode().is_none() && self.vw >= 400.0 * u {
             right -= 4.0 * u;
@@ -144,6 +161,7 @@ impl App {
             Some(StatusBtn::Next) => Some("Nächste Datei (→)"),
             Some(StatusBtn::ZoomIn) => Some("Vergrößern (+)"),
             Some(StatusBtn::ZoomOut) => Some("Verkleinern (−)"),
+            Some(StatusBtn::Calendar) => Some("Mit dem Kalenderprogramm öffnen (Enter)"),
             _ => None,
         };
         match (self.toast.as_ref().or(failed.as_ref()), hint) {
@@ -160,6 +178,13 @@ impl App {
                 gpu.label(&idle, rect(x, y, w, h), MUTED, 1.0, small);
             }
         }
+    }
+
+    /// Wird eine Kalenderdatei angezeigt?
+    fn is_calendar(&self) -> bool {
+        self.cur()
+            .and_then(|d| d.path.extension())
+            .is_some_and(|e| ["ics", "ical", "ifb"].iter().any(|c| e.eq_ignore_ascii_case(c)))
     }
 
     /// Ruhetext: Seite und Zoom.
@@ -243,6 +268,7 @@ impl App {
             Some(StatusBtn::Help) => self.toggle_help(),
             Some(StatusBtn::ZoomIn) => self.zoom_center(1.25),
             Some(StatusBtn::ZoomOut) => self.zoom_center(0.8),
+            Some(StatusBtn::Calendar) => self.edit(),
             Some(StatusBtn::Menu) => {
                 if let Some((_, r)) = self.status.hits.iter().find(|(b, _)| *b == StatusBtn::Menu) {
                     let mut pt = POINT { x: (r[0] + r[2]) as i32, y: r[1] as i32 };

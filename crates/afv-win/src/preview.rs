@@ -60,7 +60,10 @@ impl IPreviewHandlerFrame_Impl for Frame_Impl {
         if m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN {
             unsafe {
                 let main = HWND(self.main as *mut _);
-                let _ = PostMessageW(Some(main), m.message, m.wParam, m.lParam);
+                // ESC im Dokument führt nur aus dem Dokument heraus (zurück zum Viewer), beendet nicht.
+                if m.wParam.0 as u16 != VK_ESCAPE.0 {
+                    let _ = PostMessageW(Some(main), m.message, m.wParam, m.lParam);
+                }
                 let _ = SetFocus(Some(main));
             }
         }

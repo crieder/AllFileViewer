@@ -47,6 +47,8 @@ pub(super) struct Selection {
     crop: Option<[f32; 4]>,
     /// Seiten, für die die Texterkennung schon angefordert ist.
     ocr: HashSet<usize>,
+    /// Die nächsten Kopier-Pixel (Rahmen) gehen an die Texterkennung statt in die Zwischenablage.
+    ocr_copy: bool,
 }
 
 /// Höchstens so viele Seiten werden fürs Kopieren erst noch erkannt (Strg+A in einem langen Scan).
@@ -202,6 +204,21 @@ impl App {
         self.sel_sync();
         self.sel.extract = None;
         let Some(kind) = self.cur().map(|d| d.kind) else { return };
+        // Rahmen gezogen: nur den Ausschnitt erkennen (in voller Auflösung) und gleich kopieren.
+        if let Some(Sel::Rect { page, a, b }) = self.sel.sel {
+            let f = Sel::frac(a, b);
+            if has_rect(kind) && f[2] > 0.002 && f[3] > 0.002 {
+                self.sel.crop = Some(f);
+                self.sel.ocr_copy = true;
+                self.copy_page(page, Some(f));
+                return self.toast("Texterkennung läuft …");
+            }
+        }
+        // Text markiert: genau diesen kopieren.
+        if matches!(self.sel.sel, Some(Sel::Text { anchor, focus }) if anchor != focus) {
+            self.copy_selection();
+            return;
+        }
         let Some(page) = self.view.as_ref().map(|v| v.current_page()) else { return };
         if !texty(kind) {
             return self.toast("Hier gibt es keinen Text zum Erkennen.");
@@ -218,7 +235,14 @@ impl App {
         if !matches!(self.sel.sel, Some(Sel::Text { .. })) || !self.copy_selection() {
             self.sel.sel = None;
             self.toast("Kein Text gefunden.");
+        } else {
+            self.ocr_hint();
         }
+    }
+
+    /// Gehören die gerade gelieferten Kopier-Pixel der Texterkennung eines Rahmens?
+    pub(super) fn take_ocr_copy(&mut self) -> bool {
+        std::mem::take(&mut self.sel.ocr_copy)
     }
 
     /// Mausbewegung ohne gedrückte Taste: Textebene der Seite darunter vorab holen.

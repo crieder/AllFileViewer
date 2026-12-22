@@ -13,6 +13,10 @@ use afv_core::keys;
 
 pub const TIMER_TOAST: usize = 2;
 pub const TIMER_UPDATE: usize = 3;
+/// Strg+D: Sekundentakt, bis die Standard-App gesetzt ist (Assistent).
+pub const TIMER_DEFAULT: usize = 5;
+/// So lange wartet der Assistent auf die Einstellung.
+const DEFAULT_WAIT: std::time::Duration = std::time::Duration::from_secs(300);
 const TOAST_TIME: u32 = 4000;
 const ERROR_TIME: u32 = 10_000;
 /// Größte Pixelzahl beim Kopieren eines Bildes in die Zwischenablage.
@@ -53,6 +57,9 @@ const CMD_UPDATE: usize = 21;
 const CMD_EXTRACT: usize = 22;
 const CMD_NEW_WINDOW: usize = 23;
 const CMD_NAV: usize = 24;
+const CMD_OCR_HINT: usize = 25;
+/// Einstellung: Hinweis nach der Texterkennung ohne Rahmen (0 = aus).
+const OCR_HINT_SETTING: &str = "TexterkennungHinweis";
 /// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
 const CMD_HANDLER: usize = 200;
 /// Rasteransicht: `CMD_GRID + Taste` (1 = Einzelansicht, 16 = 4 × 4 ohne eigene Taste).
@@ -218,12 +225,17 @@ impl App {
         }
     }
 
-    /// Strg+D: Viewer als Kandidat für die Endung der aktuellen Datei bereitstellen (nur HKCU) und
-    /// die Seite „Standard-Apps → AllFileViewer“ öffnen. Windows 10/11 lassen den Standard nur dort
-    /// ändern; der Auswahldialog (SHOpenWithDialog) setzt ihn nicht mehr.
+    /// Datei für Strg+D: die angezeigte, im Startfenster die zuletzt angesehene.
+    pub(super) fn default_target(&self) -> Option<PathBuf> {
+        self.cur_path().or_else(|| self.store.current().map(|c| c.path.clone()).filter(|p| p.exists()))
+    }
+
+    /// Strg+D: Viewer als Kandidat für die Endung bereitstellen (nur HKCU) und den Windows-Dialog
+    /// „Standard-App für .… auswählen“ zeigen (wie Adobe). Setzt der Benutzer dort den Viewer nicht,
+    /// öffnet sich „Standard-Apps → AllFileViewer“ und ein Assistent wartet, bis es erledigt ist.
     pub(super) fn make_default(&mut self) {
-        // Ohne Datei (Startfenster): die Seite „Standard-Apps“ von Windows.
-        let Some(p) = self.cur_path() else {
+        // Ohne Datei: die Seite „Standard-Apps“ von Windows.
+        let Some(p) = self.default_target() else {
             crate::setup::open_default_apps();
             return;
         };
@@ -239,8 +251,42 @@ impl App {
             self.toast(format!("{} ist schon Standard für .{ext}.", afv_core::PRODUCT_NAME));
             return;
         }
+        actions::choose_default(self.hwnd, &p);
+        self.dirty = true;
+        if crate::setup::is_default_for(&ext) {
+            self.copied(format!("{} ist jetzt Standard für .{ext}.", afv_core::PRODUCT_NAME));
+            return;
+        }
         crate::setup::open_default_apps();
-        self.toast(format!("In den Einstellungen bei .{ext} {} wählen.", afv_core::PRODUCT_NAME));
+        self.default_wait = Some((ext.clone(), Instant::now()));
+        unsafe {
+            SetTimer(Some(self.hwnd), TIMER_DEFAULT, 1000, None);
+        }
+        self.show_toast(
+            format!("Bei .{ext} „{}“ wählen und „Standard festlegen“ – die Meldung kommt, sobald es geklappt hat.", afv_core::PRODUCT_NAME),
+            false,
+            30_000,
+        );
+    }
+
+    /// Assistent nach Strg+D: gesetzt? Dann melden und das Fenster nach vorne holen.
+    pub(super) fn default_tick(&mut self) {
+        let done = self.default_wait.as_ref().map(|(ext, t0)| (crate::setup::is_default_for(ext), t0.elapsed() > DEFAULT_WAIT));
+        match done {
+            Some((false, false)) => return,
+            Some((true, _)) => {
+                let ext = self.default_wait.as_ref().map(|(e, _)| e.clone()).unwrap_or_default();
+                self.copied(format!("Geschafft: {} ist jetzt Standard für .{ext}.", afv_core::PRODUCT_NAME));
+                unsafe {
+                    let _ = SetForegroundWindow(self.hwnd);
+                }
+            }
+            _ => {}
+        }
+        self.default_wait = None;
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_DEFAULT);
+        }
     }
 
     pub(super) fn rotate(&mut self, quarter: i32) {
@@ -364,7 +410,17 @@ impl App {
 
     pub(super) fn copy_ready(&mut self, doc: DocId, w: u32, h: u32, data: Vec<u8>) {
         let Some(p) = self.docs.iter().find(|d| d.id == doc).map(|d| d.path.clone()) else { return };
+        let ocr = self.take_ocr_copy();
         let (w, h, data, cropped) = self.crop_copy(w, h, data);
+        // Texterkennung im Rahmen: der Text kommt als CopyText und wird dann kopiert.
+        if ocr {
+            if data.is_empty() {
+                self.toast_error("Texterkennung fehlgeschlagen");
+            } else {
+                crate::ocr::spawn_copy(self.sink.clone(), doc, w, h, data);
+            }
+            return;
+        }
         // Leere Pixel: Dekodieren ist fehlgeschlagen. Ein Ausschnitt kommt ohne die Datei.
         let file = (!cropped).then_some(p.as_path());
         let ok = !data.is_empty() && actions::copy_to_clipboard(self.hwnd, file, Some((w, h, &data)));
@@ -372,6 +428,23 @@ impl App {
             self.copied(if cropped { "Ausschnitt kopiert" } else { "Kopiert" });
         } else {
             self.toast_error("Kopieren fehlgeschlagen");
+        }
+    }
+
+    /// Nach der Texterkennung ohne Rahmen: Hinweis, dass der ganze Text der Seite kopiert wurde
+    /// (abschaltbar im Dialog und unter Menü › Einstellungen).
+    pub(super) fn ocr_hint(&mut self) {
+        if crate::setup::setting_dword(OCR_HINT_SETTING) == Some(0) {
+            return;
+        }
+        self.dirty = true;
+        if actions::hint_dialog(
+            self.hwnd,
+            "Ganzer Text kopiert",
+            "Es war kein Bereich markiert: Der gesamte Text der Seite ist jetzt in der Zwischenablage.\n\n\
+             Nur einen Teil erkennen: vorher mit der Maus einen Rahmen um den Bereich ziehen, dann Strg+Umschalt+T.",
+        ) {
+            let _ = crate::setup::set_setting_dword(OCR_HINT_SETTING, 0);
         }
     }
 
@@ -548,6 +621,10 @@ impl App {
             Item::sep(),
             Item::new(CMD_DEFAULT, if ext.is_empty() { "Als Standard festlegen …".to_string() } else { format!("Für .{ext} als Standard festlegen …") }, key(CMD_DEFAULT)),
             Item::sep(),
+            Item::sub(
+                "Einstellungen",
+                vec![Item::new(CMD_OCR_HINT, "Hinweis bei Texterkennung ohne Rahmen", "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0))],
+            ),
             Item::new(CMD_UPDATE, "Nach Updates suchen", key(CMD_UPDATE)),
             Item::new(CMD_HELP, "Hilfe …", key(CMD_HELP)),
         ];
@@ -561,6 +638,10 @@ impl App {
             CMD_EDIT => self.edit(),
             CMD_NEW_WINDOW => self.new_window(),
             CMD_EXTRACT => self.extract_text(),
+            CMD_OCR_HINT => {
+                let on = crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0);
+                let _ = crate::setup::set_setting_dword(OCR_HINT_SETTING, u32::from(!on));
+            }
             c if (CMD_HANDLER..CMD_HANDLER + handlers.len()).contains(&c) => {
                 if let Some(p) = self.cur_path() {
                     if !actions::open_with_handler(&handlers[c - CMD_HANDLER].1, &p) {

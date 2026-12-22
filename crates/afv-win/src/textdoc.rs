@@ -280,8 +280,19 @@ pub fn load(path: &std::path::Path, markdown: bool) -> std::result::Result<TextD
     std::fs::File::open(path)
         .and_then(|f| f.take(afv_core::text::MAX_BYTES as u64).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
-    let text = afv_core::text::decode(&bytes);
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("txt");
-    let rich = if markdown { afv_core::text::markdown(&text) } else { afv_core::text::code(&text, ext) };
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("txt").to_ascii_lowercase();
+    // Binärdaten mit Textendung (z. B. verschlüsselte .cfg-Sicherungen): Hexansicht statt Zeichensalat.
+    let rich = if !markdown && afv_core::text::is_binary(&bytes) {
+        let total = std::fs::metadata(path).map_or(bytes.len() as u64, |m| m.len());
+        afv_core::text::hexdump(&bytes, total)
+    } else {
+        let text = afv_core::text::decode(&bytes);
+        let calendar = matches!(ext.as_str(), "ics" | "ical" | "ifb").then(|| afv_core::ics::render(&text)).flatten();
+        match calendar {
+            Some(c) => c,
+            None if markdown => afv_core::text::markdown(&text),
+            None => afv_core::text::code(&text, &ext),
+        }
+    };
     TextDoc::new(rich).map_err(|e| e.message().to_string())
 }

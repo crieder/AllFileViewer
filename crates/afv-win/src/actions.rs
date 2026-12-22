@@ -73,6 +73,20 @@ pub fn open_with(hwnd: HWND, path: &Path) {
     }
 }
 
+/// Windows-Dialog „Standard-App für .… auswählen“: was der Benutzer dort festlegt, gilt als
+/// Standard (Windows erlaubt Programmen nicht, das selbst zu setzen).
+pub fn choose_default(hwnd: HWND, path: &Path) {
+    let file = HSTRING::from(path.as_os_str());
+    let info = OPENASINFO {
+        pcszFile: PCWSTR(file.as_ptr()),
+        pcszClass: PCWSTR::null(),
+        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_FORCE_REGISTRATION,
+    };
+    unsafe {
+        let _ = SHOpenWithDialog(Some(hwnd), &info);
+    }
+}
+
 pub fn show_in_explorer(hwnd: HWND, path: &Path) {
     let params = HSTRING::from(format!("/select,\"{}\"", path.display()));
     exec(hwnd, w!("open"), &HSTRING::from("explorer.exe"), Some(&params), 0);
@@ -325,4 +339,26 @@ pub fn click_sound() {
     unsafe {
         let _ = PlaySoundW(PCWSTR(w.as_ptr()), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     }
+}
+
+/// Hinweisfenster mit „Nicht mehr anzeigen“. true = Haken gesetzt.
+pub fn hint_dialog(hwnd: HWND, main: &str, text: &str) -> bool {
+    use windows::Win32::UI::Controls::*;
+    let Ok(f) = crate::dialog::load() else { return false };
+    let (title, main, text) = (HSTRING::from(afv_core::PRODUCT_NAME), HSTRING::from(main), HSTRING::from(text));
+    let check = w!("Diesen Hinweis nicht mehr anzeigen");
+    let cfg = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: hwnd,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwCommonButtons: TDCBF_OK_BUTTON,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
+        pszVerificationText: check,
+        ..Default::default()
+    };
+    let mut checked = BOOL(0);
+    unsafe { f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), &mut checked) }.is_ok() && checked.as_bool()
 }

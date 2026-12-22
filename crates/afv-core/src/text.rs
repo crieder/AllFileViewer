@@ -44,7 +44,7 @@ pub struct Para {
 }
 
 impl Para {
-    fn new(font: Font, size: f32) -> Para {
+    pub(crate) fn new(font: Font, size: f32) -> Para {
         Para { text: String::new(), spans: Vec::new(), font, size, indent: 0.0, space_before: 0.0, fill: None, rule: false, cont: false }
     }
 }
@@ -58,7 +58,7 @@ pub struct RichText {
 }
 
 impl RichText {
-    fn plain(paras: Vec<Para>, wrap: bool) -> RichText {
+    pub(crate) fn plain(paras: Vec<Para>, wrap: bool) -> RichText {
         RichText { paras, wrap, colors: None }
     }
 
@@ -119,12 +119,86 @@ pub fn decode(bytes: &[u8]) -> String {
     if let Some(b) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         return utf16(b, false);
     }
+    if let Some(le) = utf16_guess(bytes) {
+        return utf16(bytes, le);
+    }
     match std::str::from_utf8(bytes) {
         Ok(s) => s.to_owned(),
         // Am Ende abgeschnittenes UTF-8-Zeichen ist kein Grund für Latin-1.
         Err(e) if e.error_len().is_none() => String::from_utf8_lossy(&bytes[..e.valid_up_to()]).into_owned(),
         Err(_) => bytes.iter().map(|&b| cp1252(b)).collect(),
     }
+}
+
+/// UTF-16 ohne BOM (Windows-Exporte): fast jedes zweite Byte ist 0. Some(true) = Little Endian.
+fn utf16_guess(bytes: &[u8]) -> Option<bool> {
+    let head = &bytes[..bytes.len().min(4096) & !1];
+    if head.len() < 4 {
+        return None;
+    }
+    let pairs = head.len() / 2;
+    let even = head.iter().step_by(2).filter(|&&b| b == 0).count();
+    let odd = head.iter().skip(1).step_by(2).filter(|&&b| b == 0).count();
+    if odd * 10 > pairs * 4 && even * 20 < pairs {
+        Some(true)
+    } else if even * 10 > pairs * 4 && odd * 20 < pairs {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Keine Textdatei: NUL-Bytes oder viele Steuerzeichen am Anfang (verschlüsselte oder gepackte
+/// Daten, auch mit Textendung wie .cfg). Dateien mit BOM und UTF-16 ohne BOM sind Text.
+pub fn is_binary(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(8192)];
+    if head.is_empty() || head.starts_with(&[0xEF, 0xBB, 0xBF]) || head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
+        return false;
+    }
+    if utf16_guess(head).is_some() {
+        return false;
+    }
+    let ctrl = head.iter().filter(|&&b| b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0C | 0x1A)).count();
+    head.contains(&0) || ctrl * 20 > head.len()
+}
+
+/// So viel einer Binärdatei zeigt die Hexansicht.
+pub const HEX_MAX: usize = 1024 * 1024;
+
+/// Hexansicht einer Binärdatei: Versatz, 16 Bytes hexadezimal, dieselben als Zeichen. `total`:
+/// Dateigröße (für den Hinweis, wenn nur der Anfang gezeigt wird).
+pub fn hexdump(bytes: &[u8], total: u64) -> RichText {
+    let shown = &bytes[..bytes.len().min(HEX_MAX)];
+    let mut paras = Vec::with_capacity(shown.len() / 16 + 2);
+    let mut head = Para::new(Font::Mono, CODE_SIZE);
+    head.text = if (shown.len() as u64) < total {
+        format!("Binärdatei – Hexansicht der ersten {} von {} Bytes", shown.len(), total)
+    } else {
+        format!("Binärdatei – Hexansicht ({total} Bytes)")
+    };
+    head.spans.push(Span { start: 0, end: head.text.len(), color: INK, bold: true, italic: false, mono: true });
+    paras.push(head);
+    for (i, chunk) in shown.chunks(16).enumerate() {
+        let mut t = format!("{:08X}  ", i * 16);
+        for k in 0..16 {
+            if k == 8 {
+                t.push(' ');
+            }
+            match chunk.get(k) {
+                Some(b) => t.push_str(&format!("{b:02X} ")),
+                None => t.push_str("   "),
+            }
+        }
+        let chars = t.len() + 1;
+        t.push(' ');
+        t.extend(chunk.iter().map(|&b| if (0x20..0x7F).contains(&b) { b as char } else { '·' }));
+        let mut p = Para::new(Font::Mono, CODE_SIZE);
+        p.spans.push(Span { start: 0, end: 8, color: MUTED, bold: false, italic: false, mono: true });
+        p.spans.push(Span { start: chars, end: t.len(), color: MUTED, bold: false, italic: false, mono: true });
+        p.text = t;
+        paras.push(p);
+    }
+    RichText::plain(paras, false)
 }
 
 fn cp1252(b: u8) -> char {
@@ -369,10 +443,10 @@ pub fn pretty_xml(s: &str) -> Option<String> {
 // Markdown
 
 const LINK: u32 = 0x0969da;
-const MUTED: u32 = 0x59636e;
+pub(crate) const MUTED: u32 = 0x59636e;
 const CODE_INLINE: u32 = 0x8250df;
 const CODE_FILL: u32 = 0xf6f8fa;
-const BODY: f32 = 15.0;
+pub(crate) const BODY: f32 = 15.0;
 
 struct Md {
     paras: Vec<Para>,
@@ -605,6 +679,19 @@ mod tests {
         assert_eq!(decode(b"\xEF\xBB\xBFgr\xC3\xBC\xC3\x9F"), "grüß");
         assert_eq!(decode(b"gr\xFC\xDF \x80"), "grüß €");
         assert_eq!(decode(&[0xFF, 0xFE, b'h', 0, b'i', 0]), "hi");
+        assert_eq!(decode(&[b'a', 0, b'b', 0, b'c', 0, b'd', 0]), "abcd");
+    }
+
+    #[test]
+    fn binary_detection_and_hex() {
+        assert!(!is_binary(b"key=value\r\n# Kommentar\tmit Tab\n"));
+        assert!(!is_binary(&[b'a', 0, b'b', 0, b'c', 0, b'd', 0]));
+        assert!(!is_binary(b"\xEF\xBB\xBFgr\xC3\xBC\xC3\x9F"));
+        assert!(is_binary(&[0x1f, 0x8b, 0x08, 0x00, 0x12, 0x34, 0x00, 0x03]));
+        let h = hexdump(b"ABC\x00\x01", 5);
+        assert_eq!(h.paras.len(), 2);
+        assert!(h.paras[1].text.starts_with("00000000  41 42 43 00 01 "));
+        assert!(h.paras[1].text.ends_with(" ABC··"));
     }
 
     #[test]

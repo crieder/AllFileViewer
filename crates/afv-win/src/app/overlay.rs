@@ -10,6 +10,8 @@ use crate::gpu::{Font, hex};
 /// Höhe des Filmstreifens bei 96 dpi.
 const STRIP_H: f32 = 112.0;
 const INFO_W: f32 = 340.0;
+/// Mindesthöhe der Dateiinformationen neben einem flachen Bild.
+const INFO_MIN_H: f32 = 560.0;
 const THUMB_PX: u32 = 192;
 /// So viele Vorschaubilder bleiben höchstens im Speicher.
 const THUMB_KEEP: usize = 400;
@@ -103,7 +105,8 @@ impl App {
         self.store_btn = Some(b);
     }
 
-    /// Dateiinformationen: rechts, so hoch wie das angezeigte Bild bzw. die Seite (mindestens 240 px).
+    /// Dateiinformationen: rechts, so hoch wie das angezeigte Bild bzw. die Seite; bei flachen oder
+    /// kleinen Bildern mindestens `INFO_MIN_H` (mittig zum Bild), damit genug Zeilen Platz haben.
     fn info_rect(&self) -> [f32; 4] {
         let (iw, vh) = (self.info_w(), self.view_h());
         let (mut y0, mut y1) = (0.0, vh);
@@ -111,8 +114,12 @@ impl App {
         if let Some(v) = self.view.as_ref().filter(|v| v.page_count() > 0 && self.grid_mode().is_none()) {
             let r = v.page_rect(v.current_page());
             let (t, b) = (r.y.max(0.0), (r.y + r.h).min(vh));
-            if b - t >= 240.0 * self.ui() {
+            let min = (INFO_MIN_H * self.ui()).min(vh);
+            if b - t >= min {
                 (y0, y1) = (t, b);
+            } else {
+                let top = ((t + b) / 2.0 - min / 2.0).clamp(0.0, vh - min);
+                (y0, y1) = (top, top + min);
             }
         }
         [self.vw - iw, y0, iw, y1 - y0]
@@ -380,8 +387,14 @@ impl App {
         } else {
             String::new()
         };
+        // Für die Endung der zuletzt angesehenen Datei (sonst allgemein).
+        let last_ext = if last { self.store.current().and_then(|c| c.path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())) } else { None };
+        let default_label = match last_ext {
+            Some(ext) => format!("Als Standard-App für .{ext} festlegen …"),
+            None => "Als Standard-App festlegen …".to_string(),
+        };
         let setup = if installed {
-            (StartAction::DefaultApps, "\u{E734}", "Als Standard-App festlegen …", "Strg+D")
+            (StartAction::DefaultApps, "\u{E734}", default_label.as_str(), "Strg+D")
         } else {
             (StartAction::Install, "\u{E896}", "Installieren (für diesen Benutzer)", "")
         };
@@ -516,7 +529,7 @@ impl App {
             StartAction::Open => self.pick_and_open(),
             StartAction::Last => self.open_last(),
             StartAction::Paste => self.paste(),
-            StartAction::DefaultApps => crate::setup::open_default_apps(),
+            StartAction::DefaultApps => self.make_default(),
             StartAction::Install => self.install_self(),
         }
     }

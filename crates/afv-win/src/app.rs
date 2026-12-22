@@ -53,6 +53,10 @@ const SWIPE_PAUSE: Duration = Duration::from_millis(350);
 const PDF_MAX_PX: u32 = 8192;
 /// Dauer des Aufblitzens nach dem Kopieren.
 const FLASH_SECS: f32 = 0.18;
+/// Größere Nachbardateien werden nicht vorgeladen.
+const PRELOAD_MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// Zweites ESC innerhalb dieser Zeit beendet.
+const ESC_AGAIN: Duration = Duration::from_millis(2500);
 
 struct PageBmp {
     bmp: Bitmap,
@@ -191,6 +195,13 @@ pub struct App {
     help: Option<help::Help>,
     /// Knopf des Startfensters unter der Maus.
     start_hover: Option<overlay::StartAction>,
+    /// Wiedergabeleiste: Klickflächen (beim Zeichnen gesetzt) und Ziehen am Fortschrittsbalken.
+    media_hits: std::cell::Cell<Option<MediaHits>>,
+    media_drag: bool,
+    /// Assistent „Standard-App“: Endung und Beginn des Wartens.
+    default_wait: Option<(String, Instant)>,
+    /// Erstes ESC: Zeitpunkt (ein zweites ESC kurz danach beendet).
+    esc_armed: Option<Instant>,
     pub quit: bool,
 }
 
@@ -275,6 +286,10 @@ impl App {
             store_for: None,
             mail_hits: Vec::new(),
             mail_back: None,
+            media_hits: std::cell::Cell::new(None),
+            media_drag: false,
+            default_wait: None,
+            esc_armed: None,
             quit: false,
         }
     }
@@ -345,6 +360,10 @@ impl App {
         self.preload();
         self.update_title();
         self.save_state(true);
+        // Läuft das Fenster lange, sucht es beim Öffnen einer Datei wieder nach Updates (wenn fällig).
+        if self.update.is_none() && !self.update_due {
+            self.check_update();
+        }
         self.dirty = true;
     }
 
@@ -414,12 +433,16 @@ impl App {
         id
     }
 
-    /// Nachbardateien vordekodieren, alles andere freigeben.
+    /// Je zwei Nachbardateien davor und danach vordekodieren (die nächste zuerst), alles andere
+    /// freigeben. Sehr große Dateien werden erst beim Anzeigen geladen (Speicher bleibt begrenzt).
     fn preload(&mut self) {
         let mut keep: Vec<DocId> = self.current.into_iter().collect();
         if !self.files.is_empty() {
-            for i in [self.index + 1, self.index.wrapping_sub(1)] {
-                if let Some(p) = self.files.get(i).cloned() {
+            let i = self.index;
+            for j in [i + 1, i.wrapping_sub(1), i + 2, i.wrapping_sub(2)] {
+                let Some(p) = self.files.get(j).cloned() else { continue };
+                let loaded = self.docs.iter().any(|d| shell::same_file(&d.path, &p));
+                if loaded || std::fs::metadata(&p).is_ok_and(|m| m.len() <= PRELOAD_MAX_BYTES) {
                     keep.push(self.ensure_doc(&p));
                 }
             }
@@ -475,7 +498,7 @@ impl App {
         let Some(doc) = self.cur() else { return };
         let Some(sizes) = doc.sizes.clone() else { return };
         let text = matches!(doc.kind, Kind::Text | Kind::Markdown);
-        let mut v = View::new(sizes, doc.kind.is_vector() && !text, self.view_w(), self.view_h());
+        let mut v = View::new(sizes, doc.kind.upscales() && !text, self.view_w(), self.view_h());
         let fresh = Position::new(doc.path.clone());
         let p = self.restore.take().unwrap_or(fresh);
         let page = (p.page as usize).min(v.page_count() - 1);
@@ -691,7 +714,7 @@ impl App {
         let max = self.max_px();
         let Some(d) = self.doc_mut(doc) else { return };
         let Some(sizes) = d.sizes.clone() else { return };
-        let v = View::new(sizes, d.kind.is_vector(), vw, vh);
+        let v = View::new(sizes, d.kind.upscales(), vw, vh);
         let (w, h) = page_px(&v, 0, max);
         d.want.insert(0, w);
         self.pdf.push(doc, DocJob::Render { page: 0, w, h });
@@ -908,7 +931,7 @@ impl App {
                 (Some(v), _) => {
                     draw_doc(&mut gpu, doc, v, video.as_ref());
                     if let Some(p) = self.cur_player() {
-                        draw_media(&mut gpu, doc, v, p, self.dpi / 96.0);
+                        draw_media(&mut gpu, doc, v, p, self.dpi / 96.0, &self.media_hits);
                     }
                     if let Some(hit) = self.search.as_ref().and_then(|s| s.hit.as_ref()) {
                         overlay::highlight(&gpu, v, hit, self.dpi / 72.0);
@@ -1217,6 +1240,12 @@ impl App {
                 if self.status_click(x as f32, y as f32) || self.help_click(x as f32, y as f32) || self.click(x, y) {
                     return Some(LRESULT(0));
                 }
+                if self.media_click(x as f32, y as f32) {
+                    unsafe {
+                        SetCapture(self.hwnd);
+                    }
+                    return Some(LRESULT(0));
+                }
                 self.sel.drag = Some(self.sel_down(x, y, key_down(VK_SHIFT)));
                 self.drag = Some((x, y));
                 unsafe {
@@ -1277,6 +1306,10 @@ impl App {
                     }
                 }
             }
+            WM_MOUSEMOVE if self.media_drag => {
+                let (x, _) = mouse_pos(lp);
+                self.media_seek_to(x as f32);
+            }
             WM_MOUSEMOVE => {
                 if self.drag.is_none() {
                     let (x, y) = mouse_pos(lp);
@@ -1318,6 +1351,12 @@ impl App {
                 }
             }
             WM_TIMER if wp.0 == status::TIMER_STATUS => self.status_timer(),
+            WM_LBUTTONUP if self.media_drag => {
+                self.media_drag = false;
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+            }
             WM_LBUTTONUP => {
                 let (x, y) = mouse_pos(lp);
                 self.release(x, y);
@@ -1328,6 +1367,7 @@ impl App {
                 }
             }
             WM_TIMER if wp.0 == features::TIMER_UPDATE => self.update_idle(),
+            WM_TIMER if wp.0 == features::TIMER_DEFAULT => self.default_tick(),
             // Beenden über Fenster schließen (X, Alt+F4): vorher nach einem geladenen Update fragen.
             // Schließt die Installation das Fenster (Marker in WPARAM), nicht fragen.
             WM_CLOSE if wp.0 != crate::instance::CLOSE_FOR_INSTALL => {
@@ -1359,7 +1399,13 @@ impl App {
             _ if !ctrl && self.grid_key(vk, shift) => {}
             VK_BACK | VK_LEFT if (vk == VK_BACK || key_down(VK_MENU)) && self.mail_return() => {}
             _ if ctrl && vk == VK_S => self.save_attachments(),
+            // Beenden erst mit dem zweiten ESC kurz hintereinander; das erste zeigt einen Hinweis.
+            VK_ESCAPE if !self.esc_armed.is_some_and(|t| t.elapsed() < ESC_AGAIN) => {
+                self.esc_armed = Some(Instant::now());
+                self.toast("Zum Beenden noch einmal Esc drücken");
+            }
             VK_ESCAPE => {
+                self.esc_armed = None;
                 self.save_state(true);
                 self.confirm_exit();
                 self.quit = true;
@@ -1464,6 +1510,52 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// Klick auf die Wiedergabeleiste bzw. die Wellenform. true = verbraucht.
+    fn media_click(&mut self, x: f32, y: f32) -> bool {
+        let Some(h) = self.media_hits.get().filter(|_| self.cur_player().is_some()) else { return false };
+        let inside = |r: [f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+        if inside(h.play) {
+            if let Some(p) = self.cur_player() {
+                p.toggle();
+            }
+        } else if inside(h.speed) {
+            if let Some(p) = self.cur_player() {
+                let now = p.rate();
+                let next = SPEEDS.iter().copied().find(|s| *s > now + 0.01).unwrap_or(SPEEDS[0]);
+                p.set_rate(next);
+                let label = speed_label(next);
+                self.toast(format!("Geschwindigkeit {label}"));
+            }
+        } else if inside(h.bar) {
+            self.media_drag = true;
+            self.media_seek_to(x);
+        } else if let Some(w) = h.wave.filter(|w| inside(*w) && y < h.bar[1]) {
+            self.media_seek_frac((x - w[0]) / w[2].max(1.0));
+        } else {
+            return false;
+        }
+        self.dirty = true;
+        true
+    }
+
+    /// Fortschrittsbalken gezogen bzw. geklickt: an diese Stelle springen.
+    fn media_seek_to(&mut self, x: f32) {
+        let Some(h) = self.media_hits.get() else { return };
+        let [x0, x1] = h.track;
+        if x1 > x0 {
+            self.media_seek_frac((x - x0) / (x1 - x0));
+        }
+    }
+
+    fn media_seek_frac(&mut self, f: f32) {
+        if let Some(p) = self.cur_player() {
+            if let (_, Some(d)) = p.position() {
+                p.seek(d * f.clamp(0.0, 1.0) as f64);
+            }
+        }
+        self.dirty = true;
     }
 
     fn with_view(&mut self, f: impl FnOnce(&mut View)) {
@@ -1712,25 +1804,71 @@ fn draw_doc(gpu: &mut Gpu, doc: &Doc, v: &View, video: Option<&Bitmap>) {
     }
 }
 
-/// Wiedergabe: Abspielmarke in der Wellenform, Fortschritt und Zeit unten.
-fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f32) {
+/// Klickflächen der Wiedergabeleiste (Bildschirmkoordinaten `[x, y, b, h]`).
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MediaHits {
+    pub play: [f32; 4],
+    /// Fortschrittsbalken: ganze Höhe der Leiste zum Treffen; `track` ist die Linie selbst.
+    pub bar: [f32; 4],
+    pub track: [f32; 2],
+    pub speed: [f32; 4],
+    /// Audio: Wellenform (Klick springt an die Stelle).
+    pub wave: Option<[f32; 4]>,
+}
+
+/// Wiedergabegeschwindigkeiten (Knopf schaltet weiter).
+pub(crate) const SPEEDS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// „1,5×“
+fn speed_label(r: f64) -> String {
+    format!("{}×", format!("{r}").replace('.', ","))
+}
+
+/// Wiedergabe: Abspielmarke in der Wellenform und unten eine Leiste mit Abspielen/Anhalten,
+/// Zeit, ziehbarem Fortschrittsbalken und Geschwindigkeit.
+fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f32, hits: &std::cell::Cell<Option<MediaHits>>) {
     let (pos, dur) = p.position();
     let r = v.page_rect(0);
     let frac = dur.map_or(0.0, |d| (pos / d).clamp(0.0, 1.0) as f32);
+    let mut out = MediaHits::default();
     if doc.kind == Kind::Audio && v.rotation() == 0 {
         gpu.fill(rect(r.x + r.w * frac - u, r.y, 2.0 * u, r.h), ACCENT, 1.0);
+        out.wave = Some([r.x, r.y, r.w, r.h]);
     }
     let (vw, vh) = v.viewport();
-    gpu.fill(rect(0.0, vh - 4.0 * u, vw, 4.0 * u), SURFACE, 0.85);
-    gpu.fill(rect(0.0, vh - 4.0 * u, vw * frac, 4.0 * u), ACCENT, 1.0);
-    let state = if p.playing() { "▶" } else { "⏸" };
-    let label = match dur {
-        Some(d) => format!("{state}  {} / {}", crate::media::clock(pos), crate::media::clock(d)),
-        None => format!("{state}  {}", crate::media::clock(pos)),
-    };
-    let box_r = rect(vw / 2.0 - 90.0 * u, vh - 48.0 * u, 180.0 * u, 28.0 * u);
-    gpu.fill(box_r, SURFACE, 0.85);
-    gpu.text(&label, box_r, TEXT);
+    let w = (vw - 24.0 * u).min(760.0 * u).max(240.0 * u);
+    let (bx, by, bh) = ((vw - w) / 2.0, vh - 56.0 * u, 44.0 * u);
+    gpu.round(rect(bx, by, w, bh), 10.0 * u, SURFACE, 0.92);
+    let glyph = crate::gpu::Font::new(16.0 * u).icons().center();
+    let small = crate::gpu::Font::new(12.0 * u).center();
+    // Abspielen / Anhalten
+    out.play = [bx + 6.0 * u, by + 4.0 * u, 36.0 * u, 36.0 * u];
+    let pr = out.play;
+    gpu.round(rect(pr[0], pr[1], pr[2], pr[3]), 18.0 * u, ACCENT, 1.0);
+    gpu.label(if p.playing() { "\u{E769}" } else { "\u{E768}" }, rect(pr[0], pr[1], pr[2], pr[3]), ON_ACCENT, 1.0, glyph);
+    // Zeit links und rechts vom Balken
+    let tw = 64.0 * u;
+    let t0 = bx + 48.0 * u;
+    gpu.label(&crate::media::clock(pos), rect(t0, by, tw, bh), TEXT, 1.0, small);
+    // Geschwindigkeit ganz rechts
+    out.speed = [bx + w - 56.0 * u, by + 8.0 * u, 48.0 * u, 28.0 * u];
+    let sr = out.speed;
+    gpu.round(rect(sr[0], sr[1], sr[2], sr[3]), 6.0 * u, HOVER, 1.0);
+    gpu.label(&speed_label(p.rate()), rect(sr[0], sr[1], sr[2], sr[3]), TEXT, 1.0, small);
+    let t1 = sr[0] - 4.0 * u - tw;
+    gpu.label(&dur.map_or_else(|| "–:––".into(), crate::media::clock), rect(t1, by, tw, bh), MUTED, 1.0, small);
+    // Balken mit Knopf an der Stelle
+    let (x0, x1) = (t0 + tw + 4.0 * u, t1 - 4.0 * u);
+    let ty = by + bh / 2.0;
+    if x1 > x0 {
+        gpu.round(rect(x0, ty - 2.0 * u, x1 - x0, 4.0 * u), 2.0 * u, LINE, 1.0);
+        let xp = x0 + (x1 - x0) * frac;
+        gpu.round(rect(x0, ty - 2.0 * u, xp - x0, 4.0 * u), 2.0 * u, ACCENT, 1.0);
+        gpu.round(rect(xp - 7.0 * u, ty - 7.0 * u, 14.0 * u, 14.0 * u), 7.0 * u, TEXT, 1.0);
+        out.bar = [x0 - 8.0 * u, by, x1 - x0 + 16.0 * u, bh];
+        out.track = [x0, x1];
+    }
+    hits.set(Some(out));
 }
 
 /// Ziffer 1–9 der Haupttastatur oder des Ziffernblocks.

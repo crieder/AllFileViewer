@@ -84,7 +84,7 @@ pub const KEYS: &[Group] = &[
             (&[&["Strg", "D"]], "Als Standard-App festlegen", false),
             (&[&["F1"]], "Hilfe ein- und ausblenden", false),
             (&[&["Strg", "U"]], "Nach Updates suchen", false),
-            (&[&["Esc"]], "Beenden (die Stelle wird gespeichert)", false),
+            (&[&["Esc"]], "Zweimal: beenden (die Stelle wird gespeichert)", false),
         ],
     },
 ];

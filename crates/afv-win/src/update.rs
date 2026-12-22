@@ -1,5 +1,5 @@
 //! Auto-Update: Ist nach dem Start alles geladen (erste Datei angezeigt, keine Arbeit mehr), holt
-//! ein Hintergrund-Thread höchstens einmal am Tag `latest.json` des Kanals. Ist eine neuere Version da,
+//! ein Hintergrund-Thread höchstens einmal je Stunde `latest.json` des Kanals. Ist eine neuere Version da,
 //! lädt er das Paket still, prüft es und entpackt es; beim Beenden fragt das Fenster, ob es jetzt
 //! installiert werden soll (sonst beim nächsten Beenden wieder). Strg+U sucht sofort bzw. installiert
 //! ein geladenes Update gleich.
@@ -26,8 +26,8 @@ use crate::decode::{Output, Sink};
 pub const CHANNEL_SETTING: &str = "UpdateKanal";
 pub const ENABLED_SETTING: &str = "Updates";
 const LAST_CHECK_SETTING: &str = "UpdateGeprueft";
-/// Höchstens so oft nachsehen.
-const INTERVAL: Duration = Duration::from_secs(20 * 3600);
+/// Höchstens so oft nachsehen (stündlich: ein neues Release erscheint beim nächsten Start).
+const INTERVAL: Duration = Duration::from_secs(3600);
 
 /// Öffentlicher Release-Schlüssel (P-256, X‖Y als 128 Hexziffern). Leer: Auto-Update aus, bis der
 /// Schlüssel erzeugt ist (tools/update-schluessel.ps1; der private Teil liegt nur im GitHub-Secret).
