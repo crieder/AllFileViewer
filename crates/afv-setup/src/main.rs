@@ -1,12 +1,13 @@
-//! Setup: `<Produkt>-<Version>-setup.exe` ist die Exe mit angehängtem Paket (dieselbe ZIP wie beim
-//! Auto-Update) und einem Schluss aus Länge und Kennung (tools/release.py). Heißt die Exe „…setup…“
-//! und trägt sie ein Paket, führt sie in einem Aufgabendialog durch die Installation (Willkommen mit
-//! Lizenz, Fortschritt, Fertig mit „jetzt starten“), statt den Viewer zu öffnen. Bei jedem anderen
-//! Namen wird nichts gelesen: der normale Start kostet das nichts.
-//!
-//! Installiert wird wie bisher mit `--install --still` der entpackten Exe (siehe `setup`): pro
-//! Benutzer, ohne Adminrechte, Startmenü, „Installierte Apps“, Dateitypen. `/S` installiert ohne
-//! Fenster (Verteilung per Skript); Rückgabe 0 = Erfolg.
+//! Setup-Starter: `<Produkt>-<Version>-setup.exe` ist diese kleine Exe mit angehängtem Paket
+//! (dieselbe ZIP wie beim Auto-Update) und einem Schluss aus Länge und Kennung (tools/release.py).
+//! Ein Aufgabendialog führt durch die Installation (Willkommen mit Lizenz, Fortschritt, Fertig mit
+//! „jetzt starten“). Installiert wird mit `--install --still` der entpackten Viewer-Exe: pro Benutzer,
+//! ohne Adminrechte, Startmenü, „Installierte Apps“, Dateitypen. `/S` installiert ohne Fenster
+//! (Verteilung per Skript); Rückgabe 0 = Erfolg.
+#![windows_subsystem = "windows"]
+
+#[path = "../../afv-win/src/dialog.rs"]
+mod dialog;
 
 use std::cell::{Cell, RefCell};
 use std::fs::File;
@@ -18,16 +19,32 @@ use afv_core::{EXE_NAME, PRODUCT_NAME, VERSION};
 use windows::Win32::Foundation::{HWND, LPARAM, S_FALSE, S_OK, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::*;
-use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, MB_OK, MessageBoxW, SendMessageW};
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, MB_ICONERROR, MB_OK, MessageBoxW, SendMessageW};
 use windows::core::{BOOL, HRESULT, HSTRING, PCWSTR};
 
 /// Kennung am Dateiende (davor die Länge des Pakets, u64 LE).
 const MAGIC: &[u8; 8] = b"AFVSETUP";
 const ID_INSTALL: i32 = 100;
 const ID_DONE: i32 = 101;
+/// Breite aller Seiten (Dialogeinheiten): das Fenster springt beim Wechsel nicht.
+const WIDTH: u32 = 300;
+const LICENSE: &str = include_str!("../../../LICENSE");
 
-/// Läuft die Exe als Setup? Dann installieren und mit dem Rückgabewert enden.
-pub fn run() -> Option<i32> {
+fn main() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let code = run().unwrap_or_else(|| {
+        let text = HSTRING::from(format!("{PRODUCT_NAME}: Das Setup ist unvollständig (Paket fehlt). Bitte neu herunterladen."));
+        unsafe { MessageBoxW(None, &text, &HSTRING::from(PRODUCT_NAME), MB_OK | MB_ICONERROR) };
+        2
+    });
+    std::process::exit(code);
+}
+
+/// Installieren; None = kein Paket angehängt.
+fn run() -> Option<i32> {
     let data = payload()?;
     let silent = std::env::args_os().skip(1).any(|a| a.eq_ignore_ascii_case("/S") || a == "--still");
     if silent {
@@ -49,12 +66,9 @@ pub fn run() -> Option<i32> {
     })
 }
 
-/// Angehängtes Paket, nur bei einer Exe mit „setup“ im Namen.
+/// Angehängtes Paket.
 fn payload() -> Option<Vec<u8>> {
     let exe = std::env::current_exe().ok()?;
-    if !exe.file_name()?.to_string_lossy().to_lowercase().contains("setup") {
-        return None;
-    }
     let mut f = File::open(&exe).ok()?;
     let len = f.metadata().ok()?.len();
     f.seek(SeekFrom::End(-16)).ok()?;
@@ -84,14 +98,14 @@ fn install(data: &[u8]) -> Result<(), String> {
         let files = afv_core::archive::extract_all(&zip, &dir.join("neu"))?;
         let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(EXE_NAME))).ok_or("Programm fehlt im Paket")?;
         let ok = std::process::Command::new(exe).args(["--install", "--still"]).status().map_err(|e| e.to_string())?.success();
-        if ok { Ok(()) } else { Err(crate::setup::take_error().unwrap_or_else(|| "Installation fehlgeschlagen".into())) }
+        if ok { Ok(()) } else { Err(afv_core::take_setup_error().unwrap_or_else(|| "Installation fehlgeschlagen".into())) }
     })();
     let _ = std::fs::remove_dir_all(&dir);
     res
 }
 
 fn installed_exe() -> PathBuf {
-    crate::setup::install_dir().join(EXE_NAME)
+    afv_core::install_dir().join(EXE_NAME)
 }
 
 struct Texts {
@@ -112,7 +126,7 @@ struct Texts {
 
 fn texts(dir: &Path, update: bool) -> Texts {
     let dir = dir.display();
-    if crate::dialog::german() {
+    if dialog::german() {
         Texts {
             title: format!("{PRODUCT_NAME} {VERSION} – Setup"),
             welcome: concat!(afv_core::product_name!(), " installieren"),
@@ -198,6 +212,7 @@ impl Wizard {
             cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
             hInstance: hinst.into(),
             dwFlags: flags | TDF_CALLBACK_TIMER,
+            cxWidth: WIDTH,
             dwCommonButtons: common,
             pszWindowTitle: title,
             // Programmsymbol aus den Ressourcen (Id 1).
@@ -223,7 +238,7 @@ impl Wizard {
     }
 
     fn welcome(&self) -> *const TASKDIALOGCONFIG {
-        let license = crate::about::LICENSE.replace('\r', "");
+        let license = LICENSE.replace('\r', "");
         self.page(
             self.t.welcome,
             &self.t.intro,
@@ -257,8 +272,8 @@ impl Wizard {
 
 /// Assistent zeigen. Ok(true) = installiert.
 fn wizard(data: &[u8]) -> Result<bool, String> {
-    let f = crate::dialog::load()?;
-    let dir = crate::setup::install_dir();
+    let f = dialog::load()?;
+    let dir = afv_core::install_dir();
     let w = Wizard {
         t: texts(&dir, installed_exe().exists()),
         data: Arc::new(data.to_vec()),

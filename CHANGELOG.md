@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.7.0] – 2026-12-22
+
+### Deutsch
+- Neues Symbol und Logo: die farbige Blende mit Stern. Das Startfenster zeigt es groß im Hintergrund, die Knöpfe liegen auf einer Karte darüber, jeweils mit ihrem Tastenkürzel (auch Strg+D für „Als Standard-App festlegen“).
+- Statuszeile unten: Hinweise und Fehler gut lesbar auf eigenem Grund, sonst Seite und Zoom; dazu ‹ › zum Blättern, die Position im Ordner, „Hilfe“ und „Menü“. Im Vollbild erscheint sie am unteren Rand.
+- Neue Hilfe (F1) als eigene Seite im Fenster: Tasten und Maus übersichtlich in Karten, unter „Über“ Version, Updates, Lizenz, Impressum und Datenschutz.
+- Eigenes dunkles Kontextmenü; die Pfeile der Untermenüs stehen bündig mit den Tastenkürzeln.
+- „Öffnen mit“ zeigt die passenden Programme direkt im Menü, wie im Explorer.
+- Ist AllFileViewer Standard-App für einen Dateityp, öffnen Enter und Doppelklick die Datei im Programm, das es vorher war.
+- Weitere Fenster: Strg+N oder ein neuer Start ohne Datei öffnet ein zusätzliches Fenster.
+- Strg+Win+C kopiert den Pfad, Strg+Win+T erkennt den Text des Bildes bzw. der Seite und kopiert ihn.
+- Updates kommen im Hintergrund: Die neue Version wird geladen, sobald alles andere fertig ist, und beim Beenden fragt AllFileViewer, ob sie jetzt installiert werden soll.
+- Das Setup ist nur noch etwa so groß wie die ZIP (eigener kleiner Setup-Starter).
+
+### English
+- New icon and logo: the colored aperture with a star. The start window shows it large in the background with the buttons on a card above it, each with its keyboard shortcut (including Ctrl+D for “set as default app”).
+- Status bar at the bottom: hints and errors clearly readable on their own background, otherwise page and zoom; plus ‹ › to browse, the position in the folder, “Hilfe” (help) and “Menü” (menu). In full screen it appears at the bottom edge.
+- New help (F1) as a page in the window: keys and mouse in clear cards; “Über” (about) has version, updates, license, legal notice and privacy.
+- Own dark context menu; submenu arrows line up with the shortcuts.
+- “Open with” lists the matching apps right in the menu, as in File Explorer.
+- If AllFileViewer is the default app for a file type, Enter and double click open the file in the app that was the default before.
+- More windows: Ctrl+N or starting again without a file opens another window.
+- Ctrl+Win+C copies the path, Ctrl+Win+T recognizes the text of the image or page and copies it.
+- Updates arrive in the background: the new version is downloaded once everything else has loaded, and on exit AllFileViewer asks whether to install it now.
+- The setup is now about the size of the ZIP (own small setup launcher).
+
 ## [1.6.0] – 2026-12-22
 
 ### Deutsch

@@ -6,14 +6,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use afv_core::pdf::Hit;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-use windows::core::PCWSTR;
 
 use super::*;
 use crate::actions;
+use afv_core::keys;
 
 pub const TIMER_TOAST: usize = 2;
-const TOAST_TIME: u32 = 2500;
-const ERROR_TIME: u32 = 6000;
+pub const TIMER_UPDATE: usize = 3;
+const TOAST_TIME: u32 = 4000;
+const ERROR_TIME: u32 = 10_000;
 /// Größte Pixelzahl beim Kopieren eines Bildes in die Zwischenablage.
 const COPY_MAX_PX: u64 = 50_000_000;
 /// Auflösung beim Kopieren einer PDF-Seite.
@@ -41,7 +42,7 @@ const CMD_INFO: usize = 10;
 const CMD_STRIP: usize = 11;
 const CMD_FULL: usize = 12;
 const CMD_DEFAULT: usize = 13;
-const CMD_ABOUT: usize = 14;
+const CMD_HELP: usize = 14;
 const CMD_ZOOM_IN: usize = 15;
 const CMD_ZOOM_OUT: usize = 16;
 const CMD_FIT: usize = 17;
@@ -49,20 +50,86 @@ const CMD_ACTUAL: usize = 18;
 const CMD_WIDTH: usize = 19;
 const CMD_PASTE: usize = 20;
 const CMD_UPDATE: usize = 21;
+const CMD_EXTRACT: usize = 22;
+const CMD_NEW_WINDOW: usize = 23;
+/// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
+const CMD_HANDLER: usize = 200;
 /// Rasteransicht: `CMD_GRID + Taste` (1 = Einzelansicht, 16 = 4 × 4 ohne eigene Taste).
 const CMD_GRID: usize = 100;
 /// Untermenü Rasteransicht: Taste, Beschriftung (Zeilen × Spalten), Kürzel.
-const GRID_MENU: [(u32, &str); 7] =
-    [(1, "1\t1"), (2, "1 × 2\t2"), (3, "1 × 3\t3"), (4, "2 × 2\t4"), (6, "2 × 3\t6"), (9, "3 × 3\t9"), (16, "4 × 4")];
+const GRID_MENU: [(u32, &str, &str); 7] =
+    [(1, "1", "1"), (2, "1 × 2", "2"), (3, "1 × 3", "3"), (4, "2 × 2", "4"), (6, "2 × 3", "6"), (9, "3 × 3", "9"), (16, "4 × 4", "")];
+
+/// Kürzel der Menübefehle, aus afv_core::keys (dort prüft ein Test, dass die Hilfe sie zeigt).
+const KEYS: &[(usize, &str)] = &[
+    (CMD_NEW_WINDOW, keys::NEW_WINDOW),
+    (CMD_EDIT, keys::EDIT),
+    (CMD_OPEN_WITH, keys::OPEN_WITH),
+    (CMD_FULL, keys::FULL),
+    (CMD_INFO, keys::INFO),
+    (CMD_STRIP, keys::STRIP),
+    (CMD_ROT_RIGHT, keys::ROT_RIGHT),
+    (CMD_ROT_LEFT, keys::ROT_LEFT),
+    (CMD_EXPLORER, keys::EXPLORER),
+    (CMD_COPY, keys::COPY),
+    (CMD_COPY_PATH, keys::COPY_PATH),
+    (CMD_EXTRACT, keys::EXTRACT),
+    (CMD_PASTE, keys::PASTE),
+    (CMD_RECYCLE, keys::RECYCLE),
+    (CMD_PROPS, keys::PROPS),
+    (CMD_DEFAULT, keys::DEFAULT),
+    (CMD_UPDATE, keys::UPDATE),
+    (CMD_HELP, keys::HELP),
+    (CMD_ZOOM_IN, keys::ZOOM_IN),
+    (CMD_ZOOM_OUT, keys::ZOOM_OUT),
+    (CMD_FIT, keys::FIT),
+    (CMD_ACTUAL, keys::ACTUAL),
+    (CMD_WIDTH, keys::WIDTH),
+];
+
+fn key(cmd: usize) -> &'static str {
+    KEYS.iter().find(|k| k.0 == cmd).map_or("", |k| k.1)
+}
 
 impl App {
     pub(super) fn cur_path(&self) -> Option<PathBuf> {
         self.cur().map(|d| d.path.clone())
     }
 
-    /// Nach dem Start im Hintergrund nach Updates sehen (siehe `update`).
+    /// Nach dem Start: Ist eine Update-Suche fällig, wartet sie, bis alles geladen ist.
     pub(crate) fn check_update(&mut self) {
-        crate::update::check_later(self.sink.clone());
+        if crate::update::due() {
+            self.update_due = true;
+            unsafe {
+                SetTimer(Some(self.hwnd), TIMER_UPDATE, 1000, None);
+            }
+        }
+    }
+
+    /// Sekundentakt nach dem Start: Erst wenn die Dekoder eine Weile ruhen und nichts mehr
+    /// gezeichnet werden muss, startet die Suche (sie stört dann das Öffnen nicht).
+    pub(super) fn update_idle(&mut self) {
+        if !self.update_due || self.last_output.elapsed() < std::time::Duration::from_millis(1500) || self.needs_frame() {
+            return;
+        }
+        self.update_due = false;
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_UPDATE);
+        }
+        crate::update::check(self.sink.clone(), false);
+    }
+
+    /// Beim Beenden (ESC, X, Alt+F4): geladenes Update jetzt installieren? Nur das letzte offene
+    /// Fenster fragt.
+    pub(super) fn confirm_exit(&mut self) {
+        if self.install_on_exit.is_some() || crate::instance::other_window(self.hwnd) {
+            return;
+        }
+        // Auch wenn ein anderes, schon geschlossenes Fenster das Update geladen hat.
+        let Some((r, exe)) = self.update.clone().or_else(crate::update::prepared) else { return };
+        if crate::update::ask(self.hwnd, &r) == Some(true) {
+            self.install_on_exit = Some(exe);
+        }
     }
 
     /// Strg+U: gefundenes Update laden und installieren (das Fenster schließt die Installation),
@@ -70,13 +137,15 @@ impl App {
     pub(super) fn start_update(&mut self) {
         // Bleibt gemerkt: schlägt der Download fehl, kann Strg+U es noch einmal versuchen.
         match self.update.clone() {
-            Some(r) => {
-                self.toast(format!("Version {} wird geladen …", r.version));
-                crate::update::install(r, self.sink.clone());
+            Some((r, exe)) => {
+                self.toast(format!("Version {} wird installiert …", r.version));
+                if let Err(e) = crate::update::run_installer(&exe, true) {
+                    self.toast_error(format!("Update fehlgeschlagen: {e}"));
+                }
             }
             None if crate::update::installed() => {
                 self.toast("Suche nach Updates …");
-                crate::update::check_now(self.sink.clone());
+                crate::update::check(self.sink.clone(), true);
             }
             None => self.toast("Updates kommen in der installierten Fassung von selbst (Startfenster: Installieren)."),
         }
@@ -93,6 +162,8 @@ impl App {
 
     fn show_toast(&mut self, msg: String, error: bool, ms: u32) {
         self.toast = Some((msg, error));
+        // Vollbild: die Statuszeile blendet sich für die Meldung ein.
+        self.status.shown |= self.fullscreen.is_some();
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_TOAST, ms, None);
         }
@@ -105,21 +176,18 @@ impl App {
         }
         self.toast = None;
         self.dirty = true;
+        self.status_hide_later();
     }
 
     pub(super) fn edit(&self) {
         if let Some(p) = self.cur_path() {
-            actions::open_in_editor(self.hwnd, &p);
+            actions::open_in_default(self.hwnd, &p);
         }
     }
 
-    /// Über-Fenster; danach auf Wunsch die Drittlizenzen aus dem Programmordner zeigen.
-    pub(super) fn about(&mut self) {
-        let file = match crate::about::show(self.hwnd) {
-            Ok(Some(crate::about::Open::Notices)) => "THIRD-PARTY-NOTICES.txt",
-            Ok(None) => return,
-            Err(e) => return self.toast_error(format!("Über-Fenster: {e}")),
-        };
+    /// Hilfe → Über: Lizenzen Dritter aus dem Programmordner zeigen.
+    pub(super) fn open_notices(&mut self) {
+        let file = "THIRD-PARTY-NOTICES.txt";
         let path = shell::exe_dir().join(file);
         if path.exists() {
             self.open(path, None);
@@ -132,7 +200,11 @@ impl App {
     /// die Seite „Standard-Apps → AllFileViewer“ öffnen. Windows 10/11 lassen den Standard nur dort
     /// ändern; der Auswahldialog (SHOpenWithDialog) setzt ihn nicht mehr.
     pub(super) fn make_default(&mut self) {
-        let Some(p) = self.cur_path() else { return };
+        // Ohne Datei (Startfenster): die Seite „Standard-Apps“ von Windows.
+        let Some(p) = self.cur_path() else {
+            crate::setup::open_default_apps();
+            return;
+        };
         let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()) else {
             self.toast("Für diesen Dateityp nicht möglich.");
             return;
@@ -281,10 +353,19 @@ impl App {
         }
     }
 
+    /// Strg+N: weiteres Fenster (eigener Prozess, Startfenster).
+    pub(super) fn new_window(&mut self) {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Err(e) = std::process::Command::new(exe).spawn() {
+                self.toast_error(format!("Neues Fenster: {e}"));
+            }
+        }
+    }
+
     pub(super) fn copy_path(&mut self) {
         if let Some(p) = self.cur_path() {
             actions::copy_text(self.hwnd, &p.to_string_lossy());
-            self.toast("Pfad kopiert");
+            self.toast(format!("Pfad kopiert: {}", p.display()));
         }
     }
 
@@ -387,83 +468,85 @@ impl App {
     // -----------------------------------------------------------------------
     // Kontextmenü
 
-    pub(super) fn context_menu(&mut self, x: i32, y: i32) {
-        if self.cur().is_none() {
+    /// Kontextmenü (Rechtsklick, Menütaste mit `keyboard`, Knopf „Menü“ der Statuszeile).
+    pub(super) fn show_menu(&mut self, at: crate::menu::Anchor, keyboard: bool) {
+        use crate::menu::Item;
+        if self.start_screen() {
             return;
         }
-        let check = |on: bool| if on { MF_CHECKED } else { MF_UNCHECKED };
+        let has = self.cur().is_some();
         let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
-        let default_label = format!("Für .{ext} als Standard festlegen …\tStrg+D");
-        // Gruppen: Öffnen, Ansicht, Datei, Standardviewer, Hilfe.
-        const SEP: usize = 0;
-        const GRID_SUB: usize = usize::MAX;
-        const ZOOM_SUB: usize = usize::MAX - 1;
-        let items: [(usize, &str, MENU_ITEM_FLAGS); 22] = [
-            (CMD_EDIT, "Im Standardprogramm öffnen\tEnter", MF_STRING),
-            (CMD_OPEN_WITH, "Öffnen mit …\tUmschalt+Enter", MF_STRING),
-            (SEP, "", MF_SEPARATOR),
-            (GRID_SUB, "Rasteransicht", MF_POPUP),
-            (ZOOM_SUB, "Zoom", MF_POPUP),
-            (CMD_FULL, "Vollbild\tF11", check(self.fullscreen.is_some())),
-            (CMD_INFO, "Infoleiste\tI", check(self.show_info)),
-            (CMD_STRIP, "Filmstreifen\tF", check(self.show_strip)),
-            (CMD_ROT_RIGHT, "Rechts drehen\tR", MF_STRING),
-            (CMD_ROT_LEFT, "Links drehen\tUmschalt+R", MF_STRING),
-            (SEP, "", MF_SEPARATOR),
-            (CMD_EXPLORER, "Im Explorer anzeigen\tE", MF_STRING),
-            (CMD_COPY, "Kopieren\tStrg+C", MF_STRING),
-            (CMD_COPY_PATH, "Pfad kopieren\tStrg+Umschalt+C", MF_STRING),
-            (CMD_PASTE, "Aus der Zwischenablage öffnen\tStrg+V", if crate::paste::available() { MF_STRING } else { MF_GRAYED }),
-            (CMD_RECYCLE, "In den Papierkorb\tEntf", MF_STRING),
-            (CMD_PROPS, "Eigenschaften\tAlt+Enter", MF_STRING),
-            (SEP, "", MF_SEPARATOR),
-            (CMD_DEFAULT, &default_label, MF_STRING),
-            (SEP, "", MF_SEPARATOR),
-            (CMD_UPDATE, "Nach Updates suchen\tStrg+U", MF_STRING),
-            (CMD_ABOUT, concat!("Über ", afv_core::product_name!(), " …\tF1"), MF_STRING),
-        ];
-        let zoom: [(usize, &str); 5] = [
-            (CMD_ZOOM_IN, "Vergrößern\t+"),
-            (CMD_ZOOM_OUT, "Verkleinern\t−"),
-            (CMD_FIT, "Einpassen\tStrg+0"),
-            (CMD_ACTUAL, "Originalgröße\tStrg+1"),
-            (CMD_WIDTH, "Seitenbreite\tStrg+2"),
-        ];
+        // Programme für „Öffnen mit“ (wie im Explorer), erst beim Öffnen des Menüs gesucht.
+        let handlers = self.cur_path().map(|p| actions::handlers(&p)).unwrap_or_default();
+        let mut with: Vec<Item> = handlers.iter().enumerate().map(|(i, (name, _))| Item::new(CMD_HANDLER + i, name.as_str(), "")).collect();
+        if !with.is_empty() {
+            with.push(Item::sep());
+        }
+        with.push(Item::new(CMD_OPEN_WITH, "Andere App auswählen …", key(CMD_OPEN_WITH)));
         let can_grid = self.cur().is_some_and(|d| d.kind.can_grid());
-        let cmd = unsafe {
-            let Ok(menu) = CreatePopupMenu() else { return };
-            for (id, label, flags) in items {
-                let label = HSTRING::from(label);
-                if flags == MF_SEPARATOR {
-                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                } else if flags == MF_POPUP {
-                    let Ok(sub) = CreatePopupMenu() else { continue };
-                    if id == GRID_SUB {
-                        for (key, text) in GRID_MENU {
-                            let on = afv_core::grid::layout(key) == self.grid;
-                            let f = check(on) | if can_grid || key == 1 { MF_STRING } else { MF_GRAYED };
-                            let _ = AppendMenuW(sub, f, CMD_GRID + key as usize, &HSTRING::from(text));
-                        }
-                    } else {
-                        for (zid, text) in zoom {
-                            let _ = AppendMenuW(sub, MF_STRING, zid, &HSTRING::from(text));
-                        }
-                    }
-                    // Das Untermenü gehört danach zum Menü und wird mit ihm zerstört.
-                    let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, &label);
-                } else {
-                    let _ = AppendMenuW(menu, flags, id, &label);
-                }
-            }
-            let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, None, self.hwnd, None).0 as usize;
-            let _ = DestroyMenu(menu);
-            cmd
+        let grid: Vec<Item> = GRID_MENU
+            .iter()
+            .map(|&(key, text, short)| {
+                Item::new(CMD_GRID + key as usize, text, short)
+                    .checked(afv_core::grid::layout(key) == self.grid)
+                    .enabled(can_grid || key == 1)
+            })
+            .collect();
+        let zoom = vec![
+            Item::new(CMD_ZOOM_IN, "Vergrößern", key(CMD_ZOOM_IN)),
+            Item::new(CMD_ZOOM_OUT, "Verkleinern", key(CMD_ZOOM_OUT)),
+            Item::new(CMD_FIT, "Einpassen", key(CMD_FIT)),
+            Item::new(CMD_ACTUAL, "Originalgröße", key(CMD_ACTUAL)),
+            Item::new(CMD_WIDTH, "Seitenbreite", key(CMD_WIDTH)),
+        ];
+        let texty = self.cur().is_some_and(|d| super::select::texty(d.kind));
+        // Gruppen: Öffnen, Ansicht, Datei, Standardviewer, Hilfe.
+        let items = vec![
+            Item::new(CMD_NEW_WINDOW, "Neues Fenster", key(CMD_NEW_WINDOW)),
+            Item::new(CMD_EDIT, "Im Standardprogramm öffnen", key(CMD_EDIT)).enabled(has),
+            Item::sub("Öffnen mit", with).enabled(has),
+            Item::sep(),
+            Item::sub("Rasteransicht", grid).enabled(has),
+            Item::sub("Zoom", zoom).enabled(self.view.is_some()),
+            Item::new(CMD_FULL, "Vollbild", key(CMD_FULL)).checked(self.fullscreen.is_some()),
+            Item::new(CMD_INFO, "Infoleiste", key(CMD_INFO)).checked(self.show_info).enabled(has),
+            Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
+            Item::new(CMD_ROT_RIGHT, "Rechts drehen", key(CMD_ROT_RIGHT)).enabled(has),
+            Item::new(CMD_ROT_LEFT, "Links drehen", key(CMD_ROT_LEFT)).enabled(has),
+            Item::sep(),
+            Item::new(CMD_EXPLORER, "Im Explorer anzeigen", key(CMD_EXPLORER)).enabled(has),
+            Item::new(CMD_COPY, "Kopieren", key(CMD_COPY)).enabled(has),
+            Item::new(CMD_COPY_PATH, "Pfad kopieren", key(CMD_COPY_PATH)).enabled(has),
+            Item::new(CMD_EXTRACT, "Text kopieren", key(CMD_EXTRACT)).enabled(texty),
+            Item::new(CMD_PASTE, "Aus der Zwischenablage öffnen", key(CMD_PASTE)).enabled(crate::paste::available()),
+            Item::new(CMD_RECYCLE, "In den Papierkorb", key(CMD_RECYCLE)).enabled(has),
+            Item::new(CMD_PROPS, "Eigenschaften", key(CMD_PROPS)).enabled(has),
+            Item::sep(),
+            Item::new(CMD_DEFAULT, if ext.is_empty() { "Als Standard festlegen …".to_string() } else { format!("Für .{ext} als Standard festlegen …") }, key(CMD_DEFAULT)),
+            Item::sep(),
+            Item::new(CMD_UPDATE, "Nach Updates suchen", key(CMD_UPDATE)),
+            Item::new(CMD_HELP, "Hilfe …", key(CMD_HELP)),
+        ];
+        let d3d = self.gpu.as_ref().map(|g| g.d3d.clone());
+        let Some(cmd) = crate::menu::popup(self.hwnd, d3d, items, at, keyboard) else {
+            self.dirty = true;
+            return;
         };
+        self.dirty = true;
         match cmd {
             CMD_EDIT => self.edit(),
+            CMD_NEW_WINDOW => self.new_window(),
+            CMD_EXTRACT => self.extract_text(),
+            c if (CMD_HANDLER..CMD_HANDLER + handlers.len()).contains(&c) => {
+                if let Some(p) = self.cur_path() {
+                    if !actions::open_with_handler(&handlers[c - CMD_HANDLER].1, &p) {
+                        self.toast_error("Das Programm ließ sich nicht starten.");
+                    }
+                }
+            }
             CMD_OPEN_WITH => self.open_with(),
             CMD_DEFAULT => self.make_default(),
-            CMD_ABOUT => self.about(),
+            CMD_HELP => self.toggle_help(),
             CMD_PASTE => self.paste(),
             CMD_UPDATE => self.start_update(),
             CMD_EXPLORER => self.show_in_explorer(),

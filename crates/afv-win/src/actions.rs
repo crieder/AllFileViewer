@@ -33,12 +33,36 @@ fn exec(hwnd: HWND, verb: PCWSTR, file: &HSTRING, params: Option<&HSTRING>, mask
     unsafe { ShellExecuteExW(&mut info).is_ok() }
 }
 
-/// Enter / Doppelklick: Verb „Bearbeiten“; gibt es keins, der Dialog „Öffnen mit“.
-pub fn open_in_editor(hwnd: HWND, path: &Path) {
+/// Enter / Doppelklick: im Standardprogramm öffnen. Ist der Viewer selbst Standard, im früheren
+/// Standardprogramm (gemerkt bei Installation und Strg+D); ohne eines der Dialog „Öffnen mit“.
+pub fn open_in_default(hwnd: HWND, path: &Path) {
     let file = HSTRING::from(path.as_os_str());
-    if !exec(hwnd, w!("edit"), &file, None, 0) {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ok = if crate::setup::is_default_for(&ext) {
+        crate::setup::original(&ext).is_some_and(|class| open_class(hwnd, &file, &class))
+    } else {
+        crate::setup::remember_original(&ext);
+        exec(hwnd, w!("open"), &file, None, 0)
+    };
+    if !ok {
         open_with(hwnd, path);
     }
+}
+
+/// Mit einer bestimmten ProgID öffnen (auch Store-Apps wie „Fotos“).
+fn open_class(hwnd: HWND, file: &HSTRING, class: &str) -> bool {
+    let class = HSTRING::from(class);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_CLASSNAME | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        hwnd,
+        lpVerb: w!("open"),
+        lpFile: PCWSTR(file.as_ptr()),
+        lpClass: PCWSTR(class.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut info).is_ok() }
 }
 
 pub fn open_with(hwnd: HWND, path: &Path) {
@@ -243,5 +267,51 @@ pub fn drag_file(hwnd: HWND, path: &Path) {
         // Temp-Dateien (Zwischenablage, Anhänge) verschwinden beim Beenden: dann keine Verknüpfung.
         let effect = if path.starts_with(std::env::temp_dir()) { DROPEFFECT_COPY } else { DROPEFFECT_COPY | DROPEFFECT_LINK };
         let _ = SHDoDragDrop(Some(hwnd), &data, None::<&IDropSource>, effect);
+    }
+}
+
+/// Passende Programme für die Datei, wie „Öffnen mit“ im Explorer (empfohlene zuerst), ohne den
+/// Viewer selbst: Anzeigename und Handler.
+pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
+    let Some(ext) = path.extension() else { return Vec::new() };
+    let ext = HSTRING::from(format!(".{}", ext.to_string_lossy()));
+    let take = |p: windows::core::Result<windows::core::PWSTR>| unsafe {
+        p.ok().map(|p| {
+            let s = p.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(p.0 as *const _));
+            s
+        })
+    };
+    let mut out = Vec::new();
+    unsafe {
+        let Ok(list) = SHAssocEnumHandlers(&ext, ASSOC_FILTER_RECOMMENDED) else { return out };
+        while out.len() < 16 {
+            let mut one = [None];
+            let mut n = 0u32;
+            if list.Next(&mut one, Some(&mut n)).is_err() || n == 0 {
+                break;
+            }
+            let Some(h) = one[0].take() else { break };
+            let exe = take(h.GetName()).unwrap_or_default();
+            if Path::new(&exe).file_name().is_some_and(|f| f.eq_ignore_ascii_case(afv_core::EXE_NAME)) {
+                continue;
+            }
+            if let Some(name) = take(h.GetUIName()).filter(|n| !n.is_empty()) {
+                out.push((name, h));
+            }
+        }
+    }
+    out
+}
+
+/// Datei mit einem Programm aus `handlers` öffnen.
+pub fn open_with_handler(handler: &IAssocHandler, path: &Path) -> bool {
+    use windows::Win32::System::Com::{IBindCtx, IDataObject};
+    unsafe {
+        let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(path.as_os_str()), None::<&IBindCtx>) else {
+            return false;
+        };
+        let Ok(data) = item.BindToHandler::<_, IDataObject>(None::<&IBindCtx>, &BHID_DataObject) else { return false };
+        handler.Invoke(&data).is_ok()
     }
 }

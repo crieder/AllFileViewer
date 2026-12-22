@@ -4,8 +4,8 @@ Aufruf: python tools/release.py <schlüssel.pem> <ausgabeordner>
         python tools/release.py --ohne-signatur <ausgabeordner>   (nur ZIP und Setup, zum Testen)
   - Produktname und Dateiname aus crates/afv-core/src/lib.rs (product_name!/product_file!), Version aus Cargo.toml
   - Paket: <ausgabe>/<version>/<Produkt>-<version>-win-x64.zip (Exe, afv-cad.exe, pdfium.dll, LICENSE.txt, THIRD-PARTY-NOTICES.txt)
-  - Setup: <ausgabe>/<version>/<Produkt>-<version>-setup.exe = Exe + ZIP + Länge (u64 LE) + b"AFVSETUP"
-    (die Exe erkennt am Namen „setup“ und am Schluss, dass sie installieren soll, siehe installer.rs)
+  - Setup: <ausgabe>/<version>/<Produkt>-<version>-setup.exe = afv-setup.exe + ZIP + Länge (u64 LE) + b"AFVSETUP"
+    (kleiner Setup-Starter, siehe crates/afv-setup)
   - Signatur: ECDSA P-256 über SHA-256 von „<version>\n<sha256 der ZIP>“, als r‖s Base64
     (prüft die App mit Windows CNG, siehe Release::signed_message)
   - Der öffentliche Teil des Schlüssels muss PUBLIC_KEY in crates/afv-win/src/update.rs entsprechen
@@ -83,7 +83,7 @@ def packages(out):
     data = open(zpath, "rb").read()
     setup = f"{name}-{version}-setup.exe"
     with open(os.path.join(vdir, setup), "wb") as f:
-        f.write(open(os.path.join(dist, f"{file}.exe"), "rb").read())
+        f.write(open(os.path.join(dist, "afv-setup.exe"), "rb").read())
         f.write(data)
         f.write(len(data).to_bytes(8, "little") + b"AFVSETUP")
     for p in (pkg, setup):

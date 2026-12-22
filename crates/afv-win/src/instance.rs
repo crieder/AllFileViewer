@@ -1,30 +1,26 @@
-//! Einzelinstanz: Ein zweiter Start gibt die Datei an das offene Fenster weiter und endet.
+//! Ein Start mit Datei gibt sie an ein offenes Fenster weiter und endet; ohne Datei entsteht ein
+//! weiteres Fenster (eigener Prozess).
 
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR};
+
+/// WM_CLOSE mit diesem WPARAM: die Installation schließt das Fenster (keine Rückfrage).
+pub const CLOSE_FOR_INSTALL: usize = 0xAF1C;
 
 /// Kennung der WM_COPYDATA-Nachricht „Datei öffnen“.
 pub const COPYDATA_OPEN: usize = 0xAF01;
 
 /// Gibt true zurück, wenn eine laufende Instanz übernommen hat (dieser Prozess endet dann).
 pub fn forward_to_running(path: Option<&Path>) -> bool {
-    let name = afv_core::PRODUCT_NAME;
     unsafe {
-        let mutex = CreateMutexW(None, false, &HSTRING::from(format!("Local\\{name}-Instanz")));
-        let exists = GetLastError() == ERROR_ALREADY_EXISTS;
-        // Den Mutex bis zum Prozessende halten.
-        std::mem::forget(mutex);
-        if !exists {
-            return false;
-        }
-        let Ok(hwnd) = FindWindowW(&HSTRING::from(name), PCWSTR::null()) else { return false };
+        // Das zuletzt aktive Fenster (FindWindow liefert das oberste).
+        let Some(hwnd) = find_window() else { return false };
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid);
@@ -62,18 +58,39 @@ pub fn window_open() -> bool {
     find_window().is_some()
 }
 
-/// Offenes Viewer-Fenster schließen (Update, Deinstallation).
-/// Offenes Fenster schließen und bis zu 10 s warten, bis sein Prozess beendet ist (danach ist die
-/// Exe frei zum Ersetzen; das Beenden stoppt erst die Dekoder-Threads).
+/// Ein weiteres Viewer-Fenster außer `own` offen?
+pub fn other_window(own: HWND) -> bool {
+    let name = HSTRING::from(afv_core::PRODUCT_NAME);
+    let mut after = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, after, &name, PCWSTR::null()) } {
+        if h != own {
+            return true;
+        }
+        after = Some(h);
+    }
+    false
+}
+
+/// Alle Viewer-Fenster schließen (Update, Deinstallation) und je bis zu 10 s warten, bis ihr
+/// Prozess beendet ist (danach ist die Exe frei zum Ersetzen).
 pub fn close_running() {
+    let mut tried = Vec::new();
+    for _ in 0..16 {
+        // Ein Fenster, das nach 10 s noch da ist (Dialog offen), nicht erneut abwarten.
+        let Some(hwnd) = find_window().filter(|h| !tried.contains(h)) else { return };
+        tried.push(hwnd);
+        close_one(hwnd);
+    }
+}
+
+fn close_one(hwnd: HWND) {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
-    let Some(hwnd) = find_window() else { return };
     unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let process = OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok();
-        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(CLOSE_FOR_INSTALL), LPARAM(0));
         if let Some(h) = process {
             WaitForSingleObject(h, 10_000);
             let _ = CloseHandle(h);

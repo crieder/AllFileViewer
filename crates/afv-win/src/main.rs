@@ -10,9 +10,9 @@ mod dialog;
 mod explorer;
 mod gpu;
 mod icons;
-mod installer;
 mod instance;
 mod media;
+mod menu;
 mod model;
 mod ocr;
 mod paged;
@@ -49,10 +49,6 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
     }
-    // Setup-Exe mit angehängtem Paket: Installationsassistent statt Viewer.
-    if let Some(code) = installer::run() {
-        std::process::exit(code);
-    }
     // --install, --register, --uninstall
     if let Some(code) = setup::handle_args() {
         std::process::exit(code);
@@ -64,8 +60,9 @@ fn main() {
         .filter(|_| !setup_error)
         .map(PathBuf::from)
         .map(|p| std::path::absolute(&p).unwrap_or(p));
-    // Läuft schon ein Fenster, übernimmt es die Datei.
-    if instance::forward_to_running(arg.as_deref()) {
+    // Läuft schon ein Fenster, übernimmt es die Datei (Doppelklick im Explorer). Ohne Datei
+    // (Startmenü, Strg+N) öffnet sich ein weiteres Fenster.
+    if arg.is_some() && instance::forward_to_running(arg.as_deref()) {
         return;
     }
     let store = StateStore::open(&shell::data_dir());
@@ -95,7 +92,7 @@ fn main() {
     dark_frame(hwnd);
     with_app(|a| a.attach(hwnd));
     // Nach attach: der Hinweis braucht das Fenster für seinen Zeitgeber.
-    if let Some(e) = setup_error.then(setup::take_error).flatten() {
+    if let Some(e) = setup_error.then(afv_core::take_setup_error).flatten() {
         with_app(|a| a.toast_error(format!("Installation fehlgeschlagen: {e}")));
     }
     unsafe {
@@ -103,8 +100,16 @@ fn main() {
     }
     with_app(|a| a.check_update());
     run(hwnd);
-    with_app(|a| a.shutdown());
+    let install = with_app(|a| {
+        a.shutdown();
+        a.install_on_exit.take()
+    })
+    .flatten();
     drop_app();
+    // Beim Beenden bestätigtes Update: erst jetzt (die Exe ist frei), ohne Neustart.
+    if let Some(exe) = install {
+        let _ = update::run_installer(&exe, false);
+    }
 }
 
 /// App abbauen, solange ihre Threads noch laufen. Bliebe sie im Thread-Local, liefe ihr Drop erst

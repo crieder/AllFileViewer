@@ -34,6 +34,8 @@ pub(super) enum Drag {
 pub(super) struct Selection {
     doc: Option<DocId>,
     sel: Option<Sel>,
+    /// Strg+Win+T wartet auf die Textebene (Texterkennung) dieser Seite.
+    extract: Option<usize>,
     /// Textebenen je Seite; `None` = angefordert, noch nicht da.
     layers: HashMap<usize, Option<TextLayer>>,
     pub drag: Option<Drag>,
@@ -61,7 +63,7 @@ fn ocr_only(k: Kind) -> bool {
 }
 
 /// Formate, in denen Text markiert werden kann (direkt oder erkannt).
-fn texty(k: Kind) -> bool {
+pub(super) fn texty(k: Kind) -> bool {
     has_text(k) || ocr_only(k)
 }
 
@@ -188,6 +190,34 @@ impl App {
             }
             self.sel.layers.insert(page, Some(layer));
             self.dirty |= self.sel.sel.is_some();
+            if self.sel.extract == Some(page) && self.view.as_ref().is_some_and(|v| v.current_page() == page) {
+                self.extract_text();
+            }
+        }
+    }
+
+    /// Strg+Win+T (Textextraktor): den ganzen Text kopieren; in Bildern und Scans nach der
+    /// Texterkennung, auf die er wartet.
+    pub(super) fn extract_text(&mut self) {
+        self.sel_sync();
+        self.sel.extract = None;
+        let Some(kind) = self.cur().map(|d| d.kind) else { return };
+        let Some(page) = self.view.as_ref().map(|v| v.current_page()) else { return };
+        if !texty(kind) {
+            return self.toast("Hier gibt es keinen Text zum Erkennen.");
+        }
+        if self.layer(page).is_none() {
+            // Seitengröße noch unbekannt (Ebene nicht angefordert): nicht warten.
+            if !self.sel.layers.contains_key(&page) {
+                return self.toast("Die Seite lädt noch, bitte gleich noch einmal.");
+            }
+            self.sel.extract = Some(page);
+            return self.toast("Texterkennung läuft …");
+        }
+        self.select_all();
+        if !matches!(self.sel.sel, Some(Sel::Text { .. })) || !self.copy_selection() {
+            self.sel.sel = None;
+            self.toast("Kein Text gefunden.");
         }
     }
 

@@ -1,11 +1,6 @@
 # AllFileViewer {VERSION}
 
-Schneller Datei-Viewer für Windows. Hilfe: Handbuch auf der Website; alle Tastenkürzel stehen im Kontextmenü.
-
-**Tastenkürzel:** Enter Standardprogramm, Umschalt+Enter Öffnen mit, Alt+Enter Eigenschaften, E im Explorer
-anzeigen; ← → Datei, Bild ↑ ↓ blättern, 1–9 Rasteransicht, + − Zoom, Strg+0 einpassen, F11 Vollbild, I Infoleiste,
-F Filmstreifen, R drehen; Strg+C kopieren, Strg+Umschalt+C Pfad kopieren, Entf Papierkorb; Strg+F suchen,
-Strg+L letzte Stelle, Strg+D als Standard, Strg+U Update, F1 dieses Fenster, Esc beenden.
+Schneller Datei-Viewer für Windows. Alle Tastenkürzel zeigt die Hilfe (F1) unter „Tasten“ und „Maus“.
 
 ## Impressum
 
@@ -32,8 +27,9 @@ neue Version gibt (Datei `latest.json`). Dabei erhält der Server die IP-Adresse
 Windows-Downloaddienstes und speichert beides mit dem Zeitpunkt im Serverprotokoll. Weitere Daten werden
 nicht gesendet, es gibt kein Konto und keine Gerätekennung. Zweck ist die Auslieferung der
 Versionsinformation und der sichere Betrieb des Servers; Rechtsgrundlage ist das berechtigte Interesse
-(Art. 6 Abs. 1 lit. f DSGVO). Das Protokoll wird nach etwa 31 Tagen gelöscht. Ein Update wird erst
-nach Strg+U geladen und vor dem Start auf seine Signatur geprüft.
+(Art. 6 Abs. 1 lit. f DSGVO). Das Protokoll wird nach etwa 31 Tagen gelöscht. Gibt es eine neue Version, lädt das
+Programm sie im Hintergrund von derselben Adresse (dabei gilt dasselbe für IP-Adresse und Protokoll), prüft ihre
+Signatur und fragt beim Beenden, ob sie installiert werden soll.
 
 Abschalten: `allfileviewer.exe --updates-aus` (wieder an: `--updates-an`).
 
@@ -60,12 +56,7 @@ gesetzliche Haftung bei Vorsatz, grober Fahrlässigkeit und Personenschäden unb
 
 # AllFileViewer {VERSION}
 
-Fast file viewer for Windows. Help: manual on the website; all keyboard shortcuts are listed in the context menu.
-
-**Keyboard shortcuts:** Enter default app, Shift+Enter Open with, Alt+Enter properties, E show in File Explorer;
-← → file, Page ↑ ↓ scroll, 1–9 grid view, + − zoom, Ctrl+0 fit, F11 full screen, I info panel, F filmstrip,
-R rotate; Ctrl+C copy, Ctrl+Shift+C copy path, Del Recycle Bin; Ctrl+F find, Ctrl+L last position,
-Ctrl+D set as default, Ctrl+U update, F1 this window, Esc quit.
+Fast file viewer for Windows. All keyboard shortcuts are listed in the help (F1) under “Tasten” and “Maus”.
 
 ## Legal notice
 
@@ -92,7 +83,9 @@ available (file `latest.json`). The server receives the IP address and the ident
 download service and stores both with the time in its server log. No other data is sent; there is no
 account and no device identifier. The purpose is to deliver the version information and to operate the
 server securely; the legal basis is legitimate interest (Art. 6(1)(f) GDPR). The log is deleted after
-about 31 days. An update is downloaded only after Ctrl+U and its signature is verified before it runs.
+about 31 days. If a new version is available, the program downloads it in the background from the same
+address (the same applies to the IP address and the log), verifies its signature and asks on exit
+whether to install it.
 
 Turn off: `allfileviewer.exe --updates-aus` (turn on again: `--updates-an`).
 

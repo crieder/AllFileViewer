@@ -29,20 +29,14 @@ pub(crate) const WM_PREVIEW: u32 = crate::decode::WM_RESULTS + 1;
 
 mod features;
 mod grid;
+mod help;
 mod mail;
 mod overlay;
 mod select;
+mod status;
 
-// Design-Tokens (Theme dunkel): --afv-canvas, --afv-surface, --afv-text
-const BG: Rgb = rgb(0x08, 0x0d, 0x22);
-const SURFACE: Rgb = rgb(0x14, 0x1d, 0x42);
+use crate::gpu::theme::*;
 const PAPER_PENDING: Rgb = Rgb(0.85, 0.85, 0.85);
-const TEXT: Rgb = rgb(0xee, 0xf1, 0xff);
-// --afv-accent, --afv-on-accent
-const ACCENT: Rgb = rgb(0x9a, 0x86, 0xff);
-const ON_ACCENT: Rgb = rgb(0x0d, 0x14, 0x30);
-// --afv-warn
-const WARN: Rgb = rgb(0xff, 0xb5, 0x47);
 /// Auftragskennung für Filmstreifen-Vorschaubilder (kein Dokument).
 const THUMB_DOC: DocId = 0;
 
@@ -150,8 +144,14 @@ pub struct App {
     grid_hover: Option<(f32, f32)>,
     /// Wiedergabe von Video bzw. Audio des aktuellen Dokuments; `Err` = nicht möglich (kein neuer Versuch).
     player: Option<(DocId, Result<crate::media::Player, ()>)>,
-    /// Gefundenes Update (Strg+U installiert es).
-    update: Option<afv_core::update::Release>,
+    /// Geladenes Update (Release, neue Exe): Strg+U installiert gleich, sonst Frage beim Beenden.
+    update: Option<(afv_core::update::Release, PathBuf)>,
+    /// Update-Suche wartet, bis nach dem Start alles geladen ist (siehe `update_idle`).
+    update_due: bool,
+    /// Zeitpunkt der letzten Ausgabe der Dekoder (Ruhe = alles geladen).
+    last_output: Instant,
+    /// Beim Beenden: Update installieren (main startet die Installation nach dem Abbau).
+    pub install_on_exit: Option<PathBuf>,
     /// Gedrückter Knopf des Startfensters: ausgelöst wird erst beim Loslassen auf demselben Knopf
     /// (kein Auslösen durch Doppelklick-Reste aus dem Dateidialog oder durchgezogene Klicks).
     start_pressed: Option<overlay::StartAction>,
@@ -165,6 +165,12 @@ pub struct App {
     mail_back: Option<PathBuf>,
     /// Markierung (Text oder Rahmen) im aktuellen Dokument.
     sel: select::Selection,
+    /// Statuszeile unten.
+    status: status::Status,
+    /// Hilfe (F1), über dem Dokument.
+    help: Option<help::Help>,
+    /// Knopf des Startfensters unter der Maus.
+    start_hover: Option<overlay::StartAction>,
     pub quit: bool,
 }
 
@@ -218,9 +224,15 @@ impl App {
             targets: features::load_targets(),
             store_btn: None,
             start_btns: Vec::new(),
+            status: status::Status::default(),
+            help: None,
+            start_hover: None,
             start_installed: None,
             start_last: None,
             update: None,
+            update_due: false,
+            last_output: Instant::now(),
+            install_on_exit: None,
             player: None,
             // Messung der Mehrfachansicht: AFV_RASTER=4 startet im Raster 2 × 2.
             grid: std::env::var("AFV_RASTER").ok().and_then(|v| v.parse().ok()).and_then(afv_core::grid::layout),
@@ -277,6 +289,10 @@ impl App {
     /// Öffnet eine Datei; `pos` stellt Seite und Zoom wieder her.
     pub fn open(&mut self, path: PathBuf, pos: Option<Position>) {
         let path = std::path::absolute(&path).unwrap_or(path);
+        // Ein Fehlerhinweis gehört zur vorigen Datei.
+        if self.toast.as_ref().is_some_and(|t| t.1) {
+            self.toast_expired();
+        }
         // Rücktaste zur Nachricht gilt nur, solange Anhänge angezeigt werden.
         if !mail::is_temp(&path) {
             self.mail_back = None;
@@ -470,6 +486,7 @@ impl App {
 
     pub fn drain(&mut self) {
         while let Ok(out) = self.rx.try_recv() {
+            self.last_output = Instant::now();
             self.on_output(out);
         }
     }
@@ -581,20 +598,12 @@ impl App {
                     self.toast_error(format!("Wiedergabe nicht möglich: {e}"));
                 }
             }
-            Output::UpdateAvailable(r) => {
-                // Dieselbe Version nicht zweimal fragen (Strg+U während der Suche nach dem Start).
-                if self.update.as_ref().is_some_and(|u| u.version == r.version) {
-                    return;
+            Output::UpdateReady(r, exe) => {
+                // Still: Hinweis in der Statuszeile; gefragt wird beim Beenden (Strg+U: sofort).
+                if self.update.as_ref().is_none_or(|(u, _)| u.version != r.version) {
+                    self.toast(format!("Update {} ist geladen – es wird beim Beenden installiert (Strg+U: jetzt).", r.version));
                 }
-                // Wie bei KLAAS fragen; „Später“: Strg+U installiert es noch in dieser Sitzung.
-                let now = crate::update::ask(self.hwnd, &r).unwrap_or_else(|| {
-                    self.toast(format!("Version {} ist verfügbar – Strg+U aktualisiert.", r.version));
-                    false
-                });
-                self.update = Some(r);
-                if now {
-                    self.start_update();
-                }
+                self.update = Some((r, exe));
             }
             Output::Notice { text, error } => {
                 if error {
@@ -1001,6 +1010,13 @@ impl App {
                 // Mehrfachansicht hat der erste Klick schon einzeln gezeigt: der Doppelklick öffnet
                 // diese Datei im Standardprogramm, ohne die Ansicht noch einmal zu wechseln.
                 let grid_click = self.grid_click_at.take().is_some_and(|t| t.elapsed() < Duration::from_millis(unsafe { GetDoubleClickTime() } as u64));
+                // Hilfe und Statuszeile: Doppelklick ist dort ein zweiter Klick (schnell blättern);
+                // im Startfenster nichts.
+                let (fx, fy) = (x as f32, y as f32);
+                if self.help.is_some() || self.on_status(fy) || self.start_screen() {
+                    let _ = self.status_click(fx, fy) || self.help_click(fx, fy);
+                    return Some(LRESULT(0));
+                }
                 // Auf Text markiert der Doppelklick ein Wort (wie in der Vorschau), sonst Standardprogramm.
                 if !grid_click && !self.hit_overlay(x, y) && self.sel_word(x, y) {
                     return Some(LRESULT(0));
@@ -1011,7 +1027,8 @@ impl App {
             }
             WM_CONTEXTMENU => {
                 let (mut x, mut y) = mouse_pos(lp);
-                if x == -1 && y == -1 {
+                let keyboard = x == -1 && y == -1;
+                if keyboard {
                     // Über die Tastatur (Menütaste): Fenstermitte.
                     let mut pt = POINT { x: (self.vw / 2.0) as i32, y: (self.vh / 2.0) as i32 };
                     unsafe {
@@ -1019,7 +1036,7 @@ impl App {
                     }
                     (x, y) = (pt.x, pt.y);
                 }
-                self.context_menu(x, y);
+                self.show_menu(crate::menu::Anchor::Point(x, y), keyboard);
             }
             WM_PREVIEW => {
                 self.start_preview();
@@ -1064,6 +1081,9 @@ impl App {
                 let mut pt = POINT { x: (lp.0 & 0xFFFF) as u16 as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as u16 as i16 as i32 };
                 unsafe {
                     let _ = ScreenToClient(self.hwnd, &mut pt);
+                }
+                if self.help_wheel(delta) {
+                    return Some(LRESULT(0));
                 }
                 let vh = self.view_h();
                 // Mehrfachansicht: Rad blättert, Zoom gibt es dort nicht.
@@ -1110,7 +1130,7 @@ impl App {
                     self.drag_out(pt);
                     return Some(LRESULT(0));
                 }
-                if self.click(x, y) {
+                if self.status_click(x as f32, y as f32) || self.help_click(x as f32, y as f32) || self.click(x, y) {
                     return Some(LRESULT(0));
                 }
                 self.sel.drag = Some(self.sel_down(x, y, key_down(VK_SHIFT)));
@@ -1140,6 +1160,9 @@ impl App {
                     let _ = GetCursorPos(&mut pt);
                     let _ = ScreenToClient(self.hwnd, &mut pt);
                 }
+                if self.help.is_some() || self.on_status(pt.y as f32) {
+                    return None;
+                }
                 let c = self.sel_cursor(pt.x as f32, pt.y as f32)?;
                 unsafe {
                     if let Ok(h) = LoadCursorW(None, c) {
@@ -1151,8 +1174,16 @@ impl App {
             WM_MOUSEMOVE => {
                 if self.drag.is_none() {
                     let (x, y) = mouse_pos(lp);
-                    self.grid_hover_at(Some((x as f32, y as f32)));
-                    self.sel_hover(x as f32, y as f32);
+                    let (fx, fy) = (x as f32, y as f32);
+                    self.grid_hover_at(Some((fx, fy)));
+                    self.status_mouse(fx, fy);
+                    if self.help.is_some() {
+                        self.help_mouse(fx, fy);
+                    } else if self.start_screen() {
+                        self.start_mouse(fx, fy);
+                    } else {
+                        self.sel_hover(fx, fy);
+                    }
                 }
                 if let Some((x0, y0)) = self.drag {
                     let (x, y) = mouse_pos(lp);
@@ -1172,7 +1203,14 @@ impl App {
                 }
             }
             // Mit Pfad: ohne Import wäre der Name eine Bindung, die jede Nachricht fängt.
-            windows::Win32::UI::Controls::WM_MOUSELEAVE => self.grid_hover_at(None),
+            windows::Win32::UI::Controls::WM_MOUSELEAVE => {
+                self.grid_hover_at(None);
+                self.status_leave();
+                if self.start_hover.take().is_some() {
+                    self.dirty = true;
+                }
+            }
+            WM_TIMER if wp.0 == status::TIMER_STATUS => self.status_timer(),
             WM_LBUTTONUP => {
                 let (x, y) = mouse_pos(lp);
                 self.release(x, y);
@@ -1181,6 +1219,13 @@ impl App {
                 unsafe {
                     let _ = ReleaseCapture();
                 }
+            }
+            WM_TIMER if wp.0 == features::TIMER_UPDATE => self.update_idle(),
+            // Beenden über Fenster schließen (X, Alt+F4): vorher nach einem geladenen Update fragen.
+            // Schließt die Installation das Fenster (Marker in WPARAM), nicht fragen.
+            WM_CLOSE if wp.0 != crate::instance::CLOSE_FOR_INSTALL => {
+                self.confirm_exit();
+                return None;
             }
             WM_TIMER if wp.0 == TIMER_STATE => {
                 unsafe {
@@ -1195,6 +1240,10 @@ impl App {
 
     /// Gibt false zurück, wenn die Taste nicht behandelt wurde.
     fn on_key(&mut self, vk: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+        if self.help.is_some() && self.help_key(vk, ctrl, shift) {
+            return true;
+        }
+        let win = key_down(VK_LWIN) || key_down(VK_RWIN);
         match vk {
             // Ein Fehlerhinweis geht mit ESC weg; sonst beendet ESC sofort.
             VK_ESCAPE if self.toast.as_ref().is_some_and(|t| t.1) => self.toast_expired(),
@@ -1206,6 +1255,7 @@ impl App {
             _ if ctrl && vk == VK_S => self.save_attachments(),
             VK_ESCAPE => {
                 self.save_state(true);
+                self.confirm_exit();
                 self.quit = true;
             }
             // 3D-Modell: Pfeile drehen (Shift+←/→, ↑/↓), Pos1 oder 0 stellt die Ansicht zurück.
@@ -1231,6 +1281,10 @@ impl App {
                     self.start_search();
                 }
             }
+            // Strg+Win: Pfad kopieren (C) und Text erkennen und kopieren (T).
+            _ if ctrl && win && vk == VK_C => self.copy_path(),
+            _ if ctrl && win && vk == VK_T => self.extract_text(),
+            _ if ctrl && vk == VK_N => self.new_window(),
             _ if ctrl && vk == VK_O => self.pick_and_open(),
             _ if ctrl && vk == VK_V => self.paste(),
             _ if ctrl && vk == VK_U => self.start_update(),
@@ -1291,12 +1345,14 @@ impl App {
             VK_HOME => self.with_view(|v| v.home()),
             VK_END => self.with_view(|v| v.end()),
             VK_F11 => self.toggle_fullscreen(),
-            VK_F1 => self.about(),
+            VK_F1 => self.toggle_help(),
             VK_ADD | VK_OEM_PLUS => self.zoom_center(1.25),
             VK_SUBTRACT | VK_OEM_MINUS => self.zoom_center(0.8),
             _ if ctrl && vk == VK_0 || ctrl && vk == VK_NUMPAD0 => self.with_view(|v| v.set_zoom(Zoom::Fit)),
             _ if ctrl && vk == VK_1 || ctrl && vk == VK_NUMPAD1 => self.with_view(|v| v.set_zoom(Zoom::Scale(1.0))),
             _ if ctrl && vk == VK_2 || ctrl && vk == VK_NUMPAD2 => self.with_view(|v| v.set_zoom(Zoom::FitWidth)),
+            // Im Startfenster wie der Knopf „Zuletzt“.
+            _ if ctrl && vk == VK_L && self.start_screen() => self.open_last(),
             _ if ctrl && vk == VK_L => self.jump_to_previous_session(),
             _ => return false,
         }
@@ -1374,6 +1430,8 @@ impl App {
     }
 
     fn toggle_fullscreen(&mut self) {
+        self.status.peek = false;
+        self.status.shown = false;
         unsafe {
             if let Some((style, wp)) = self.fullscreen.take() {
                 SetWindowLongPtrW(self.hwnd, GWL_STYLE, style);

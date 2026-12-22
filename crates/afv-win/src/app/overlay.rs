@@ -5,6 +5,7 @@ use afv_core::pdf::Hit;
 use afv_core::formats::human_size;
 use super::*;
 use crate::actions;
+use crate::gpu::{Font, hex};
 
 /// Höhe des Filmstreifens bei 96 dpi.
 const STRIP_H: f32 = 112.0;
@@ -32,10 +33,20 @@ impl App {
         if self.show_info { (self.vw - self.info_w()).max(1.0) } else { self.vw }
     }
 
-    /// Höhe der Dokumentfläche (ohne Filmstreifen und Anhangleiste).
+    /// Höhe der Dokumentfläche (ohne Filmstreifen, Anhangleiste und Statuszeile).
     pub(super) fn view_h(&self) -> f32 {
+        (self.strip_top() - self.mail_bar_h()).max(1.0)
+    }
+
+    /// Oberkante des Filmstreifens (ohne Filmstreifen: der Statuszeile).
+    fn strip_top(&self) -> f32 {
         let strip = if self.show_strip { self.strip_h() } else { 0.0 };
-        (self.vh - strip - self.mail_bar_h()).max(1.0)
+        self.vh - self.status_h() - strip
+    }
+
+    /// Liegt der Punkt auf dem Filmstreifen?
+    fn on_strip(&self, y: f32) -> bool {
+        self.show_strip && y >= self.strip_top() && y < self.vh - self.status_h()
     }
 
     pub(super) fn draw_overlays(&mut self, gpu: &mut Gpu) {
@@ -58,14 +69,15 @@ impl App {
             let status = if s.status.is_empty() { String::new() } else { format!("   {}", s.status) };
             gpu.text_left(&format!("Suchen: {}▏{status}", s.text), rect(x + 10.0 * u, 24.0 * u, 344.0 * u, 24.0 * u), TEXT);
         }
-        if let Some((msg, error)) = &self.toast {
-            let r = rect(self.vw / 2.0 - 260.0 * u, self.view_h() - 96.0 * u, 520.0 * u, 36.0 * u);
-            gpu.fill(r, SURFACE, 0.94);
-            if *error {
-                gpu.outline(r, WARN, 2.0 * u);
-            }
-            gpu.text(msg, r, TEXT);
+        // Im Startfenster gibt es keine Statuszeile: Hinweise unten in der Mitte.
+        if let (true, Some((msg, error))) = (self.start_screen(), &self.toast) {
+            let r = rect(self.vw / 2.0 - 260.0 * u, self.vh - 64.0 * u, 520.0 * u, 36.0 * u);
+            gpu.round(r, 6.0 * u, SURFACE, 0.96);
+            gpu.round_line(r, 6.0 * u, if *error { WARN } else { LINE }, 1.0, 1.0 * u);
+            gpu.label(msg, r, TEXT, 1.0, Font::new(13.0 * u).center());
         }
+        self.draw_help(gpu);
+        self.draw_status(gpu);
     }
 
     /// Fehlender Codec: neutraler Knopf zur Store-Seite, nur bei der ersten solchen Datei der Sitzung.
@@ -120,7 +132,7 @@ impl App {
     fn draw_strip(&mut self, gpu: &mut Gpu) {
         self.strip_hits.clear();
         let (u, sh) = (self.ui(), self.strip_h());
-        let y0 = self.vh - sh;
+        let y0 = self.strip_top();
         gpu.fill(rect(0.0, y0, self.vw, sh), SURFACE, 1.0);
         let n = self.files.len();
         if n == 0 {
@@ -166,38 +178,113 @@ impl App {
         let (x, y) = (x as f32, y as f32);
         self.store_btn.as_ref().is_some_and(|r| inside(r, x, y))
             || self.start_btns.iter().any(|(_, r)| inside(r, x, y))
-            || (self.show_strip && y >= self.vh - self.strip_h())
+            || self.on_strip(y)
+            || self.on_status(y)
             || (y >= self.view_h() && y < self.view_h() + self.mail_bar_h())
     }
 
-    /// Startfenster ohne Datei: öffnen, Standard-App festlegen bzw. installieren.
+    /// Startfenster ohne Datei: großes Logo im Hintergrund, darüber die Karte mit den Knöpfen
+    /// (Design 1.7.0): öffnen, zuletzt geöffnete Datei, Zwischenablage, Standard-App bzw. installieren.
     pub(super) fn draw_start(&mut self, gpu: &mut Gpu) {
-        let (cx, cy, u) = (self.vw / 2.0, self.view_h() / 2.0, self.ui());
-        gpu.text(afv_core::PRODUCT_NAME, rect(0.0, cy - 150.0 * u, self.vw, 50.0 * u), TEXT);
-        gpu.text("Datei hierher ziehen, im Explorer öffnen oder auswählen.", rect(0.0, cy - 100.0 * u, self.vw, 30.0 * u), TEXT);
+        let (w, h, u) = (self.vw, self.vh, self.ui());
+        // Design Fassung B: Blende groß, rechts angeschnitten (Durchmesser 1,63 × Höhe), Schleier von
+        // links und zum Rand hin; die Karte liegt links.
+        gpu.logo(w * 0.73, h * 0.55, 1.63 * h / 200.0, 0.8, BG, false);
+        let all = rect(0.0, 0.0, w, h);
+        gpu.gradient(all, BG, &[(0.0, 0.97), (0.32, 0.84), (0.6, 0.30), (1.0, 0.05)], None);
+        gpu.gradient(all, BG, &[(0.0, 0.0), (0.45, 0.0), (1.0, 0.70)], Some([0.73, 0.55, 0.70, 0.85]));
         let installed = *self.start_installed.get_or_insert_with(|| crate::update::installed() && crate::setup::is_registered());
-        let setup = if installed {
-            (StartAction::DefaultApps, "Als Standard-App festlegen …")
-        } else {
-            (StartAction::Install, "Installieren (für diesen Benutzer)")
-        };
         // Einmal prüfen: ein nicht erreichbares Netzlaufwerk darf nicht jedes Bild bremsen.
         let last = *self.start_last.get_or_insert_with(|| self.store.current().is_some_and(|c| c.path.exists()));
-        let buttons: Vec<(StartAction, &str)> = [
-            Some((StartAction::Open, "Datei öffnen …   Strg+O")),
-            last.then_some((StartAction::Last, "Zuletzt geöffnete Datei erneut öffnen")),
-            crate::paste::available().then_some((StartAction::Paste, "Aus der Zwischenablage   Strg+V")),
+        let last_name = if last {
+            self.store.current().and_then(|c| c.path.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let setup = if installed {
+            (StartAction::DefaultApps, "\u{E734}", "Als Standard-App festlegen …", "Strg+D")
+        } else {
+            (StartAction::Install, "\u{E896}", "Installieren (für diesen Benutzer)", "")
+        };
+        let buttons: Vec<(StartAction, &str, &str, &str)> = [
+            Some((StartAction::Open, "\u{E8E5}", "Datei öffnen …", "Strg+O")),
+            last.then_some((StartAction::Last, "\u{E81C}", "", "Strg+L")),
+            crate::paste::available().then_some((StartAction::Paste, "\u{E77F}", "Aus der Zwischenablage", "Strg+V")),
             Some(setup),
         ]
         .into_iter()
         .flatten()
         .collect();
-        for (i, (act, label)) in buttons.into_iter().enumerate() {
-            let r = [cx - 170.0 * u, cy + (i as f32 * 56.0 - 30.0) * u, 340.0 * u, 42.0 * u];
-            let (fill, ink) = if i == 0 { (ACCENT, ON_ACCENT) } else { (rgb(0x2a, 0x2f, 0x4a), TEXT) };
-            gpu.fill(rect(r[0], r[1], r[2], r[3]), fill, 1.0);
-            gpu.text(label, rect(r[0], r[1], r[2], r[3]), ink);
+        // Karte: 480 px breit (schmale Fenster: Rand 16 px), Höhe aus dem Inhalt.
+        let cw = (480.0 * u).min(w - 32.0 * u).max(200.0 * u);
+        let bh = 44.0 * u;
+        let ch = 28.0 * u + 56.0 * u + 22.0 * u + buttons.len() as f32 * (bh + 8.0 * u) + 18.0 * u + 18.0 * u + 22.0 * u;
+        // Links 88 px; ist das Fenster dafür zu schmal, mittig.
+        let left = if w >= cw + 176.0 * u { 88.0 * u } else { (w - cw) / 2.0 };
+        let (cx, cy) = (left, ((h - ch) / 2.0).max(8.0 * u));
+        let card = rect(cx, cy, cw, ch);
+        gpu.round(rect(cx, cy + 12.0 * u, cw, ch), 16.0 * u, Rgb(0.0, 0.0, 0.0), 0.35);
+        gpu.round(card, 16.0 * u, SURFACE, 0.92);
+        gpu.round_line(card, 16.0 * u, Rgb(1.0, 1.0, 1.0), 0.12, 1.0 * u);
+        // Kopf: Symbol und Wortmarke „AllFile“ + „Viewer“, darunter die Version.
+        let (px, mut py) = (cx + 28.0 * u, cy + 28.0 * u);
+        gpu.logo(px + 24.0 * u, py + 26.0 * u, 48.0 * u / 240.0, 1.0, BG, true);
+        let mark = Font::new(26.0 * u).bold();
+        let aw = gpu.measure("AllFile", mark, 0.0).0;
+        gpu.label("AllFile", rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT, 1.0, mark);
+        gpu.label("Viewer", rect(px + 58.0 * u + aw, py, cw, 52.0 * u), ACCENT, 1.0, mark);
+        py += 56.0 * u;
+        let ver = format!("Version {}", afv_core::VERSION);
+        gpu.label(&ver, rect(px + 2.0 * u, py, cw, 16.0 * u), MUTED, 1.0, Font::new(12.0 * u));
+        py += 22.0 * u;
+        let inner = cw - 56.0 * u;
+        let label = Font::new(14.0 * u);
+        let key = Font::new(12.0 * u).right();
+        for (i, (act, glyph, text, short)) in buttons.into_iter().enumerate() {
+            py += 8.0 * u;
+            let r = [px, py, inner, bh];
+            let rr = rect(r[0], r[1], r[2], r[3]);
+            let primary = i == 0;
+            let hot = self.start_hover == Some(act);
+            if primary {
+                gpu.round(rr, 6.0 * u, ACCENT, if hot { 0.88 } else { 1.0 });
+            } else {
+                gpu.round(rr, 6.0 * u, if hot { HOVER } else { Rgb(1.0, 1.0, 1.0) }, if hot { 1.0 } else { 0.06 });
+                gpu.round_line(rr, 6.0 * u, Rgb(1.0, 1.0, 1.0), 0.08, 1.0 * u);
+            }
+            let ink = if primary { ON_ACCENT } else { TEXT };
+            let soft = if primary { ON_ACCENT } else { MUTED };
+            gpu.label(glyph, rect(px + 14.0 * u, py, 18.0 * u, bh), if primary { ON_ACCENT } else { hex(0xc9ceea) }, 1.0, Font::new(16.0 * u).icons().center());
+            let kw = if short.is_empty() { 0.0 } else { gpu.measure(short, key, 0.0).0 + 12.0 * u };
+            let tx = px + 44.0 * u;
+            let tw = (inner - 44.0 * u - kw - 12.0 * u).max(0.0);
+            if act == StartAction::Last {
+                // „Zuletzt:“ gedämpft, davor ein Punkt, dann der Dateiname halbfett.
+                let pre = "Zuletzt:";
+                let pw = gpu.measure(pre, label, 0.0).0;
+                gpu.label(pre, rect(tx, py, pw + 2.0 * u, bh), MUTED, 1.0, label);
+                let dx = tx + pw + 6.0 * u;
+                gpu.round(rect(dx, py + bh / 2.0 - 4.0 * u, 8.0 * u, 8.0 * u), 2.0 * u, hex(0xff9a3c), 1.0);
+                gpu.label(&last_name, rect(dx + 16.0 * u, py, (tw - pw - 22.0 * u).max(0.0), bh), TEXT, 1.0, label.bold());
+            } else {
+                gpu.label(text, rect(tx, py, tw, bh), ink, 1.0, if primary { label.bold() } else { label });
+            }
+            if !short.is_empty() {
+                gpu.label(short, rect(px + inner - kw, py, kw - 12.0 * u, bh), soft, if primary { 0.7 } else { 1.0 }, key);
+            }
             self.start_btns.push((act, r));
+            py += bh;
+        }
+        py += 18.0 * u;
+        gpu.label("oder eine Datei ins Fenster ziehen", rect(cx, py, cw, 18.0 * u), hex(0x7d86b8), 1.0, Font::new(12.0 * u).center());
+    }
+
+    /// Maus über dem Startfenster: Knopf hervorheben.
+    pub(super) fn start_mouse(&mut self, x: f32, y: f32) {
+        let hot = self.start_btns.iter().find(|(_, r)| inside(r, x, y)).map(|(a, _)| *a);
+        if hot != self.start_hover {
+            self.start_hover = hot;
+            self.dirty = true;
         }
     }
 
@@ -214,7 +301,7 @@ impl App {
         if self.mail_click(x, y) {
             return true;
         }
-        if !(self.show_strip && y >= self.vh - self.strip_h()) && self.grid_click(x, y) {
+        if !self.on_strip(y) && self.grid_click(x, y) {
             return true;
         }
         if let Some(&(act, _)) = self.start_btns.iter().find(|(_, r)| inside(r)) {
@@ -229,7 +316,7 @@ impl App {
             }
             return true;
         }
-        self.show_strip && y >= self.vh - self.strip_h()
+        self.on_strip(y)
     }
 }
 

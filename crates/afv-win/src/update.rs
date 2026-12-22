@@ -1,11 +1,13 @@
-//! Auto-Update: beim Start (höchstens einmal am Tag) im Hintergrund `latest.json` des Kanals holen;
-//! ist eine neuere Version da, fragt ein Dialog wie bei KLAAS („Neue Version verfügbar“, Was ist neu?,
-//! Jetzt installieren / Später). Strg+U sucht sofort bzw. installiert ein gefundenes Update.
+//! Auto-Update: Ist nach dem Start alles geladen (erste Datei angezeigt, keine Arbeit mehr), holt
+//! ein Hintergrund-Thread höchstens einmal am Tag `latest.json` des Kanals. Ist eine neuere Version da,
+//! lädt er das Paket still, prüft es und entpackt es; beim Beenden fragt das Fenster, ob es jetzt
+//! installiert werden soll (sonst beim nächsten Beenden wieder). Strg+U sucht sofort bzw. installiert
+//! ein geladenes Update gleich.
 //!
 //! Das Paket (ZIP mit Exe, pdfium.dll und Lizenzhinweisen) muss zur SHA-256 aus `latest.json` passen;
 //! Version und SHA-256 sind mit dem privaten Release-Schlüssel signiert (ECDSA P-256 über SHA-256,
-//! geprüft mit Windows CNG gegen `PUBLIC_KEY`). Danach übernimmt `--install` aus dem entpackten Ordner: es
-//! schließt das offene Fenster, ersetzt die Dateien und startet neu.
+//! geprüft mit Windows CNG gegen `PUBLIC_KEY`). `--install` aus dem entpackten Ordner ersetzt dann die
+//! Dateien (es schließt offene Fenster).
 //!
 //! Nur eine installierte Fassung sucht Updates (nicht die Portable aus dem Build-Ordner und nicht bei
 //! Messläufen). Einstellungen unter `Software\<Produkt>`: `UpdateKanal` (stable/rc), `Updates` (0 = aus).
@@ -55,51 +57,61 @@ pub fn installed() -> bool {
     crate::shell::same_file(&crate::shell::exe_dir(), &crate::setup::install_dir())
 }
 
-/// Nach dem Start im Hintergrund nachsehen (wenn eingerichtet, installiert und fällig).
-pub fn check_later(sink: Sink) {
-    let due = crate::setup::setting_str(LAST_CHECK_SETTING)
+/// Ist eine Suche fällig (installiert, eingeschaltet, Abstand um)? Ein schon geladenes Paket
+/// meldet `check` auch ohne Netz.
+pub fn due() -> bool {
+    let recent = crate::setup::setting_str(LAST_CHECK_SETTING)
         .and_then(|s| s.parse::<u64>().ok())
-        .is_none_or(|t| now_secs().saturating_sub(t) >= INTERVAL.as_secs());
-    if !installed() || !due || crate::setup::setting_dword(ENABLED_SETTING) == Some(0) || std::env::var_os("AFV_TIMING").is_some() {
-        return;
-    }
-    // Den Start nicht stören.
-    check(sink, Duration::from_secs(8), false);
+        .is_some_and(|t| now_secs().saturating_sub(t) < INTERVAL.as_secs());
+    installed()
+        && crate::setup::setting_dword(ENABLED_SETTING) != Some(0)
+        && std::env::var_os("AFV_TIMING").is_none()
+        && (!recent || prepared().is_some())
 }
 
-/// Strg+U ohne gefundenes Update: sofort nachsehen und das Ergebnis melden.
-pub fn check_now(sink: Sink) {
-    check(sink, Duration::ZERO, true);
-}
-
-fn check(sink: Sink, delay: Duration, manual: bool) {
+/// Im Hintergrund nachsehen; ein neueres Update laden, prüfen und entpacken, dann
+/// `Output::UpdateReady`. `manual` (Strg+U): auch „neueste Version“ und Fehler melden.
+pub fn check(sink: Sink, manual: bool) {
     if public_key().is_none() {
         return;
     }
     let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
-        std::thread::sleep(delay);
         com_init();
-        // Reste eines früheren Updates (Paket, entpackte Dateien).
-        let _ = std::fs::remove_dir_all(work_dir());
         let notice = |text: String, error: bool| sink.send(Output::Notice { text, error });
-        match fetch_latest(channel()) {
-            Ok(r) => {
-                // Auch nach „Später“ fragt der Dialog erst nach dem Abstand wieder (wie bei KLAAS).
-                let _ = crate::setup::set_setting_str(LAST_CHECK_SETTING, &now_secs().to_string());
-                if is_newer(&r.version, afv_core::VERSION) {
-                    sink.send(Output::UpdateAvailable(r));
-                } else if manual {
-                    notice("Du verwendest die neueste Version.".into(), false);
-                }
+        if let Some((r, exe)) = prepared() {
+            return sink.send(Output::UpdateReady(r, exe));
+        }
+        let res = fetch_latest(channel()).and_then(|(r, json)| {
+            let _ = crate::setup::set_setting_str(LAST_CHECK_SETTING, &now_secs().to_string());
+            if !is_newer(&r.version, afv_core::VERSION) {
+                return Ok(None);
             }
-            Err(e) if manual => notice(format!("Die Suche nach Updates hat nicht geklappt: {e}"), true),
-            Err(_) => {}
+            if manual {
+                notice(format!("Version {} wird geladen …", r.version), false);
+            }
+            prepare(&r, &json).map(|exe| Some((r, exe)))
+        });
+        match res {
+            Ok(Some((r, exe))) => sink.send(Output::UpdateReady(r, exe)),
+            Ok(None) if manual => notice(format!("{} {} ist die neueste Version.", afv_core::PRODUCT_NAME, afv_core::VERSION), false),
+            Err(e) if manual => notice(format!("Update: {e}"), true),
+            _ => {}
         }
     });
 }
 
-/// Dialog wie bei KLAAS: neue Version, Versionshinweise zum Aufklappen, Jetzt installieren / Später.
-/// Some(true) = jetzt installieren; None = kein Dialog möglich.
+/// Installation aus dem geladenen Paket starten. `restart`: danach neu starten (Strg+U); beim
+/// Beenden nicht.
+pub fn run_installer(exe: &Path, restart: bool) -> Result<(), String> {
+    let mut c = std::process::Command::new(exe);
+    c.arg("--install");
+    if !restart {
+        c.arg("--still");
+    }
+    c.spawn().map(drop).map_err(|e| e.to_string())
+}
+
+/// Beim Beenden: Update installieren? (Versionshinweise zum Aufklappen.) None = kein Dialog möglich.
 pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool> {
     use windows::Win32::UI::Controls::*;
     const ID_NOW: i32 = 100;
@@ -109,15 +121,15 @@ pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool>
     let name = afv_core::PRODUCT_NAME;
     let t = |a: &str, b: &str| HSTRING::from(if de { a } else { b });
     let title = HSTRING::from(name);
-    let main = t("Neue Version verfügbar", "New version available");
+    let main = HSTRING::from(if de { format!("Update auf {} installieren?", r.version) } else { format!("Install update {}?", r.version) });
     let text = HSTRING::from(if de {
-        format!("{name} {} ist da. Du verwendest gerade {}.", r.version, afv_core::VERSION)
+        format!("{name} {} ist geladen und geprüft. Du verwendest gerade {}. Die Installation dauert nur einen Moment.", r.version, afv_core::VERSION)
     } else {
-        format!("{name} {} is available. You are using {}.", r.version, afv_core::VERSION)
+        format!("{name} {} has been downloaded and verified. You are using {}. Installing takes just a moment.", r.version, afv_core::VERSION)
     });
     let notes = HSTRING::from(r.notes_in(if de { "de" } else { "en" }));
     let (show, hide) = (t("Was ist neu?", "What's new?"), t("Weniger anzeigen", "Show less"));
-    let (now, later) = (t("Jetzt installieren", "Install now"), t("Später", "Later"));
+    let (now, later) = (t("Jetzt installieren", "Install now"), t("Beim nächsten Mal", "Next time"));
     let buttons = [
         TASKDIALOG_BUTTON { nButtonID: ID_NOW, pszButtonText: PCWSTR(now.as_ptr()) },
         TASKDIALOG_BUTTON { nButtonID: ID_LATER, pszButtonText: PCWSTR(later.as_ptr()) },
@@ -142,16 +154,6 @@ pub fn ask(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<bool>
     Some(pressed == ID_NOW)
 }
 
-/// Paket laden, prüfen, entpacken und die Installation daraus starten.
-pub fn install(r: Release, sink: Sink) {
-    let _ = std::thread::Builder::new().name("update".into()).spawn(move || {
-        com_init();
-        if let Err(e) = download_and_run(&r) {
-            sink.send(Output::Notice { text: format!("Update fehlgeschlagen: {e}"), error: true });
-        }
-    });
-}
-
 /// urlmon erwartet COM im Thread.
 fn com_init() {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -164,7 +166,8 @@ fn work_dir() -> PathBuf {
     std::env::temp_dir().join(concat!(afv_core::product_file!(), "-update"))
 }
 
-fn fetch_latest(c: Channel) -> Result<Release, String> {
+/// `latest.json` holen: Release und Originaltext (wird beim Paket abgelegt).
+fn fetch_latest(c: Channel) -> Result<(Release, String), String> {
     let dir = work_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("latest.json");
@@ -172,10 +175,23 @@ fn fetch_latest(c: Channel) -> Result<Release, String> {
     download(&format!("{}?t={}", c.latest_url(), now_secs()), &file)?;
     let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&file);
-    Release::parse(&text)
+    Ok((Release::parse(&text)?, text))
 }
 
-fn download_and_run(r: &Release) -> Result<(), String> {
+/// Schon geladenes, neueres Paket (aus einer früheren Sitzung): Release und Exe.
+pub fn prepared() -> Option<(Release, PathBuf)> {
+    let dir = work_dir().join("paket");
+    let r = Release::parse(&std::fs::read_to_string(dir.join("release.json")).ok()?).ok()?;
+    let exe = dir.join("neu").join(afv_core::EXE_NAME);
+    if is_newer(&r.version, afv_core::VERSION) && exe.exists() {
+        return Some((r, exe));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    None
+}
+
+/// Paket laden, prüfen und entpacken; liefert die neue Exe.
+fn prepare(r: &Release, json: &str) -> Result<PathBuf, String> {
     let key = public_key().ok_or("kein Release-Schlüssel")?;
     let dir = work_dir().join("paket");
     let _ = std::fs::remove_dir_all(&dir);
@@ -192,9 +208,11 @@ fn download_and_run(r: &Release) -> Result<(), String> {
         return Err("Signatur ungültig".into());
     }
     let files = afv_core::archive::extract_all(&zip, &dir.join("neu"))?;
-    let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(afv_core::EXE_NAME))).ok_or("Programm fehlt im Paket")?;
-    std::process::Command::new(exe).arg("--install").spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    let _ = std::fs::remove_file(&zip);
+    let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(afv_core::EXE_NAME))).ok_or("Programm fehlt im Paket")?.clone();
+    // Erst zuletzt: nur ein vollständig entpacktes Paket gilt als geladen.
+    std::fs::write(dir.join("release.json"), json).map_err(|e| e.to_string())?;
+    Ok(exe)
 }
 
 /// Datei über urlmon laden (HTTPS, Weiterleitungen, Proxy wie im System); erst bei Bedarf geladen.

@@ -25,6 +25,81 @@ pub fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
+fn pt(x: f32, y: f32) -> windows_numerics::Vector2 {
+    windows_numerics::Vector2 { x, y }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+/// Schrift einer Beschriftung: Größe in Pixeln (schon skaliert), halbfett, Symbolschrift
+/// (Segoe MDL2 Assets), Ausrichtung, Umbruch (sonst einzeilig mit „…“ am Ende).
+#[derive(Clone, Copy, PartialEq)]
+pub struct Font {
+    pub px: f32,
+    pub bold: bool,
+    pub icons: bool,
+    pub align: Align,
+    pub wrap: bool,
+}
+
+impl Font {
+    pub const fn new(px: f32) -> Font {
+        Font { px, bold: false, icons: false, align: Align::Left, wrap: false }
+    }
+    pub const fn bold(self) -> Font {
+        Font { bold: true, ..self }
+    }
+    pub const fn icons(self) -> Font {
+        Font { icons: true, ..self }
+    }
+    pub const fn center(self) -> Font {
+        Font { align: Align::Center, ..self }
+    }
+    pub const fn right(self) -> Font {
+        Font { align: Align::Right, ..self }
+    }
+    pub const fn wrap(self) -> Font {
+        Font { wrap: true, ..self }
+    }
+}
+
+/// Logo (Blende): sechs Lamellen um die Mitte, Radius 92, je Farbe und Pfad (Start, zwei Ecken,
+/// Bogenende); dazu der Stern in der Mitte. Maße wie in assets/logo.svg.
+const BLADES: [(u32, [(f32, f32); 4]); 6] = [
+    (0xff9a3c, [(0.0, -34.0), (29.44, -17.0), (87.5, 28.43), (68.37, -61.56)]),
+    (0xffd23f, [(29.44, -17.0), (29.44, 17.0), (19.13, 89.99), (87.5, 28.43)]),
+    (0x3ddc84, [(29.44, 17.0), (0.0, 34.0), (-68.37, 61.56), (19.13, 89.99)]),
+    (0x22c3e6, [(0.0, 34.0), (-29.44, 17.0), (-87.5, -28.43), (-68.37, 61.56)]),
+    (0x9a86ff, [(-29.44, 17.0), (-29.44, -17.0), (-19.13, -89.99), (-87.5, -28.43)]),
+    (0xf266c8, [(-29.44, -17.0), (0.0, -34.0), (68.37, -61.56), (-19.13, -89.99)]),
+];
+
+pub const fn hex(c: u32) -> Rgb {
+    Rgb(((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0)
+}
+
+/// Design-Tokens (Theme dunkel), gemeinsam für Fenster, Menü und Hilfe.
+pub mod theme {
+    use super::{Rgb, hex};
+    pub const BG: Rgb = hex(0x080d22);
+    pub const SURFACE: Rgb = hex(0x141d42);
+    pub const TEXT: Rgb = hex(0xeef1ff);
+    /// Kürzel, Zähler, Ruhetext.
+    pub const MUTED: Rgb = hex(0xa9b0d6);
+    /// Hover, Tastenkappen, Trenner.
+    pub const HOVER: Rgb = hex(0x2a2f4a);
+    /// Rahmen um Menü und Tastenkappen, Oberkante der Statuszeile.
+    pub const LINE: Rgb = hex(0x3a3f5c);
+    pub const ACCENT: Rgb = hex(0x9a86ff);
+    pub const ON_ACCENT: Rgb = hex(0x0d1430);
+    pub const WARN: Rgb = hex(0xffb547);
+}
+
 pub struct Gpu {
     pub(crate) dc: ID2D1DeviceContext,
     swap: IDXGISwapChain1,
@@ -32,6 +107,9 @@ pub struct Gpu {
     /// Textformate (zentriert, linksbündig) für die Schriftgröße `text_px`.
     text: Option<(f32, IDWriteTextFormat, IDWriteTextFormat)>,
     text_px: f32,
+    dwrite: Option<IDWriteFactory>,
+    /// Textformate von `label` (wenige Schriften, daher eine Liste).
+    formats: Vec<(Font, IDWriteTextFormat)>,
     target: Option<ID2D1Bitmap1>,
     max_bitmap: u32,
     pub(crate) d3d: ID3D11Device,
@@ -62,6 +140,18 @@ impl Gpu {
         let d3d = create_d3d(D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
             .or_else(|_| create_d3d(D3D_DRIVER_TYPE_HARDWARE, none))
             .or_else(|_| create_d3d(D3D_DRIVER_TYPE_WARP, none))?;
+        Self::on_device(d3d, hwnd, w, h)
+    }
+
+    /// Ausgabe für ein weiteres Fenster (Menü) auf einem vorhandenen Gerät, sonst auf einem neuen.
+    pub fn for_window(d3d: Option<ID3D11Device>, hwnd: HWND, w: u32, h: u32) -> Result<Gpu> {
+        match d3d {
+            Some(d) => Self::on_device(d, hwnd, w, h),
+            None => Self::new(hwnd, w, h),
+        }
+    }
+
+    fn on_device(d3d: ID3D11Device, hwnd: HWND, w: u32, h: u32) -> Result<Gpu> {
         unsafe {
             // Die Media Engine nutzt das Gerät von ihren eigenen Threads aus.
             if let Ok(mt) = d3d.GetImmediateContext().and_then(|c| c.cast::<ID3D11Multithread>()) {
@@ -89,7 +179,7 @@ impl Gpu {
             let _ = dxgi_factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
             let brush = dc.CreateSolidColorBrush(&Rgb(1.0, 1.0, 1.0).d2d(1.0), None)?;
             let max_bitmap = dc.GetMaximumBitmapSize();
-            let mut gpu = Gpu { dc, swap, brush, text: None, text_px: 15.0, target: None, max_bitmap, d3d };
+            let mut gpu = Gpu { dc, swap, brush, text: None, text_px: 15.0, dwrite: None, formats: Vec::new(), target: None, max_bitmap, d3d };
             gpu.bind_target()?;
             Ok(gpu)
         }
@@ -183,6 +273,191 @@ impl Gpu {
         unsafe {
             self.brush.SetColor(&color.d2d(1.0));
             self.dc.DrawRectangle(&r, &self.brush, width, None);
+        }
+    }
+
+    /// Rechteck mit runden Ecken.
+    pub fn round(&self, r: D2D_RECT_F, radius: f32, color: Rgb, alpha: f32) {
+        let rr = D2D1_ROUNDED_RECT { rect: r, radiusX: radius, radiusY: radius };
+        unsafe {
+            self.brush.SetColor(&color.d2d(alpha));
+            self.dc.FillRoundedRectangle(&rr, &self.brush);
+        }
+    }
+
+    /// Rahmen mit runden Ecken (Linie innerhalb des Rechtecks).
+    pub fn round_line(&self, r: D2D_RECT_F, radius: f32, color: Rgb, alpha: f32, width: f32) {
+        let h = width / 2.0;
+        let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: r.left + h, top: r.top + h, right: r.right - h, bottom: r.bottom - h }, radiusX: radius, radiusY: radius };
+        unsafe {
+            self.brush.SetColor(&color.d2d(alpha));
+            self.dc.DrawRoundedRectangle(&rr, &self.brush, width, None);
+        }
+    }
+
+    /// Zeichnen auf ein Rechteck beschränken (bis `unclip`).
+    pub fn clip(&self, r: D2D_RECT_F) {
+        unsafe { self.dc.PushAxisAlignedClip(&r, D2D1_ANTIALIAS_MODE_ALIASED) };
+    }
+
+    pub fn unclip(&self) {
+        unsafe { self.dc.PopAxisAlignedClip() };
+    }
+
+    fn dwrite(&mut self) -> Option<IDWriteFactory> {
+        if self.dwrite.is_none() {
+            self.dwrite = unsafe { DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED).ok() };
+        }
+        self.dwrite.clone()
+    }
+
+    fn format(&mut self, f: Font) -> Option<IDWriteTextFormat> {
+        if let Some((_, t)) = self.formats.iter().find(|(k, _)| *k == f) {
+            return Some(t.clone());
+        }
+        let dw = self.dwrite()?;
+        let t = unsafe {
+            let family = if f.icons { w!("Segoe MDL2 Assets") } else { w!("Segoe UI") };
+            let weight = if f.bold { DWRITE_FONT_WEIGHT_SEMI_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
+            let t = dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, f.px, w!("de-at")).ok()?;
+            let _ = t.SetTextAlignment(match f.align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            });
+            if f.wrap {
+                let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+            } else {
+                let _ = t.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                let _ = t.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                // „…“ am Ende, wenn der Platz nicht reicht.
+                if let Ok(sign) = dw.CreateEllipsisTrimmingSign(&t) {
+                    let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
+                    let _ = t.SetTrimming(&trim, &sign);
+                }
+            }
+            t
+        };
+        if self.formats.len() >= 32 {
+            self.formats.clear();
+        }
+        self.formats.push((f, t.clone()));
+        Some(t)
+    }
+
+    /// Beschriftung im Rechteck; einzeilig senkrecht mittig, mit Umbruch oben beginnend.
+    pub fn label(&mut self, s: &str, r: D2D_RECT_F, color: Rgb, alpha: f32, f: Font) {
+        let Some(fmt) = self.format(f) else { return };
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        unsafe {
+            self.brush.SetColor(&color.d2d(alpha));
+            self.dc.DrawText(&wide, &fmt, &r, &self.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        }
+    }
+
+    /// Breite einer einzeiligen Beschriftung bzw. Höhe eines umbrochenen Textes bei Breite `w`.
+    pub fn measure(&mut self, s: &str, f: Font, w: f32) -> (f32, f32) {
+        let (Some(fmt), Some(dw)) = (self.format(f), self.dwrite()) else { return (0.0, 0.0) };
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let ok = unsafe { dw.CreateTextLayout(&wide, &fmt, if f.wrap { w } else { 100_000.0 }, 100_000.0).and_then(|l| l.GetMetrics(&mut m)) };
+        if ok.is_err() {
+            return (0.0, 0.0);
+        }
+        (m.widthIncludingTrailingWhitespace, m.height)
+    }
+
+    /// Logo (Blende mit Stern) um (cx, cy); `s` = Pixel je Einheit (Radius 92 Einheiten).
+    /// `gap` = Farbe der Fugen zwischen den Lamellen, `tile` = mit Kachel wie das App-Symbol.
+    pub fn logo(&self, cx: f32, cy: f32, s: f32, alpha: f32, gap: Rgb, tile: bool) {
+        let Ok(factory) = (unsafe { self.dc.GetFactory() }) else { return };
+        let path = |build: &dyn Fn(&ID2D1GeometrySink)| -> Option<ID2D1PathGeometry> {
+            unsafe {
+                let g = factory.CreatePathGeometry().ok()?;
+                let sink = g.Open().ok()?;
+                build(&sink);
+                sink.Close().ok()?;
+                Some(g)
+            }
+        };
+        let p = |x: f32, y: f32| pt(cx + x * s, cy + y * s);
+        unsafe {
+            if tile {
+                // Kachel 232 × 232 mit Radius 52, darin der dunkle Kreis (Radius 96).
+                self.round(rect(cx - 116.0 * s, cy - 116.0 * s, 232.0 * s, 232.0 * s), 52.0 * s, hex(0x111a48), alpha);
+                self.brush.SetColor(&hex(0x0d1430).d2d(alpha));
+                self.dc.FillEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: 96.0 * s, radiusY: 96.0 * s }, &self.brush);
+            }
+            for (color, q) in BLADES {
+                let Some(g) = path(&|k| {
+                    k.BeginFigure(p(q[0].0, q[0].1), D2D1_FIGURE_BEGIN_FILLED);
+                    k.AddLine(p(q[1].0, q[1].1));
+                    k.AddLine(p(q[2].0, q[2].1));
+                    k.AddArc(&D2D1_ARC_SEGMENT {
+                        point: p(q[3].0, q[3].1),
+                        size: D2D_SIZE_F { width: 92.0 * s, height: 92.0 * s },
+                        rotationAngle: 0.0,
+                        sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                        arcSize: D2D1_ARC_SIZE_SMALL,
+                    });
+                    k.EndFigure(D2D1_FIGURE_END_CLOSED);
+                }) else {
+                    return;
+                };
+                self.brush.SetColor(&hex(color).d2d(alpha));
+                self.dc.FillGeometry(&g, &self.brush, None);
+                self.brush.SetColor(&gap.d2d(alpha));
+                self.dc.DrawGeometry(&g, &self.brush, 5.0 * s, None);
+            }
+            let star = path(&|k| {
+                k.BeginFigure(p(0.0, -20.0), D2D1_FIGURE_BEGIN_FILLED);
+                for (c, e) in [((3.0, -3.0), (20.0, 0.0)), ((3.0, 3.0), (0.0, 20.0)), ((-3.0, 3.0), (-20.0, 0.0)), ((-3.0, -3.0), (0.0, -20.0))] {
+                    k.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: p(c.0, c.1), point2: p(e.0, e.1) });
+                }
+                k.EndFigure(D2D1_FIGURE_END_CLOSED);
+            });
+            if let Some(g) = star {
+                self.brush.SetColor(&Rgb(1.0, 1.0, 1.0).d2d(alpha));
+                self.dc.FillGeometry(&g, &self.brush, None);
+            }
+        }
+    }
+
+    /// Verlauf in einer Farbe über `r`: Stopps (Position 0…1, Deckkraft). `radial` = Mitte und Radien
+    /// als Anteil von `r` (sonst linear von links nach rechts).
+    pub fn gradient(&self, r: D2D_RECT_F, color: Rgb, stops: &[(f32, f32)], radial: Option<[f32; 4]>) {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let stops: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|&(p, a)| D2D1_GRADIENT_STOP { position: p, color: color.d2d(a) }).collect();
+        unsafe {
+            let Ok(coll) = self.dc.CreateGradientStopCollection(
+                &stops,
+                D2D1_COLOR_SPACE_SRGB,
+                D2D1_COLOR_SPACE_SRGB,
+                D2D1_BUFFER_PRECISION_8BPC_UNORM,
+                D2D1_EXTEND_MODE_CLAMP,
+                D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED,
+            ) else {
+                return;
+            };
+            match radial {
+                Some([cx, cy, rx, ry]) => {
+                    let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                        center: pt(r.left + w * cx, r.top + h * cy),
+                        gradientOriginOffset: pt(0.0, 0.0),
+                        radiusX: w * rx,
+                        radiusY: h * ry,
+                    };
+                    if let Ok(b) = self.dc.CreateRadialGradientBrush(&props, None, &coll) {
+                        self.dc.FillRectangle(&r, &b);
+                    }
+                }
+                None => {
+                    let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(r.left, r.top), endPoint: pt(r.right, r.top) };
+                    if let Ok(b) = self.dc.CreateLinearGradientBrush(&props, None, &coll) {
+                        self.dc.FillRectangle(&r, &b);
+                    }
+                }
+            }
         }
     }
 

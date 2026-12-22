@@ -1,5 +1,5 @@
 # Build von AllFileViewer: Tests, Release-Build, PDFium (geprüfte SHA-256), Lizenzhinweise.
-# Ergebnis: dist\ mit allfileviewer.exe, afv-cad.exe (STEP/IFC), pdfium.dll, LICENSE.txt und THIRD-PARTY-NOTICES.txt
+# Ergebnis: dist\ mit allfileviewer.exe, afv-cad.exe (STEP/IFC), afv-setup.exe (Setup-Starter), pdfium.dll, LICENSE.txt und THIRD-PARTY-NOTICES.txt
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -32,12 +32,16 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 # Eigener Aufruf: sonst schaltet cargo die Features step/ifc von afv-core auch für den Viewer ein.
 cmd /c "cargo build -p afv-cad --release 2>&1"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+# Setup-Starter (nicht in der ZIP; tools/release.py hängt die ZIP an ihn an).
+cmd /c "cargo build -p afv-setup --release 2>&1"
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory $dist | Out-Null
 Copy-Item 'target\release\allfileviewer.exe' $dist
 Copy-Item 'target\release\afv-cad.exe' $dist
+Copy-Item 'target\release\afv-setup.exe' $dist
 Copy-Item (Join-Path $vendor 'bin\pdfium.dll') $dist
 Copy-Item 'LICENSE' (Join-Path $dist 'LICENSE.txt')
 

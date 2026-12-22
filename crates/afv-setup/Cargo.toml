@@ -1,0 +1,28 @@
+[package]
+name = "afv-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# Icon, Manifest (Aufgabendialog) und Versionsinfo wie beim Viewer.
+build = "../afv-win/build.rs"
+
+# Setup-Starter: klein, damit das Setup kaum größer ist als die ZIP, die es trägt (tools/release.py
+# hängt sie an). Er entpackt sie und installiert mit der Exe daraus.
+[[bin]]
+name = "afv-setup"
+path = "src/main.rs"
+
+[dependencies]
+afv-core = { path = "../afv-core" }
+
+[dependencies.windows]
+version = "0.101"
+features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+]

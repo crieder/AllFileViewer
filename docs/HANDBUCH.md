@@ -40,8 +40,17 @@ verschwinden auch alle Einträge in der Registrierung und die gespeicherten Posi
 - **Strg+V** oder im Startfenster **Aus der Zwischenablage**: kopierte Dateien, Bilder (z. B. ein Ausschnitt aus dem
   Snipping Tool) und Text. Bilder und Text landen dafür in einem Temp-Ordner, der beim Beenden gelöscht wird.
 
-Läuft AllFileViewer schon, übernimmt das offene Fenster die Datei. Ohne Datei gestartet, zeigt es das Startfenster;
-**Zuletzt geöffnete Datei erneut öffnen** (oder Strg+L) öffnet die zuletzt angesehene Datei an derselben Stelle.
+Läuft AllFileViewer schon, übernimmt das oberste Fenster eine geöffnete Datei. Ohne Datei gestartet, öffnet sich ein
+weiteres Fenster mit dem Startfenster; ebenso mit **Strg+N** (*Neues Fenster* im Menü). Das Startfenster zeigt das
+Logo groß im Hintergrund und darüber die Knöpfe; **Zuletzt: <Datei>** (oder Strg+L) öffnet die zuletzt angesehene
+Datei an derselben Stelle.
+
+**Statuszeile:** Unten zeigt eine Zeile Hinweise und Fehler, sonst Seite und Zoom. Links blättern ‹ › zur vorigen
+bzw. nächsten Datei, daneben steht die Position im Ordner („12 / 348“); rechts öffnen **Hilfe** (F1) und **Menü**
+das Kontextmenü. Im Vollbild erscheint sie, wenn die Maus an den unteren Rand kommt oder eine Meldung eintrifft.
+
+**Hilfe (F1):** eine eigene Seite im Fenster mit den Tabs **Tasten**, **Maus** und **Über** (Version, Updates,
+Lizenz, Impressum und Datenschutz). F1, Esc oder ✕ schließen sie; das Dokument darunter bleibt geladen.
 
 **Datei weitergeben:** Das Symbol links in der Titelleiste ziehen (wie in der Vorschau am Mac) oder mit gedrückter
 Alt-Taste ins Bild klicken und ziehen. So landet die angezeigte Datei im Explorer, in einer E-Mail oder im
@@ -83,14 +92,17 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
 | Alt+1 … 9 | Datei in den Zielordner verschieben |
 | Strg+D | Einstellungen zum Festlegen als Standard-App öffnen |
-| F1 | Über AllFileViewer: Version, Impressum, Datenschutz, Lizenzen |
-| Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten) |
-| Umschalt+Enter | „Öffnen mit“ (anderes Programm wählen) |
+| F1 | Hilfe: Tasten, Maus, Über (Version, Updates, Lizenz, Impressum, Datenschutz) |
+| Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten); ist AllFileViewer selbst der Standard, das Programm, das es vorher war |
+| Umschalt+Enter | „Öffnen mit“ (anderes Programm wählen); im Menü unter *Öffnen mit* stehen die passenden Programme direkt |
+| Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
-| Rechtsklick | Kontextmenü: Öffnen, Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
+| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen mit), Ansicht (Rasteransicht, Zoom, Vollbild), Datei, Standardviewer, Hilfe |
 | R / Umschalt+R | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
-| Strg+C / Strg+Umschalt+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite / Pfad kopieren |
+| Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
+| Strg+Win+C | Pfad kopieren (Strg+Umschalt+C geht weiter) |
+| Strg+Win+T | Text erkennen und kopieren: den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
 | Strg+A | allen Text markieren; ohne Text die ganze Seite |
 | Strg+V | Datei, Bild oder Text aus der Zwischenablage anzeigen |
 | Alt+Ziehen, Titelleistensymbol ziehen | angezeigte Datei hinausziehen (Explorer, Mail, Upload-Feld) |
@@ -153,11 +165,13 @@ mit Vorschaubildern des Ordners.
 
 ## 6. Updates
 
-Die installierte Fassung sieht beim Start (höchstens einmal am Tag) im Hintergrund nach, ob es eine neue Version
-gibt. Wenn ja, fragt ein Dialog **Neue Version verfügbar** mit den Neuerungen unter *Was ist neu?*:
-**Jetzt installieren** lädt das Update, prüft seine Signatur, schließt das Fenster und startet die neue Version;
-**Später** lässt alles, wie es ist. **Strg+U** (oder *Nach Updates suchen* im Kontextmenü) sucht sofort bzw.
-installiert ein gefundenes Update. Die Portable-Fassung sucht nicht nach Updates.
+Die installierte Fassung sieht höchstens einmal am Tag nach, ob es eine neue Version gibt, und zwar erst, wenn nach
+dem Start bzw. dem Öffnen einer Datei alles fertig geladen ist. Gibt es eine, lädt sie AllFileViewer im Hintergrund,
+prüft die Signatur und meldet in der Statuszeile „Update … ist geladen“. Beim Beenden fragt ein Dialog
+**Update auf … installieren?** mit den Neuerungen: **Jetzt installieren** aktualisiert nach dem Schließen,
+**Beim nächsten Mal** fragt beim nächsten Beenden wieder. **Strg+U** (oder *Nach Updates suchen* im Menü bzw. in der
+Hilfe) sucht sofort bzw. installiert ein geladenes Update gleich und startet neu. Die Portable-Fassung sucht nicht
+nach Updates.
 
 | Befehl | Wirkung |
 |---|---|

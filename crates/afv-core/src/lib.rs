@@ -25,6 +25,24 @@ pub const EXE_NAME: &str = concat!(product_file!(), ".exe");
 /// Version aus Cargo.toml (Release-Tag `v<version>`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Programmordner der Installation: `%LOCALAPPDATA%\Programs\<Produkt>` (Viewer und Setup).
+pub fn install_dir() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Programs").join(PRODUCT_NAME)
+}
+
+/// Fehlertext einer fehlgeschlagenen Installation (`--install` schreibt, Setup und Startfenster lesen).
+pub fn setup_error_file() -> std::path::PathBuf {
+    std::env::temp_dir().join("afv-setup-fehler.txt")
+}
+
+/// Fehlertext der letzten Installation, danach gelöscht.
+pub fn take_setup_error() -> Option<String> {
+    let f = setup_error_file();
+    let text = std::fs::read_to_string(&f).ok()?;
+    let _ = std::fs::remove_file(f);
+    Some(text)
+}
+
 pub mod update;
 
 pub mod archive;
@@ -32,6 +50,7 @@ pub mod cad;
 pub mod formats;
 pub mod grid;
 pub mod jxl;
+pub mod keys;
 pub mod mesh;
 #[cfg(feature = "ifc")]
 mod mesh_ifc;

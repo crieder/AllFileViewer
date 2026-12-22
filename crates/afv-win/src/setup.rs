@@ -36,14 +36,13 @@ const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const OLD_SPACE_RUN: &str = concat!(afv_core::product_name!(), " Leertaste");
 const OLD_SPACE_SETTING: &str = "Leertaste";
 const OLD_SPACE_CLASS: &str = concat!(afv_core::product_name!(), "-Leertaste");
+/// Frühere Standardprogramme je Endung (ProgID), siehe `remember_original`.
+const ORIGINALS: &str = concat!(r"Software\", afv_core::product_name!(), r"\Vorgaenger");
 const PUBLISHER: &str = "Software.Solutions.ForYou.at";
 /// Dateien, die zur Installation gehören.
 const FILES: [&str; 5] = [afv_core::EXE_NAME, "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"];
 
-/// Programmordner: %LOCALAPPDATA%\Programs\AllFileViewer
-pub fn install_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("Programs").join(PRODUCT_NAME)
-}
+pub use afv_core::install_dir;
 
 fn start_menu_link() -> PathBuf {
     std::env::var_os("APPDATA")
@@ -76,7 +75,7 @@ pub fn handle_args() -> Option<i32> {
     Some(match res {
         Ok(()) => 0,
         Err(e) => {
-            let _ = std::fs::write(error_file(), e);
+            let _ = std::fs::write(afv_core::setup_error_file(), e);
             // Aufruf aus dem Startfenster: Fehler dort als Hinweis zeigen (kein Dialog).
             if arg == "--install" && std::env::args_os().nth(2).is_none() {
                 if let Ok(exe) = std::env::current_exe() {
@@ -86,17 +85,6 @@ pub fn handle_args() -> Option<i32> {
             1
         }
     })
-}
-
-fn error_file() -> PathBuf {
-    std::env::temp_dir().join("afv-setup-fehler.txt")
-}
-
-/// Fehlertext der letzten Installation (für den Hinweis im Startfenster), danach gelöscht.
-pub fn take_error() -> Option<String> {
-    let text = std::fs::read_to_string(error_file()).ok()?;
-    let _ = std::fs::remove_file(error_file());
-    Some(text)
 }
 
 /// Sich selbst (samt PDFium) in den Programmordner kopieren, registrieren und starten.
@@ -163,6 +151,7 @@ pub fn register(exe: &Path) -> Result<(), String> {
     // Programmsymbol; kein Grund, die Installation abzubrechen.
     let icons = crate::icons::write_all(&icons_dir()).is_ok();
     for ext in afv_core::formats::all_extensions() {
+        remember_original(ext);
         register_ext(exe, ext, icons.then(|| icons_dir().join(format!("{ext}.ico"))))?;
     }
     // Ältere Versionen: gemeinsame ProgID nicht mehr anbieten (Schlüssel bleibt für gewählte Standards).
@@ -224,6 +213,7 @@ fn register_ext(exe: &Path, ext: &str, icon: Option<PathBuf>) -> Result<(), Stri
 
 /// Strg+D: die Endung als Kandidat bereitstellen (installierte Exe, sonst diese), mit Symbol.
 pub fn prepare_default(ext: &str) -> Result<(), String> {
+    remember_original(ext);
     let installed = install_dir().join(FILES[0]);
     let exe = if installed.exists() { installed } else { std::env::current_exe().map_err(|e| e.to_string())? };
     if !is_registered() {
@@ -238,9 +228,30 @@ pub fn prepare_default(ext: &str) -> Result<(), String> {
 
 /// Ist der Viewer Standard für die Endung (UserChoice zeigt auf eine eigene ProgID)?
 pub fn is_default_for(ext: &str) -> bool {
-    let path = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}\UserChoice");
-    let ours = [format!("{PROGID_PREFIX}{ext}"), OLD_PROGID.to_string(), format!(r"Applications\{}", afv_core::EXE_NAME)];
-    read_str(&path, "ProgId").is_some_and(|p| ours.iter().any(|o| p.eq_ignore_ascii_case(o)))
+    user_choice(ext).is_some_and(|p| is_ours(ext, &p))
+}
+
+fn user_choice(ext: &str) -> Option<String> {
+    read_str(&format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}\UserChoice"), "ProgId")
+}
+
+fn is_ours(ext: &str, progid: &str) -> bool {
+    [format!("{PROGID_PREFIX}{ext}"), OLD_PROGID.to_string(), format!(r"Applications\{}", afv_core::EXE_NAME)]
+        .iter()
+        .any(|o| progid.eq_ignore_ascii_case(o))
+}
+
+/// Bisheriges Standardprogramm der Endung merken, solange es nicht der Viewer ist (Installation,
+/// Strg+D, Enter): Wird der Viewer Standard, öffnet Enter die Datei weiter dort.
+pub fn remember_original(ext: &str) {
+    if let Some(p) = user_choice(ext).filter(|p| !is_ours(ext, p)) {
+        let _ = set_str(ORIGINALS, ext, &p);
+    }
+}
+
+/// Gemerktes früheres Standardprogramm (ProgID) der Endung.
+pub fn original(ext: &str) -> Option<String> {
+    read_str(ORIGINALS, ext).filter(|p| !p.is_empty())
 }
 
 /// Ordner der Dateisymbole.

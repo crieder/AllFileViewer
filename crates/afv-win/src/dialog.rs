@@ -1,6 +1,6 @@
 //! Windows-Aufgabendialog (comctl32 v6 über das Manifest in assets/app.manifest), dynamisch geladen:
-//! fehlt er, meldet `load` das, statt den Start der Exe zu gefährden. Genutzt von „Über“, Setup und
-//! dem Update-Hinweis.
+//! fehlt er, meldet `load` das, statt den Start der Exe zu gefährden. Genutzt vom Setup-Assistenten
+//! (afv-setup) und von der Update-Frage.
 
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::UI::Controls::TASKDIALOGCONFIG;

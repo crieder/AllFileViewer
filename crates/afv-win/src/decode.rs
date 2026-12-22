@@ -53,8 +53,8 @@ pub enum Output {
     Refresh { doc: DocId },
     /// Wiedergabe meldet etwas (Ende, erstes Bild, Fehler): neu zeichnen.
     Media { doc: DocId },
-    /// Neuere Version auf dem Update-Server.
-    UpdateAvailable(afv_core::update::Release),
+    /// Update geladen und geprüft: Release und neue Exe im entpackten Paket.
+    UpdateReady(afv_core::update::Release, std::path::PathBuf),
     /// Hinweis im Fenster (z. B. Fehler beim Update).
     Notice { text: String, error: bool },
 }

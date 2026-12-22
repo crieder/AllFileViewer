@@ -1,5 +1,5 @@
 1 ICON "allfileviewer.ico"
-// Manifest (RT_MANIFEST): Common Controls 6 für den Aufgabendialog im Über-Fenster
+// Manifest (RT_MANIFEST): Common Controls 6 für den Aufgabendialog (Setup, Update-Frage)
 1 24 "app.manifest"
 // Versionsinfo: Name im „Öffnen mit“-Dialog und in den Dateieigenschaften (version.h aus build.rs)
 #include "version.h"
