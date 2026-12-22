@@ -73,6 +73,14 @@ pub fn handle_args() -> Option<i32> {
         "--updates-aus" => set_dword(APP_KEY, crate::update::ENABLED_SETTING, 0),
         "--register" => std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| register(&exe)),
         "--uninstall" => uninstall(),
+        // Update-Fenster mit einer lokalen latest.json zeigen (Abnahme durch Design, Prüfungen).
+        "--update-vorschau" => {
+            let path = std::env::args_os().nth(2)?;
+            let json = std::fs::read_to_string(path).ok()?;
+            let r = afv_core::update::Release::parse(&json).ok()?;
+            let yes = crate::update::ask(windows::Win32::Foundation::HWND::default(), &r);
+            return Some(if yes == Some(true) { 0 } else { 2 });
+        }
         // Autostart eines alten Leertasten-Dienstes, der die Installation überlebt hat.
         "--leertaste" => {
             remove_space_service();
