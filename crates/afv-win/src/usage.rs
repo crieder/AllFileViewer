@@ -12,7 +12,7 @@ use afv_core::usage as logic;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows::logic::{BOOL, HSTRING, PCWSTR, s, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, s, w};
 
 use crate::setup::{delete_setting, set_setting_dword, set_setting_str, setting_dword, setting_str};
 
@@ -178,12 +178,17 @@ pub fn forget() {
 
 /// Hinweisfenster mit „OK“ (ohne Häkchen), Deutsch oder Englisch wie die übrigen Dialoge.
 fn show_hint(owner: HWND) {
+    message(owner, if crate::dialog::german() { HINT_DE } else { HINT_EN });
+}
+
+/// Fenster „Nutzungsstatistik“ mit dem Text und nur „OK“.
+fn message(owner: HWND, text: &str) {
     use windows::Win32::UI::Controls::*;
     let Ok(f) = crate::dialog::load() else { return };
     let de = crate::dialog::german();
     let title = HSTRING::from(afv_core::PRODUCT_NAME);
     let main = HSTRING::from(if de { "Nutzungsstatistik" } else { "Usage statistics" });
-    let text = HSTRING::from(if de { HINT_DE } else { HINT_EN });
+    let text = HSTRING::from(text);
     let cfg = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: owner,
