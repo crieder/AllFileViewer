@@ -46,6 +46,9 @@ pub struct Release {
     pub notes: String,
     /// Gegliederte Hinweise der letzten Versionen (neueste zuerst); leer bei älteren `latest.json`.
     pub changes: Vec<Changes>,
+    /// Version vor dem ältesten Eintrag in `changes` (leer, wenn unbekannt): Ist die installierte
+    /// älter, fehlen Versionen in der Liste.
+    pub changes_from: String,
 }
 
 /// Ein Punkt der Versionshinweise: Stichwort und Nachsatz je Sprache.
@@ -80,6 +83,7 @@ impl Release {
             signature: get("signature")?,
             notes: get("notes").unwrap_or_default(),
             changes: doc.get("changes").map(changes).unwrap_or_default(),
+            changes_from: get("changes_from").unwrap_or_default(),
         };
         // Die Version wird Teil eines Ordnernamens: nur Ziffern, Buchstaben, Punkt und Bindestrich.
         let plain = r.version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') && !r.version.contains("..");
@@ -388,6 +392,7 @@ mod tests {
         let r = Release::parse(&j).unwrap();
         assert_eq!(r.version, "1.9.2");
         assert_eq!(r.changes.len(), 2);
+        assert_eq!(r.changes_from, "");
         let c = &r.changes[0];
         assert_eq!(c.groups[0][0].get(true), &("Menü".to_string(), "neu geordnet".to_string()));
         assert_eq!(c.groups[0][0].get(false).0, "Menu");

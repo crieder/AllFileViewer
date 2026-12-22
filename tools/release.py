@@ -91,6 +91,18 @@ def changes(version):
     return data[:3]
 
 
+def changes_from(version):
+    """Version vor dem ältesten Eintrag in changes (aus den Überschriften im CHANGELOG)."""
+    listed = [c["version"] for c in changes(version)]
+    if not listed:
+        return ""
+    all_versions = re.findall(r"^## \[?([0-9][^\]\s]*)\]?", read("CHANGELOG.md").replace("\r\n", "\n"), re.M)
+    if listed[-1] not in all_versions:
+        return ""
+    i = all_versions.index(listed[-1]) + 1
+    return all_versions[i] if i < len(all_versions) else ""
+
+
 def packages(out):
     """ZIP und Setup-Exe in <out>/<version>/; gibt (Pfad der ZIP, Name der ZIP, Name des Setups) zurück."""
     name, file, _, version = product()
@@ -138,6 +150,7 @@ def main():
         "sha256": digest,
         "signature": base64.b64encode(der_to_raw(der)).decode(),
         "changes": changes(version),
+        "changes_from": changes_from(version),
     }
     if not latest["notes"]:
         print(f"::warning::Keine Versionshinweise für {version} im CHANGELOG")

@@ -165,8 +165,14 @@ fn rows(r: &Release, de: bool) -> Vec<Row> {
             }
         }
     }
-    // `changes` reicht nicht bis zur installierten Version: ältere gibt es noch.
-    if r.changes.len() >= 3 && shown.len() == r.changes.len() {
+    // `changes` reicht nicht bis zur installierten Version: ältere gibt es noch. Ohne `changes_from`
+    // (ältere latest.json) geschätzt: alle drei Einträge sind neuer als die installierte.
+    let missing = if r.changes_from.is_empty() {
+        r.changes.len() >= 3 && shown.len() == r.changes.len()
+    } else {
+        afv_core::update::is_newer(&r.changes_from, afv_core::VERSION)
+    };
+    if missing {
         out.push(Row::Text(if de { "und ältere Versionen" } else { "and older versions" }.into()));
     }
     out
