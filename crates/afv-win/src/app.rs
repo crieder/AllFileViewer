@@ -862,13 +862,17 @@ impl App {
                 (None, Some(e)) => {
                     let hint = codec_hint(&doc.path).unwrap_or("");
                     let name = doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    // Ohne Codec-Hinweis: verständlicher Satz, der Windows-Text nur in Klammern dahinter.
-                    let msg = if hint.is_empty() {
-                        format!("{name}\n\nNicht darstellbar: Die Datei ist beschädigt oder hat ein unbekanntes Format.\n({e})")
+                    if hint.is_empty() && matches!(doc.kind, Kind::Image) {
+                        // Bilddecoder (kennt das Format) scheitert: kurzer Grund, darunter klein der
+                        // Windows-Text für Rückfragen (GUI-Vorgabe).
+                        let (u, cy) = (self.ui(), self.view_h() / 2.0);
+                        let center = |px: f32| crate::gpu::Font::new(px * u).center();
+                        gpu.label(&name, rect(0.0, cy - 44.0 * u, self.vw, 22.0 * u), TEXT, 1.0, center(14.0));
+                        gpu.label("Beschädigt oder unvollständig.", rect(0.0, cy - 10.0 * u, self.vw, 22.0 * u), TEXT, 1.0, center(14.0));
+                        gpu.label(&format!("Windows: {e}"), rect(0.0, cy + 20.0 * u, self.vw, 18.0 * u), MUTED, 1.0, center(12.0));
                     } else {
-                        format!("{name}\n\n{e}\n{hint}")
-                    };
-                    gpu.text(&msg, rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
+                        gpu.text(&format!("{name}\n\n{e}\n{hint}"), rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
+                    }
                 }
                 (None, None) if matches!(doc.kind, Kind::Preview | Kind::Mail) && self.preview.is_none() => {
                     gpu.text("Vorschau wird geladen …", rect(0.0, 0.0, self.view_w(), self.view_h()), TEXT);

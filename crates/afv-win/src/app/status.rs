@@ -101,7 +101,7 @@ impl App {
             right -= w + 4.0 * u;
         }
         // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
-        let failed = self.cur().filter(|d| d.error.is_some()).map(|d| (format!("Nicht darstellbar: {}", d.path.file_name().unwrap_or_default().to_string_lossy()), true));
+        let failed = self.cur().is_some_and(|d| d.error.is_some()).then(|| ("Datei nicht darstellbar".to_string(), true));
         let idle = self.idle_text();
         // Zähler (unter 400 px weg) und Trenner, dieser nur, wenn dahinter etwas steht.
         let more = self.toast.is_some() || failed.is_some() || matches!(self.status.hover, Some(StatusBtn::Prev | StatusBtn::Next)) || !idle.is_empty();
