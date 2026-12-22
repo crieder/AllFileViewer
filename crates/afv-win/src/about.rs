@@ -18,6 +18,35 @@ pub fn license() -> String {
     LICENSE.replace('\r', "")
 }
 
+/// Wortverbinder: verhindert in der Anzeige den Zeilenumbruch, ist aber unsichtbar.
+pub const NOBREAK: char = '\u{2060}';
+
+/// `Code` (Pfade, Registry-Schlüssel) ohne Backticks und ohne Umbruch: zwischen je zwei Zeichen ein
+/// Wortverbinder. DirectWrite bricht sonst etwa nach `%` oder `\` um.
+fn code_nobreak(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() * 2);
+    for (i, part) in line.split('`').enumerate() {
+        if i % 2 == 0 {
+            out.push_str(part);
+            continue;
+        }
+        for (j, c) in part.chars().enumerate() {
+            if j > 0 {
+                out.push(NOBREAK);
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Text ohne Wortverbinder. Die Hilfe lässt sich nicht markieren oder kopieren; der Test stellt sicher,
+/// dass der Text ohne Wortverbinder genau dem Original entspricht, falls das je dazukommt.
+#[cfg(test)]
+fn plain(s: &str) -> String {
+    s.replace(NOBREAK, "")
+}
+
 /// Abschnitte (Überschrift, Text) der deutschen Fassung ohne den Titel: Markdown in Klartext
 /// (`**` und `` ` `` weg, Absätze zu einer Zeile, `\` am Zeilenende als Umbruch). Lizenztext und
 /// Drittlizenzen haben in der Hilfe eigene Links.
@@ -40,7 +69,7 @@ pub fn sections() -> Vec<(String, String)> {
             }
             let mut lines = para.lines().peekable();
             while let Some(line) = lines.next() {
-                let line = line.trim().replace("**", "").replace('`', "");
+                let line = code_nobreak(&line.trim().replace("**", ""));
                 let (t, hard) = match line.strip_suffix('\\') {
                     Some(t) => (t.to_string(), true),
                     None => (line, false),
@@ -54,4 +83,26 @@ pub fn sections() -> Vec<(String, String)> {
         out.push((head.trim().to_string(), text));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_do_not_break_but_copy_clean() {
+        let t = code_nobreak("unter `%LOCALAPPDATA%\\AllFileViewer` und mehr");
+        assert!(t.contains("%\u{2060}L"), "Pfad ohne Umbruchstelle");
+        assert!(!t.contains('`'));
+        assert_eq!(plain(&t), "unter %LOCALAPPDATA%\\AllFileViewer und mehr");
+        assert!(!plain(&t).contains(NOBREAK));
+    }
+
+    #[test]
+    fn sections_keep_paths_whole() {
+        let all: String = sections().into_iter().map(|(h, t)| h + &t).collect();
+        assert!(all.contains(&code_nobreak("`%LOCALAPPDATA%\\AllFileViewer`")));
+        assert!(plain(&all).contains("%LOCALAPPDATA%\\AllFileViewer"));
+        assert!(!plain(&all).contains(NOBREAK));
+    }
 }
