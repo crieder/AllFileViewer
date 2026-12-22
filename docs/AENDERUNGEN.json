@@ -15,7 +15,7 @@
       { "de": ["Office-Dateien", "öffnen beim Zurückblättern sofort"],
         "en": ["Office files", "open instantly when going back"] },
       { "de": ["Nutzungsstatistik", "beim Start und höchstens alle 3 Stunden, ohne Dateinamen und Inhalte"],
-        "en": ["Usage statistics", "at start and at most every 3 hours, without file names or contents"] }
+        "en": ["Usage statistics", "at startup and at most every 3 hours, without file names or contents"] }
     ]
   },
   {

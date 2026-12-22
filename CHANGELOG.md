@@ -4,7 +4,7 @@
 
 ### Deutsch
 - Neues Update-Fenster: dunkel mit Logo, installierte und neue Version nebeneinander, Versionshinweise gegliedert in Neu, Verbessert und Behoben (auch für übersprungene Versionen). Ohne Wahl startet die Installation nach 60 Sekunden von selbst; ein Balken und die Sekunden im Knopf zeigen den Countdown, „Später“ bricht ab.
-- Nutzungsstatistik beim Start und während der Nutzung höchstens alle 3 Stunden (bisher höchstens einmal am Tag); Daten und Widerspruch unverändert.
+- Nutzungsstatistik beim Start und danach höchstens alle drei Stunden, solange AllFileViewer läuft (bisher höchstens einmal am Tag); Daten und Widerspruch unverändert.
 - Nach einem Update zeigt AllFileViewer beim ersten Start einmal „Update installiert“ mit allen Neuerungen seit der vorherigen Version.
 - Kontextmenü neu geordnet: „Öffnen in“ statt „Öffnen mit“, „Löschen“ statt „In den Papierkorb“ (die Datei landet weiter im Papierkorb), „Eigenschaften“ bei den Dateiaktionen, „Links drehen“ vor „Rechts drehen“; Dateiinformationen, Navigationszeile und Filmstreifen stehen unter „Einstellungen“ (Tasten I, N, F bleiben).
 - „Öffnen in“ listet die Programme von A bis Z; gleichnamige Programme zeigen ihre Version.
@@ -14,7 +14,7 @@
 
 ### English
 - New update window: dark with the logo, installed and new version side by side, release notes grouped into New, Improved and Fixed (also for skipped versions). Without a choice, installation starts on its own after 60 seconds; a bar and the seconds in the button show the countdown, “Später” (Later) cancels it.
-- Usage statistics at start and at most every 3 hours while in use (previously at most once a day); data and objection unchanged.
+- Usage statistics at startup and then at most every three hours while it is running (previously at most once a day); data and objection unchanged.
 - After an update, AllFileViewer shows “Update installed” once on first start, with everything new since the previous version.
 - Context menu reordered: “Öffnen in” instead of “Öffnen mit”, “Löschen” instead of “In den Papierkorb” (the file still goes to the Recycle Bin), “Eigenschaften” among the file actions, rotate left before rotate right; file information, navigation bar and filmstrip are under “Einstellungen” (keys I, N, F stay).
 - “Öffnen in” lists the apps from A to Z; apps with the same name show their version.

@@ -152,8 +152,8 @@ fn texts(dir: &Path, update: bool) -> Texts {
                         Als Standard-App für Bilder, PDF und mehr legst Du es im Startfenster fest.\n\n\
                         An die Taskleiste anheften: nach dem Start mit der rechten Maustaste auf das Symbol \
                         in der Taskleiste klicken und „An Taskleiste anheften“ wählen.\n\n\
-                        AllFileViewer sendet beim Start und während der Nutzung höchstens alle 3 Stunden eine \
-                        Nutzungsstatistik (Programmversion, Art der \
+                        AllFileViewer sendet beim Start und danach höchstens alle drei Stunden, solange es läuft, \
+                        eine Nutzungsstatistik (Programmversion, Art der \
                         Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder \
                         Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.",
             start: concat!(afv_core::product_name!(), " jetzt starten"),
@@ -180,8 +180,8 @@ fn texts(dir: &Path, update: bool) -> Texts {
                         Make it the default app for images, PDF and more from its start window.\n\n\
                         To pin it to the taskbar: after starting it, right-click its taskbar icon and choose \
                         \"Pin to taskbar\".\n\n\
-                        AllFileViewer sends usage statistics at start and at most every 3 hours while in use \
-                        (program version, installation type, \
+                        At startup and then at most every three hours while it is running, AllFileViewer sends usage \
+                        statistics (program version, installation type, \
                         date, rounded run time and a random ID, no file names or contents). You can object at any time with \
                         allfileviewer.exe --statistik-aus. More in the help under “Über”.",
             start: concat!("Start ", afv_core::product_name!(), " now"),
