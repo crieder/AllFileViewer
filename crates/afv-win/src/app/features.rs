@@ -372,14 +372,16 @@ impl App {
         }
         let Some(page) = self.view.as_ref().map(|v| v.current_page()) else {
             // Bild noch ohne Ansicht: trotzdem ganz kopieren.
-            self.copy_page(0, None);
+            self.copy_page(0, None, false);
             return;
         };
-        self.copy_page(page, None);
+        self.copy_page(page, None, false);
     }
 
     /// Seite bzw. Bild in die Zwischenablage; `crop` (Anteile) nur ein Ausschnitt davon.
-    pub(super) fn copy_page(&mut self, page: usize, crop: Option<[f32; 4]>) {
+    /// `ocr`: der Ausschnitt geht an die Texterkennung statt in die Zwischenablage.
+    pub(super) fn copy_page(&mut self, page: usize, crop: Option<[f32; 4]>, ocr: bool) {
+        self.set_ocr_copy(ocr);
         let Some(d) = self.cur() else { return };
         let (id, path, kind) = (d.id, d.path.clone(), d.kind);
         match kind {
@@ -409,8 +411,8 @@ impl App {
     }
 
     pub(super) fn copy_ready(&mut self, doc: DocId, w: u32, h: u32, data: Vec<u8>) {
-        let Some(p) = self.docs.iter().find(|d| d.id == doc).map(|d| d.path.clone()) else { return };
         let ocr = self.take_ocr_copy();
+        let Some(p) = self.docs.iter().find(|d| d.id == doc).map(|d| d.path.clone()) else { return };
         let (w, h, data, cropped) = self.crop_copy(w, h, data);
         // Texterkennung im Rahmen: der Text kommt als CopyText und wird dann kopiert.
         if ocr {

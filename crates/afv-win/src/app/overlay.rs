@@ -167,12 +167,11 @@ impl App {
                     let (label, act) = match p.canon.as_str() {
                         "System.DateCreated" => (p.name.clone(), Some(InfoAct::Created)),
                         "System.FileAttributes" => {
-                            let a = actions::attributes(&d.path).unwrap_or_default();
-                            rows.push((p.name.clone(), fileinfo::attr_text(a), Some(InfoAct::Attr)));
+                            rows.push((p.name.clone(), fileinfo::attr_text(d.attrs), Some(InfoAct::Attr)));
                             continue;
                         }
                         "System.Image.BitDepth" => ("Farbtiefe".into(), on(depth, InfoAct::Depth)),
-                        "System.Image.HorizontalResolution" => ("Auflösung".into(), on(img, InfoAct::Dpi)),
+                        "System.Image.HorizontalResolution" => ("Auflösung".into(), on(img && crate::imgedit::dpi_editable(&d.path), InfoAct::Dpi)),
                         _ => (p.name.clone(), p.writable.then_some(InfoAct::Prop(i))),
                     };
                     if !rows.iter().any(|r| r.0 == label) {

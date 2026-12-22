@@ -1,6 +1,6 @@
 //! Bilder ändern (Dateiinformationen): Bildgröße, Dateigröße, Dateityp, Farbtiefe und Auflösung.
 //! Über WIC (Teil von Windows); Metadaten (EXIF, Aufnahmedatum …) gehen mit, wenn das Format gleich
-//! bleibt. Die Auflösung von JPEG und PNG wird ohne Neukodieren in den Bytes gesetzt.
+//! bleibt. Die Auflösung (nur JPEG und PNG) wird ohne Neukodieren in den Bytes gesetzt.
 
 use std::path::{Path, PathBuf};
 
@@ -10,7 +10,7 @@ use windows::Win32::System::Com::StructuredStorage::{IPropertyBag2, PROPBAG2};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IStream, STREAM_SEEK_END, STREAM_SEEK_SET};
 use windows::Win32::System::Variant::{VARIANT, VT_R4};
 use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::core::{GUID, HSTRING, Interface, PWSTR};
+use windows::core::{GUID, HSTRING, Interface, PCWSTR, PWSTR};
 
 /// Ziel-Farbtiefe.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,6 +96,10 @@ pub fn encode(src: &Path, out_ext: &str, e: &Edit) -> Result<Vec<u8>, String> {
     let f = factory()?;
     unsafe {
         let dec = f.CreateDecoderFromFilename(&HSTRING::from(src.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnLoad).map_err(err)?;
+        // Animation oder mehrseitiges TIFF: nur das erste Bild würde übernommen.
+        if dec.GetFrameCount().unwrap_or(1) > 1 {
+            return Err("Die Datei enthält mehrere Bilder (Animation oder Seiten); AllFileViewer ändert nur einzelne Bilder.".into());
+        }
         let same = dec.GetContainerFormat().is_ok_and(|c| c == target);
         let frame = dec.GetFrame(0).map_err(err)?;
         let (mut w, mut h) = (0u32, 0u32);
@@ -198,43 +202,19 @@ pub fn shrink(src: &Path, target: u64, shown: (u32, u32)) -> Result<Vec<u8>, Str
     Err("Diese Dateigröße ist nicht erreichbar.".into())
 }
 
-/// Auflösung setzen: JPEG und PNG ohne Neukodieren, andere Formate neu kodiert (verlustfrei).
+/// Auflösung setzen: nur JPEG und PNG, ohne Neukodieren (verlustfrei).
 pub fn with_dpi(src: &Path, dpi: u16) -> Result<Vec<u8>, String> {
-    let out = ext(src).unwrap_or_default();
     let mut bytes = std::fs::read(src).map_err(|e| e.to_string())?;
     if afv_core::imgmeta::set_jpeg_dpi(&mut bytes, dpi) || afv_core::imgmeta::set_png_dpi(&mut bytes, dpi) {
-        return Ok(bytes);
+        Ok(bytes)
+    } else {
+        Err("Die Auflösung lässt sich nur bei JPEG und PNG ändern.".into())
     }
-    encode_dpi(src, &out, dpi as f64)
 }
 
-fn encode_dpi(src: &Path, out: &str, dpi: f64) -> Result<Vec<u8>, String> {
-    let target = container(out).ok_or("Für dieses Format hat Windows keinen Encoder.")?;
-    let f = factory()?;
-    unsafe {
-        let dec = f.CreateDecoderFromFilename(&HSTRING::from(src.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnLoad).map_err(err)?;
-        let frame = dec.GetFrame(0).map_err(err)?;
-        let (mut w, mut h) = (0u32, 0u32);
-        frame.GetSize(&mut w, &mut h).map_err(err)?;
-        let stream: IStream = SHCreateMemStream(None).ok_or("Speicherstrom")?;
-        let enc = f.CreateEncoder(&target, std::ptr::null()).map_err(err)?;
-        enc.Initialize(&stream, WICBitmapEncoderNoCache).map_err(err)?;
-        let mut fe: Option<IWICBitmapFrameEncode> = None;
-        enc.CreateNewFrame(&mut fe, std::ptr::null_mut()).map_err(err)?;
-        let fe = fe.ok_or("Bild")?;
-        fe.Initialize(None).map_err(err)?;
-        fe.SetSize(w, h).map_err(err)?;
-        fe.SetResolution(dpi, dpi).map_err(err)?;
-        let mut pf = frame.GetPixelFormat().map_err(err)?;
-        fe.SetPixelFormat(&mut pf).map_err(err)?;
-        if let (Ok(br), Ok(bw)) = (frame.cast::<IWICMetadataBlockReader>(), fe.cast::<IWICMetadataBlockWriter>()) {
-            let _ = bw.InitializeFromBlockReader(&br);
-        }
-        fe.WriteSource(&frame, std::ptr::null()).map_err(err)?;
-        fe.Commit().map_err(err)?;
-        enc.Commit().map_err(err)?;
-        read_all(&stream)
-    }
+/// Lässt sich die Auflösung ohne Neukodieren setzen?
+pub fn dpi_editable(path: &Path) -> bool {
+    ext(path).is_some_and(|e| matches!(e.as_str(), "jpg" | "jpeg" | "jpe" | "jfif" | "png"))
 }
 
 /// Bytes nach `dst` schreiben: erst eine Zwischendatei daneben, dann ersetzen (nie halb geschrieben).
@@ -242,11 +222,19 @@ pub fn save(bytes: &[u8], dst: &Path) -> Result<(), String> {
     let mut tmp = dst.as_os_str().to_owned();
     tmp.push(".afv-neu");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dst).map_err(|e| {
+    let res = std::fs::write(&tmp, bytes).map_err(|e| e.to_string()).and_then(|()| {
+        if dst.exists() {
+            // Ersetzen wie Windows: Attribute, Berechtigungen und Erstelldatum der alten Datei bleiben.
+            use windows::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+            unsafe { ReplaceFileW(&HSTRING::from(dst.as_os_str()), &HSTRING::from(tmp.as_os_str()), PCWSTR::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) }.map_err(err)
+        } else {
+            std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
+        }
+    });
+    if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    }
+    res
 }
 
 /// Freier Name neben `path`: „Name (Zusatz).ext“, bei Bedarf mit Zähler.

@@ -23,7 +23,7 @@ pub fn set_jpeg_dpi(b: &mut Vec<u8>, dpi: u16) -> bool {
             b[seg + 10..seg + 12].copy_from_slice(&dpi.to_be_bytes());
             found = true;
         }
-        if marker == 0xE1 && b.get(seg..seg + 6) == Some(b"Exif\0\0") {
+        if marker == 0xE1 && seg + 6 <= end && b.get(seg..seg + 6) == Some(b"Exif\0\0") {
             found |= exif_dpi(&mut b[seg + 6..end], dpi);
         }
         i += 2 + len;

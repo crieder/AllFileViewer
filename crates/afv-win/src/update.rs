@@ -27,7 +27,7 @@ pub const CHANNEL_SETTING: &str = "UpdateKanal";
 pub const ENABLED_SETTING: &str = "Updates";
 const LAST_CHECK_SETTING: &str = "UpdateGeprueft";
 /// Höchstens so oft nachsehen (stündlich: ein neues Release erscheint beim nächsten Start).
-const INTERVAL: Duration = Duration::from_secs(3600);
+pub const INTERVAL: Duration = Duration::from_secs(3600);
 
 /// Öffentlicher Release-Schlüssel (P-256, X‖Y als 128 Hexziffern). Leer: Auto-Update aus, bis der
 /// Schlüssel erzeugt ist (tools/update-schluessel.ps1; der private Teil liegt nur im GitHub-Secret).

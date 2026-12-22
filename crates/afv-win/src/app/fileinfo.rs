@@ -33,6 +33,9 @@ impl InfoAct {
     }
 }
 
+/// Mit SetFileAttributesW setzbar: schreibgeschützt, versteckt, System, Archiv, temporär, offline, nicht indiziert.
+const SETTABLE: u32 = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x1000 | 0x2000;
+
 const ATTRS: [(u32, &str); 3] = [(0x1, "Schreibgeschützt"), (0x2, "Versteckt"), (0x20, "Archiv")];
 
 /// Attribute als Text („Schreibgeschützt, Archiv“).
@@ -80,11 +83,13 @@ impl App {
                 }
             }
             InfoAct::Attr => {
-                let Some(a) = actions::attributes(&path) else { return };
+                // Nur Attribute, die sich setzen lassen (ohne Komprimiert, Verschlüsselt …).
+                let Some(a) = actions::attributes(&path).map(|a| a & SETTABLE) else { return };
                 let items = ATTRS.iter().enumerate().map(|(i, (bit, n))| Item::new(i + 1, *n, "").checked(a & bit != 0)).collect();
                 let Some(pick) = self.popup(items, anchor) else { return };
                 let bit = ATTRS[pick - 1].0;
-                if actions::set_attributes(&path, a ^ bit) {
+                let new = if a ^ bit == 0 { 0x80 } else { a ^ bit }; // 0x80 = FILE_ATTRIBUTE_NORMAL
+                if actions::set_attributes(&path, new) {
                     self.info_changed(format!("Attribute: {}", attr_text(a ^ bit)));
                 } else {
                     self.toast_error("Attribut ließ sich nicht ändern (keine Berechtigung?)");
@@ -187,7 +192,10 @@ impl App {
                     self.toast_error("Die Datei ist schon kleiner.");
                     return;
                 }
-                let shown = d.sizes.as_ref().and_then(|s| s.first()).map_or((0, 0), |s| (s.0 as u32, s.1 as u32));
+                let Some(shown) = d.sizes.as_ref().and_then(|s| s.first()).map(|s| (s.0 as u32, s.1 as u32)).filter(|s| s.0 > 0 && s.1 > 0) else {
+                    self.toast_error("Das Bild ist noch nicht geladen.");
+                    return;
+                };
                 let Some(replace) = actions::ask_replace(self.hwnd, "Dateigröße verkleinern") else { return };
                 let res = imgedit::shrink(&path, target, shown);
                 self.info_save(&path, res, replace, "kleiner", format!("Auf höchstens {} verkleinert", human_size(target)));

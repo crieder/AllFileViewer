@@ -209,8 +209,7 @@ impl App {
             let f = Sel::frac(a, b);
             if has_rect(kind) && f[2] > 0.002 && f[3] > 0.002 {
                 self.sel.crop = Some(f);
-                self.sel.ocr_copy = true;
-                self.copy_page(page, Some(f));
+                self.copy_page(page, Some(f), true);
                 return self.toast("Texterkennung läuft …");
             }
         }
@@ -241,6 +240,10 @@ impl App {
     }
 
     /// Gehören die gerade gelieferten Kopier-Pixel der Texterkennung eines Rahmens?
+    pub(super) fn set_ocr_copy(&mut self, on: bool) {
+        self.sel.ocr_copy = on;
+    }
+
     pub(super) fn take_ocr_copy(&mut self) -> bool {
         std::mem::take(&mut self.sel.ocr_copy)
     }
@@ -468,7 +471,7 @@ impl App {
                     return false;
                 }
                 self.sel.crop = Some(f);
-                self.copy_page(page, Some(f));
+                self.copy_page(page, Some(f), false);
                 true
             }
             _ => false,

@@ -85,6 +85,8 @@ struct Doc {
     info: Vec<(String, String)>,
     /// Windows-Eigenschaften (erst geladen, wenn die Dateiinformationen offen sind).
     props: Option<Vec<crate::props::Prop>>,
+    /// Dateiattribute, gelesen zusammen mit `props` (nicht bei jedem Zeichnen).
+    attrs: u32,
     /// 3D-Modell in der GPU und seine Lage.
     model: Option<Box<ModelGpu>>,
     pose: Pose,
@@ -174,6 +176,8 @@ pub struct App {
     update: Option<(afv_core::update::Release, PathBuf)>,
     /// Update-Suche wartet, bis nach dem Start alles geladen ist (siehe `update_idle`).
     update_due: bool,
+    /// Letzte Update-Prüfung beim Öffnen einer Datei (höchstens einmal je Intervall).
+    update_checked: Option<Instant>,
     /// Zeitpunkt der letzten Ausgabe der Dekoder (Ruhe = alles geladen).
     last_output: Instant,
     /// Beim Beenden: Update installieren (main startet die Installation nach dem Abbau).
@@ -273,6 +277,7 @@ impl App {
             start_last: None,
             update: None,
             update_due: false,
+            update_checked: None,
             last_output: Instant::now(),
             install_on_exit: None,
             player: None,
@@ -363,7 +368,8 @@ impl App {
         self.update_title();
         self.save_state(true);
         // Läuft das Fenster lange, sucht es beim Öffnen einer Datei wieder nach Updates (wenn fällig).
-        if self.update.is_none() && !self.update_due {
+        if self.update.is_none() && !self.update_due && self.update_checked.is_none_or(|t| t.elapsed() >= crate::update::INTERVAL) {
+            self.update_checked = Some(Instant::now());
             self.check_update();
         }
         self.dirty = true;
@@ -429,6 +435,7 @@ impl App {
             tiles_requested: false,
             preview_ready: false,
             props: None,
+            attrs: 0,
             model: None,
             pose: Pose::default(),
         });
@@ -610,6 +617,7 @@ impl App {
             Output::Props { doc, props } => {
                 if let Some(d) = self.doc_mut(doc) {
                     d.props = Some(props);
+                    d.attrs = crate::actions::attributes(&d.path).unwrap_or_default();
                 }
                 self.dirty |= self.show_info;
             }
