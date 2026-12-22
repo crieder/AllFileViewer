@@ -117,7 +117,7 @@ fn read(path: &Path) -> Vec<Prop> {
         .collect();
     let can_write = |key: &PROPERTYKEY| match (&handler, &caps) {
         (None, _) => false,
-        (_, Some(c)) => unsafe { c.IsPropertyWritable(key) } == S_OK,
+        (_, Some(c)) => (unsafe { c.IsPropertyWritable(key) }) == S_OK,
         (Some(_), None) => own.contains(key) || editable.contains(key),
     };
     for p in out.iter_mut().filter(|p| p.writable) {
