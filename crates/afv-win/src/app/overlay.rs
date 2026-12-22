@@ -125,23 +125,30 @@ impl App {
         [self.vw - iw, y0, iw, y1 - y0]
     }
 
-    /// Zeilen der Dateiinformationen: Name, Wert, Index der änderbaren Eigenschaft.
-    fn info_rows(&mut self) -> Vec<(String, String, Option<usize>)> {
-        let mut rows: Vec<(String, String, Option<usize>)> = Vec::new();
+    /// Zeilen der Dateiinformationen: Name, Wert, was ein Klick darauf tut.
+    fn info_rows(&mut self) -> Vec<(String, String, Option<InfoAct>)> {
+        let mut rows: Vec<(String, String, Option<InfoAct>)> = Vec::new();
         let (sink, view_info) = (self.sink.clone(), self.view.as_ref().map(|v| (v.current_page(), v.page_count(), v.scale())));
         let Some(d) = self.current.and_then(|id| self.docs.iter_mut().find(|d| d.id == id)) else { return rows };
+        let ext = d.path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        // Bild in einem Format, das Windows auch schreiben kann.
+        let img = d.kind == Kind::Image && crate::imgedit::editable(&d.path);
+        let on = |yes: bool, act: InfoAct| yes.then_some(act);
         let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        rows.push(("Datei".into(), name, None));
-        if let Some(dir) = d.path.parent() {
-            rows.push(("Ordner".into(), dir.to_string_lossy().into_owned(), None));
+        rows.push(("Datei".into(), name, Some(InfoAct::Rename)));
+        if !ext.is_empty() {
+            rows.push(("Dateityp".into(), format!(".{ext}"), on(img, InfoAct::Convert)));
         }
-        rows.push(("Größe".into(), human_size(d.file_size), None));
+        if let Some(dir) = d.path.parent() {
+            rows.push(("Ordner".into(), dir.to_string_lossy().into_owned(), Some(InfoAct::Move)));
+        }
+        rows.push(("Größe".into(), human_size(d.file_size), on(img, InfoAct::Shrink)));
         if !d.modified.is_empty() {
             rows.push(("Geändert".into(), d.modified.clone(), None));
         }
         if let (Some((page, count, scale)), Some(sizes)) = (view_info, &d.sizes) {
             match d.kind {
-                Kind::Image => rows.push(("Abmessungen".into(), format!("{} × {} px", sizes[0].0, sizes[0].1), None)),
+                Kind::Image => rows.push(("Abmessungen".into(), format!("{} × {} px", sizes[0].0, sizes[0].1), on(img, InfoAct::Resize))),
                 _ if count > 1 => rows.push(("Seiten".into(), format!("{} von {count}", page + 1), None)),
                 _ => {}
             }
@@ -155,9 +162,21 @@ impl App {
                 crate::props::load(sink, d.id, d.path.clone());
             }
             Some(props) => {
+                let depth = img && !crate::imgedit::depths(&ext).is_empty();
                 for (i, p) in props.iter().enumerate() {
-                    if !rows.iter().any(|r| r.0 == p.name) {
-                        rows.push((p.name.clone(), p.value.clone(), p.writable.then_some(i)));
+                    let (label, act) = match p.canon.as_str() {
+                        "System.DateCreated" => (p.name.clone(), Some(InfoAct::Created)),
+                        "System.FileAttributes" => {
+                            let a = actions::attributes(&d.path).unwrap_or_default();
+                            rows.push((p.name.clone(), fileinfo::attr_text(a), Some(InfoAct::Attr)));
+                            continue;
+                        }
+                        "System.Image.BitDepth" => ("Farbtiefe".into(), on(depth, InfoAct::Depth)),
+                        "System.Image.HorizontalResolution" => ("Auflösung".into(), on(img, InfoAct::Dpi)),
+                        _ => (p.name.clone(), p.writable.then_some(InfoAct::Prop(i))),
+                    };
+                    if !rows.iter().any(|r| r.0 == label) {
+                        rows.push((label, p.value.clone(), act));
                     }
                 }
             }
@@ -194,11 +213,12 @@ impl App {
             let r = [x + p - 6.0 * u, cy - 2.0 * u, inner + 12.0 * u, vh + 4.0 * u];
             if let Some(i) = idx {
                 let hot = self.info_hot == Some(*i);
+                // Stift: Wert lässt sich eingeben; Pfeil: Menü oder Dialog.
+                let icon = if i.edits() { "\u{E70F}" } else { "\u{E76C}" };
                 if hot {
                     gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER, 1.0);
                 }
-                // Stift: Wert lässt sich ändern.
-                gpu.label("\u{E70F}", rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT } else { MUTED }, if hot { 1.0 } else { 0.5 }, Font::new(11.0 * u).icons());
+                gpu.label(icon, rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT } else { MUTED }, if hot { 1.0 } else { 0.5 }, Font::new(11.0 * u).icons());
                 self.info_hits.push((*i, r));
             }
             // Leeres Feld, das sich ausfüllen lässt (Titel, Markierungen …).
@@ -240,20 +260,29 @@ impl App {
         if !self.over_info(x, y) {
             return false;
         }
-        if let Some(&(i, r)) = self.info_hits.iter().find(|(_, r)| inside(r, x, y)) {
-            self.info_begin_edit(i, r);
+        if let Some(&(act, r)) = self.info_hits.iter().find(|(_, r)| inside(r, x, y)) {
+            if act.edits() {
+                self.info_begin_edit(act, r);
+            } else {
+                self.info_run(act, r);
+            }
         }
         true
     }
 
     /// Eingabefeld über den Wert legen (Enter speichert, Esc bricht ab).
-    fn info_begin_edit(&mut self, i: usize, r: [f32; 4]) {
-        let Some(d) = self.cur() else { return };
-        let Some(p) = d.props.as_ref().and_then(|v| v.get(i)).cloned() else { return };
-        let u = self.ui();
+    fn info_begin_edit(&mut self, act: InfoAct, r: [f32; 4]) {
+        let Some(doc) = self.current else { return };
         // Mehrere Werte zeigt Windows mit „; “ getrennt, so werden sie auch eingegeben.
-        if let Some((hwnd, font)) = edit_box(self.hwnd, &p.value, r, (13.0 * u) as i32) {
-            self.info_edit = Some(InfoEdit { hwnd, font, index: i, doc: d.id });
+        let Some(text) = self.info_edit_text(act) else { return };
+        // Beim Umbenennen nur den Namen ohne Endung markieren.
+        let sel = match act {
+            InfoAct::Rename => text.rfind('.').filter(|&i| i > 0).map(|i| text[..i].encode_utf16().count() as isize),
+            _ => None,
+        };
+        let u = self.ui();
+        if let Some((hwnd, font)) = edit_box(self.hwnd, &text, r, (13.0 * u) as i32, sel) {
+            self.info_edit = Some(InfoEdit { hwnd, font, act, doc, start: text });
         }
     }
 
@@ -276,11 +305,16 @@ impl App {
         if !save {
             return;
         }
-        let Some(d) = self.docs.iter_mut().find(|d| d.id == e.doc) else { return };
-        let Some(p) = d.props.as_ref().and_then(|v| v.get(e.index)).cloned() else { return };
-        if text == p.value {
+        if text == e.start || self.current != Some(e.doc) && !matches!(e.act, InfoAct::Prop(_)) {
             return;
         }
+        let InfoAct::Prop(index) = e.act else {
+            self.info_apply(e.act, &text);
+            self.dirty = true;
+            return;
+        };
+        let Some(d) = self.docs.iter_mut().find(|d| d.id == e.doc) else { return };
+        let Some(p) = d.props.as_ref().and_then(|v| v.get(index)).cloned() else { return };
         let path = d.path.clone();
         match crate::props::write(&path, &p, &text) {
             Ok(()) => {
@@ -564,15 +598,17 @@ pub fn highlight(gpu: &Gpu, v: &View, hit: &Hit, k: f32) {
 pub(crate) struct InfoEdit {
     hwnd: HWND,
     font: windows::Win32::Graphics::Gdi::HFONT,
-    index: usize,
+    act: InfoAct,
     doc: DocId,
+    /// Startwert: unverändert = nichts tun.
+    start: String,
 }
 
 /// Nachricht des Eingabefelds an das Hauptfenster: wParam 1 = speichern, 0 = abbrechen.
 pub const WM_INFO_EDIT: u32 = WM_APP + 41;
 
 /// Einzeiliges Eingabefeld (Windows-Steuerelement) über `r`, Text markiert, mit Fokus.
-fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32) -> Option<(HWND, windows::Win32::Graphics::Gdi::HFONT)> {
+fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32, sel: Option<isize>) -> Option<(HWND, windows::Win32::Graphics::Gdi::HFONT)> {
     use windows::Win32::Graphics::Gdi::{CreateFontW, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FW_NORMAL};
     use windows::Win32::UI::Shell::SetWindowSubclass;
     use windows::core::w;
@@ -595,7 +631,7 @@ fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32) -> Option<(HWND, win
         let font = CreateFontW(-px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
         SendMessageW(hwnd, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
         let _ = SetWindowSubclass(hwnd, Some(edit_proc), 1, 0);
-        SendMessageW(hwnd, 0x00B1, Some(WPARAM(0)), Some(LPARAM(-1))); // EM_SETSEL: alles markieren
+        SendMessageW(hwnd, 0x00B1, Some(WPARAM(0)), Some(LPARAM(sel.unwrap_or(-1)))); // EM_SETSEL: alles oder bis `sel` markieren
         let _ = SetFocus(Some(hwnd));
         Some((hwnd, font))
     }

@@ -19,6 +19,8 @@ use crate::decode::{DocId, Output, Sink};
 #[derive(Clone)]
 pub struct Prop {
     pub key: PROPERTYKEY,
+    /// Kanonischer Name (z. B. „System.DateCreated“): die Dateiinformationen ordnen danach Aktionen zu.
+    pub canon: String,
     pub name: String,
     pub value: String,
     pub writable: bool,
@@ -45,7 +47,35 @@ fn take(p: PWSTR) -> String {
 }
 
 /// Felder, die der Explorer unter „Details“ auch leer zum Ausfüllen anbietet (wenn die Datei sie speichern kann).
-const EDITABLE: [&str; 5] = ["System.Title", "System.Subject", "System.Keywords", "System.Comment", "System.Author"];
+const EDITABLE: [&str; 9] = [
+    "System.Title",
+    "System.Subject",
+    "System.Keywords",
+    "System.Comment",
+    "System.Author",
+    "System.Copyright",
+    "System.Photo.CameraManufacturer",
+    "System.Photo.CameraModel",
+    "System.Company",
+];
+
+/// Ohne Nutzen in den Dateiinformationen (Besitzer, Computer, Freigabe) oder doppelt (Breite und
+/// Höhe stehen schon unter „Abmessungen“, der Typ oben, die vertikale Auflösung bei „Auflösung“).
+const HIDDEN: [&str; 13] = [
+    "System.FileOwner",
+    "System.ComputerName",
+    "System.IsShared",
+    "System.SharedWith",
+    "System.SharingStatus",
+    "System.Image.HorizontalSize",
+    "System.Image.VerticalSize",
+    "System.Image.Dimensions",
+    "System.Image.VerticalResolution",
+    "System.ItemTypeText",
+    "System.PerceivedType",
+    "System.ItemDate",
+    "System.Kind",
+];
 
 fn read(path: &Path) -> Vec<Prop> {
     let mut out = Vec::new();
@@ -71,6 +101,10 @@ fn read(path: &Path) -> Vec<Prop> {
         if flags.0 & PDTF_ISVIEWABLE.0 == 0 {
             continue;
         }
+        let canon = unsafe { desc.GetCanonicalName() }.map(take).unwrap_or_default();
+        if HIDDEN.contains(&canon.as_str()) {
+            continue;
+        }
         let Ok(mut v) = (unsafe { store.GetValue(&key) }) else { continue };
         let value = unsafe { PSFormatForDisplayAlloc(&key, &v, PDFF_DEFAULT) }.map(take).unwrap_or_default();
         unsafe {
@@ -84,6 +118,7 @@ fn read(path: &Path) -> Vec<Prop> {
         let text = ty & 0x0FFF == VT_LPWSTR.0;
         out.push(Prop {
             key,
+            canon,
             name,
             value,
             writable: text && flags.0 & PDTF_ISINNATE.0 == 0,
@@ -131,7 +166,8 @@ fn read(path: &Path) -> Vec<Prop> {
         let name = unsafe { desc.GetDisplayName() }.map(take).unwrap_or_default();
         let ty = unsafe { desc.GetPropertyType() }.unwrap_or(0);
         if !name.is_empty() && ty & 0x0FFF == VT_LPWSTR.0 {
-            out.push(Prop { key, name, value: String::new(), writable: true, multi: ty & VT_VECTOR.0 != 0 });
+            let canon = unsafe { desc.GetCanonicalName() }.map(take).unwrap_or_default();
+            out.push(Prop { key, canon, name, value: String::new(), writable: true, multi: ty & VT_VECTOR.0 != 0 });
         }
     }
     // Die Felder zum Ausfüllen stehen immer zusammen am Ende (wie im Explorer unter „Beschreibung“).

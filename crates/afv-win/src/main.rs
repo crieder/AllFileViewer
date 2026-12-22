@@ -11,6 +11,7 @@ mod explorer;
 mod frame;
 mod gpu;
 mod icons;
+mod imgedit;
 mod instance;
 mod media;
 mod menu;

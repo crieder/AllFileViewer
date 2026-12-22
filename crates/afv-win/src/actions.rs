@@ -362,3 +362,44 @@ pub fn hint_dialog(hwnd: HWND, main: &str, text: &str) -> bool {
     let mut checked = BOOL(0);
     unsafe { f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), &mut checked) }.is_ok() && checked.as_bool()
 }
+
+/// Frage vor dem Ändern eines Bilds: Some(true) = Original ersetzen, Some(false) = als Kopie
+/// daneben speichern, None = abbrechen.
+pub fn ask_replace(hwnd: HWND, main: &str) -> Option<bool> {
+    use windows::Win32::UI::Controls::*;
+    let f = crate::dialog::load().ok()?;
+    let (title, main) = (HSTRING::from(afv_core::PRODUCT_NAME), HSTRING::from(main));
+    let (copy, replace) = (w!("Als Kopie speichern\nDas Original bleibt unverändert."), w!("Original ersetzen\nDie bisherige Fassung geht verloren."));
+    let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: copy }, TASKDIALOG_BUTTON { nButtonID: 101, pszButtonText: replace }];
+    let cfg = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: hwnd,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_USE_COMMAND_LINKS,
+        dwCommonButtons: TDCBF_CANCEL_BUTTON,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: 100,
+        ..Default::default()
+    };
+    let mut pressed = 0i32;
+    unsafe { f(&cfg, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) }.ok()?;
+    match pressed {
+        100 => Some(false),
+        101 => Some(true),
+        _ => None,
+    }
+}
+
+/// Dateiattribute lesen bzw. setzen (FILE_ATTRIBUTE_*).
+pub fn attributes(path: &Path) -> Option<u32> {
+    use windows::Win32::Storage::FileSystem::{GetFileAttributesW, INVALID_FILE_ATTRIBUTES};
+    let a = unsafe { GetFileAttributesW(PCWSTR(wide(path).as_ptr())) };
+    (a != INVALID_FILE_ATTRIBUTES).then_some(a)
+}
+
+pub fn set_attributes(path: &Path, attrs: u32) -> bool {
+    use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW};
+    unsafe { SetFileAttributesW(PCWSTR(wide(path).as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(attrs)) }.is_ok()
+}

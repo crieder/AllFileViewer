@@ -50,6 +50,7 @@ pub mod cad;
 pub mod formats;
 pub mod grid;
 pub mod ics;
+pub mod imgmeta;
 pub mod jxl;
 pub mod keys;
 pub mod mesh;

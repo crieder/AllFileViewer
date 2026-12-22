@@ -28,6 +28,8 @@ use crate::shell;
 pub(crate) const WM_PREVIEW: u32 = crate::decode::WM_RESULTS + 1;
 
 mod features;
+mod fileinfo;
+use fileinfo::InfoAct;
 mod grid;
 mod help;
 mod mail;
@@ -129,11 +131,11 @@ pub struct App {
     /// Navigationszeile (Statuszeile unten) sichtbar (N).
     show_nav: bool,
     /// Dateiinformationen: Klickflächen änderbarer Werte (Index in `props`), Bildlauf, offenes Eingabefeld.
-    info_hits: Vec<(usize, [f32; 4])>,
+    info_hits: Vec<(InfoAct, [f32; 4])>,
     info_scroll: f32,
     /// Dokument, für das `info_scroll` gilt; Index des Werts unter der Maus.
     info_doc: Option<DocId>,
-    info_hot: Option<usize>,
+    info_hot: Option<InfoAct>,
     info_edit: Option<overlay::InfoEdit>,
     /// Rechte Taste gedrückt (Startpunkt): Ziehen nimmt die Datei mit.
     rdrag: Option<(i32, i32)>,

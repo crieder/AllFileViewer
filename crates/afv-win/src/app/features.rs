@@ -1,11 +1,11 @@
 //! Aktionen auf der aktuellen Datei: Editor, Papierkorb, Zielordner, Kopieren,
 //! PDF-Suche, Kontextmenü, Hinweise.
 
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use afv_core::pdf::Hit;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
-use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime};
 
 use super::*;
 use crate::actions;
@@ -340,7 +340,7 @@ impl App {
     }
 
     /// Die Datei ist weg (Papierkorb, verschoben): Nachbarin zeigen.
-    fn remove_current(&mut self, path: &Path, msg: String) {
+    pub(super) fn remove_current(&mut self, path: &Path, msg: String) {
         if let Some(id) = self.current.take() {
             self.docs.retain(|d| d.id != id);
             self.images.retain(|d, _| d != id);
@@ -812,9 +812,31 @@ pub fn file_facts(path: &Path) -> (u64, String) {
     (m.len(), m.modified().ok().map(local_time).unwrap_or_default())
 }
 
-fn local_time(t: SystemTime) -> String {
+pub(super) fn local_time(t: SystemTime) -> String {
     let Ok(d) = t.duration_since(UNIX_EPOCH) else { return String::new() };
     filetime_local(d.as_secs() * 10_000_000 + d.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000)
+}
+
+/// Ortszeit „TT.MM.JJJJ hh:mm“ (Uhrzeit darf fehlen) als Zeitpunkt.
+pub(super) fn parse_local(s: &str) -> Option<SystemTime> {
+    let mut it = s.split_whitespace();
+    let d: Vec<u16> = it.next()?.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    let t: Vec<u16> = match it.next() {
+        Some(t) => t.split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?,
+        None => vec![0, 0],
+    };
+    let ([day, month, year], [hour, minute, ..]) = (d.as_slice(), t.as_slice()) else { return None };
+    if !(1..=31).contains(day) || !(1..=12).contains(month) || !(1601..=30827).contains(year) || *hour > 23 || *minute > 59 {
+        return None;
+    }
+    let local = SYSTEMTIME { wYear: *year, wMonth: *month, wDay: *day, wHour: *hour, wMinute: *minute, ..Default::default() };
+    let (mut utc, mut ft) = (SYSTEMTIME::default(), FILETIME::default());
+    unsafe {
+        TzSpecificLocalTimeToSystemTime(None, &local, &mut utc).ok()?;
+        SystemTimeToFileTime(&utc, &mut ft).ok()?;
+    }
+    let ticks = ((ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64).checked_sub(116_444_736_000_000_000)?;
+    Some(UNIX_EPOCH + Duration::from_nanos(ticks * 100))
 }
 
 /// FILETIME (UTC) als Ortszeit „TT.MM.JJJJ hh:mm“.
