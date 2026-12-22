@@ -48,14 +48,14 @@ fn run() -> Option<i32> {
     let data = payload()?;
     let silent = std::env::args_os().skip(1).any(|a| a.eq_ignore_ascii_case("/S") || a == "--still");
     if silent {
-        return Some(if install(&data).is_ok() { 0 } else { 1 });
+        return Some(if install(&data, false).is_ok() { 0 } else { 1 });
     }
     Some(match wizard(&data) {
         Ok(true) => 0,
         Ok(false) => 1,
         // Ohne Aufgabendialog: still installieren und das Ergebnis in einem einfachen Fenster melden.
         Err(_) => {
-            let r = install(&data);
+            let r = install(&data, false);
             let text = HSTRING::from(match &r {
                 Ok(()) => format!("{PRODUCT_NAME} {VERSION} ist installiert."),
                 Err(e) => format!("{PRODUCT_NAME}: {e}"),
@@ -87,8 +87,9 @@ fn payload() -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// Paket entpacken und daraus installieren; der Temp-Ordner wird danach gelöscht.
-fn install(data: &[u8]) -> Result<(), String> {
+/// Paket entpacken und daraus installieren; der Temp-Ordner wird danach gelöscht. `hint`: Die letzte
+/// Seite des Assistenten zeigt den Hinweis zur Nutzungsstatistik (dann zeigt ihn das Programm nicht).
+fn install(data: &[u8], hint: bool) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("{}-setup-{}", afv_core::product_file!(), std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let res = (|| {
@@ -97,7 +98,12 @@ fn install(data: &[u8]) -> Result<(), String> {
         std::fs::write(&zip, data).map_err(|e| e.to_string())?;
         let files = afv_core::archive::extract_all(&zip, &dir.join("neu"))?;
         let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(EXE_NAME))).ok_or("Programm fehlt im Paket")?;
-        let ok = std::process::Command::new(exe).args(["--install", "--still", "--statistik-hinweis"]).status().map_err(|e| e.to_string())?.success();
+        let mut c = std::process::Command::new(exe);
+        c.args(["--install", "--still"]);
+        if hint {
+            c.arg("--statistik-hinweis");
+        }
+        let ok = c.status().map_err(|e| e.to_string())?.success();
         if ok { Ok(()) } else { Err(afv_core::take_setup_error().unwrap_or_else(|| "Installation fehlgeschlagen".into())) }
     })();
     let _ = std::fs::remove_dir_all(&dir);
@@ -332,7 +338,7 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wp: WPARAM, _lp: LPARAM
         }
         let (data, result) = (w.data.clone(), w.result.clone());
         std::thread::spawn(move || {
-            let r = install(&data);
+            let r = install(&data, true);
             if let Ok(mut g) = result.lock() {
                 *g = Some(r);
             }

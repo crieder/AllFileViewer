@@ -1,6 +1,6 @@
 //! Nutzungsstatistik senden (Logik und Format: `afv_core::usage`). Höchstens einmal am Tag, im
-//! Hintergrund, erst wenn nach dem Start alles geladen ist; kurzes Zeitlimit, kein Wiederholen, keine
-//! Meldung bei Fehlern. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+//! Hintergrund, erst wenn nach dem Start alles geladen ist; kurzes Zeitlimit, bei Fehlern still am
+//! nächsten Tag wieder. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
 //!
 //! Recht (`recht-afv-nutzungsstatistik.md`): Vor der ersten Übermittlung erscheint einmal der Hinweis
 //! (Setup: letzte Seite, sonst Fenster mit „OK“). Widerspruch mit `--statistik-aus` (Löschanfrage,
@@ -8,11 +8,11 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use afv_core::usage as core;
+use afv_core::usage as logic;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows::core::{BOOL, HSTRING, PCWSTR, s, w};
+use windows::logic::{BOOL, HSTRING, PCWSTR, s, w};
 
 use crate::setup::{delete_setting, set_setting_dword, set_setting_str, setting_dword, setting_str};
 
@@ -25,8 +25,13 @@ pub(crate) const HINT: &str = "UsageHint";
 const OFF: &str = "UsageOff";
 /// Kennung, deren Löschanfrage der Server noch nicht angenommen hat
 const PENDING: &str = "UsageDelete";
-/// Zeitlimit je Anfrage (Webspace schonen, Programm nie aufhalten)
-const TIMEOUT: Duration = Duration::from_secs(5);
+/// Zeitlimit je Schritt einer Anfrage (Namensauflösung, Verbindung, Senden, Antwort)
+const TIMEOUT: Duration = Duration::from_secs(2);
+/// So lange wartet das Beenden höchstens auf eine laufende Meldung
+const EXIT_WAIT: Duration = Duration::from_secs(2);
+
+/// Laufende Meldung (das Beenden wartet kurz darauf, damit eine angenommene Meldung verrechnet wird)
+static JOB: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 
 /// Hinweis vor der ersten Übermittlung (Recht, Abschnitt 5; wörtlich).
 pub const HINT_DE: &str = "AllFileViewer sendet höchstens einmal am Tag eine Nutzungsstatistik (Programmversion, Art der Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
@@ -34,11 +39,21 @@ pub const HINT_EN: &str = "AllFileViewer sends usage statistics at most once a d
 
 fn today() -> String {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    core::day(t.wYear, t.wMonth, t.wDay)
+    logic::day(t.wYear, t.wMonth, t.wDay)
 }
 
+/// Messläufe und Debug-Builds melden nicht (Statistik sauber halten).
 fn timing_run() -> bool {
-    std::env::var_os("AFV_TIMING").is_some()
+    cfg!(debug_assertions) || std::env::var_os("AFV_TIMING").is_some()
+}
+
+fn pending() -> Option<String> {
+    let id = setting_str(PENDING)?;
+    if logic::valid_id(&id) {
+        return Some(id);
+    }
+    delete_setting(PENDING);
+    None
 }
 
 fn off() -> bool {
@@ -47,26 +62,33 @@ fn off() -> bool {
 
 /// Heute noch etwas zu tun (Meldung oder offene Löschanfrage)?
 pub fn due() -> bool {
-    !timing_run() && (setting_str(PENDING).is_some() || (!off() && setting_str(DAY).is_none_or(|d| d != today())))
+    !timing_run() && (pending().is_some() || (!off() && setting_str(DAY).is_none_or(|d| d != today())))
 }
 
-/// Laufzeit dieses Fensters beim Beenden dazuzählen (nicht nach einem Widerspruch).
+/// Beim Beenden: kurz auf eine laufende Meldung warten, dann die Laufzeit dieses Fensters dazuzählen
+/// (nicht nach einem Widerspruch).
 pub fn add_runtime(d: Duration) {
+    if let Some(job) = JOB.lock().ok().and_then(|mut g| g.take()) {
+        let end = std::time::Instant::now() + EXIT_WAIT;
+        while !job.is_finished() && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     if timing_run() || off() {
         return;
     }
-    let secs = core::add_secs(setting_dword(SECS).unwrap_or(0), d.as_secs());
+    let secs = logic::add_secs(setting_dword(SECS).unwrap_or(0), d.as_secs());
     let _ = set_setting_dword(SECS, secs);
 }
 
 /// Vorhandene Kennung oder eine neue (gespeichert). None: kein Zufall oder nicht speicherbar.
 fn installation() -> Option<String> {
-    if let Some(id) = setting_str(ID).filter(|s| core::valid_id(s)) {
+    if let Some(id) = setting_str(ID).filter(|s| logic::valid_id(s)) {
         return Some(id);
     }
     let mut b = [0u8; 16];
     unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.ok().ok()?;
-    let id = core::id_from(b);
+    let id = logic::id_from(b);
     set_setting_str(ID, &id).ok()?;
     Some(id)
 }
@@ -77,9 +99,9 @@ pub fn report(owner: HWND) {
     if !due() {
         return;
     }
-    let pending = setting_str(PENDING).filter(|s| core::valid_id(s));
+    let pending = pending();
     let art = if crate::update::installed() { "setup" } else { "portable" };
-    let mut job = None;
+    let mut report = None;
     if !off() {
         if setting_dword(HINT) != Some(1) {
             show_hint(owner);
@@ -87,41 +109,60 @@ pub fn report(owner: HWND) {
         }
         let _ = set_setting_str(DAY, &today());
         if let Some(id) = installation() {
-            job = Some((id, core::minutes(setting_dword(SECS).unwrap_or(0))));
+            report = Some((id, logic::minutes(setting_dword(SECS).unwrap_or(0))));
         }
     }
-    let _ = std::thread::Builder::new().name("usage".into()).spawn(move || {
+    let job = std::thread::Builder::new().name("usage".into()).spawn(move || {
         if let Some(id) = pending
-            && post("loeschen", &core::delete_body(&id)) == Some(204)
+            && post("loeschen", &logic::delete_body(&id)) == Some(204)
         {
             delete_setting(PENDING);
         }
-        if let Some((id, sent)) = job
-            && post("melden", &core::report_body(&id, afv_core::VERSION, art, sent)) == Some(204)
+        if let Some((id, sent)) = report
+            && post("melden", &logic::report_body(&id, afv_core::VERSION, art, sent)) == Some(204)
         {
-            let _ = set_setting_dword(SECS, core::settle(setting_dword(SECS).unwrap_or(0), sent));
+            let _ = set_setting_dword(SECS, logic::settle(setting_dword(SECS).unwrap_or(0), sent));
         }
     });
+    if let (Ok(h), Ok(mut g)) = (job, JOB.lock()) {
+        *g = Some(h);
+    }
 }
 
-/// `--statistik-aus`: nichts mehr senden, Kennung löschen, Löschanfrage jetzt (sonst beim nächsten Start).
+/// `--statistik-aus`: nichts mehr senden, Kennung löschen, Löschanfrage jetzt (sonst beim nächsten
+/// Start); das Ergebnis zeigt ein kurzes Fenster.
 pub fn object() -> Result<(), String> {
     set_setting_dword(OFF, 1)?;
-    if let Some(id) = setting_str(ID).filter(|s| core::valid_id(s)) {
+    let mut sent = true;
+    if let Some(id) = setting_str(ID).filter(|s| logic::valid_id(s)) {
         set_setting_str(PENDING, &id)?;
         delete_setting(ID);
-        if post("loeschen", &core::delete_body(&id)) == Some(204) {
+        sent = post("loeschen", &logic::delete_body(&id)) == Some(204);
+        if sent {
             delete_setting(PENDING);
         }
     }
     delete_setting(SECS);
     delete_setting(DAY);
+    let de = crate::dialog::german();
+    let text = match (sent, de) {
+        (true, true) => "Widerspruch gespeichert. AllFileViewer sendet ab jetzt nichts mehr; die Löschbitte ist beim Server angekommen.",
+        (false, true) => "Widerspruch gespeichert. AllFileViewer sendet ab jetzt nichts mehr; die Löschbitte wird beim nächsten Start nachgeholt.",
+        (true, false) => "Objection saved. AllFileViewer stops sending; the deletion request has reached the server.",
+        (false, false) => "Objection saved. AllFileViewer stops sending; the deletion request will be sent at the next start.",
+    };
+    message(HWND::default(), text);
     Ok(())
 }
 
 /// `--statistik-an`: wieder senden, beim nächsten Lauf mit neuer Kennung.
 pub fn resume() -> Result<(), String> {
     delete_setting(OFF);
+    let de = crate::dialog::german();
+    message(
+        HWND::default(),
+        if de { "Nutzungsstatistik wieder an (mit neuer Kennung)." } else { "Usage statistics on again (with a new ID)." },
+    );
     Ok(())
 }
 
@@ -129,8 +170,8 @@ pub fn resume() -> Result<(), String> {
 /// das Zeitlimit). Die Kennung verschwindet danach mit den Einstellungen.
 pub fn forget() {
     for name in [ID, PENDING] {
-        if let Some(id) = setting_str(name).filter(|s| core::valid_id(s)) {
-            let _ = post("loeschen", &core::delete_body(&id));
+        if let Some(id) = setting_str(name).filter(|s| logic::valid_id(s)) {
+            let _ = post("loeschen", &logic::delete_body(&id));
         }
     }
 }
@@ -167,7 +208,7 @@ fn post(action: &str, body: &str) -> Option<u16> {
     type Timeouts = unsafe extern "system" fn(Handle, i32, i32, i32, i32) -> BOOL;
     type Connect = unsafe extern "system" fn(Handle, PCWSTR, u16, u32) -> Handle;
     type OpenRequest = unsafe extern "system" fn(Handle, PCWSTR, PCWSTR, PCWSTR, PCWSTR, *const PCWSTR, u32) -> Handle;
-    type Send = unsafe extern "system" fn(Handle, PCWSTR, u32, *const c_void, u32, u32, usize) -> BOOL;
+    type SendRequest = unsafe extern "system" fn(Handle, PCWSTR, u32, *const c_void, u32, u32, usize) -> BOOL;
     type Receive = unsafe extern "system" fn(Handle, *mut c_void) -> BOOL;
     type Query = unsafe extern "system" fn(Handle, u32, PCWSTR, *mut c_void, *mut u32, *mut u32) -> BOOL;
     type Close = unsafe extern "system" fn(Handle) -> BOOL;
@@ -180,23 +221,23 @@ fn post(action: &str, body: &str) -> Option<u16> {
         let timeouts: Timeouts = std::mem::transmute(GetProcAddress(lib, s!("WinHttpSetTimeouts"))?);
         let connect: Connect = std::mem::transmute(GetProcAddress(lib, s!("WinHttpConnect"))?);
         let open_request: OpenRequest = std::mem::transmute(GetProcAddress(lib, s!("WinHttpOpenRequest"))?);
-        let send: Send = std::mem::transmute(GetProcAddress(lib, s!("WinHttpSendRequest"))?);
+        let send: SendRequest = std::mem::transmute(GetProcAddress(lib, s!("WinHttpSendRequest"))?);
         let receive: Receive = std::mem::transmute(GetProcAddress(lib, s!("WinHttpReceiveResponse"))?);
         let query: Query = std::mem::transmute(GetProcAddress(lib, s!("WinHttpQueryHeaders"))?);
         let close: Close = std::mem::transmute(GetProcAddress(lib, s!("WinHttpCloseHandle"))?);
 
-        let agent = HSTRING::from(format!("{}/{} (+https://{}/allfileviewer/)", afv_core::PRODUCT_NAME, afv_core::VERSION, core::HOST));
+        let agent = HSTRING::from(format!("{}/{} (+https://{}/allfileviewer/)", afv_core::PRODUCT_NAME, afv_core::VERSION, logic::HOST));
         let session = open(PCWSTR(agent.as_ptr()), ACCESS_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if session.is_null() {
             return None;
         }
         let ms = TIMEOUT.as_millis() as i32;
         let _ = timeouts(session, ms, ms, ms, ms);
-        let host = HSTRING::from(core::HOST);
+        let host = HSTRING::from(logic::HOST);
         let conn = connect(session, PCWSTR(host.as_ptr()), 443, 0);
         let mut status = None;
         if !conn.is_null() {
-            let path = HSTRING::from(format!("{}/{action}", core::PATH));
+            let path = HSTRING::from(format!("{}/{action}", logic::PATH));
             let req = open_request(conn, w!("POST"), PCWSTR(path.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), FLAG_SECURE);
             if !req.is_null() {
                 let headers = HSTRING::from("Content-Type: application/json\r\n");
@@ -209,11 +250,11 @@ fn post(action: &str, body: &str) -> Option<u16> {
                         status = Some(code as u16);
                     }
                 }
-                close(req);
+                let _ = close(req);
             }
-            close(conn);
+            let _ = close(conn);
         }
-        close(session);
+        let _ = close(session);
         status
     }
 }

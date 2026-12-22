@@ -116,7 +116,6 @@ impl App {
         }
     }
 
-
     /// Sekundentakt nach dem Start: Erst wenn die Dekoder eine Weile ruhen und nichts mehr
     /// gezeichnet werden muss, startet die Suche (sie stört dann das Öffnen nicht).
     pub(super) fn update_idle(&mut self) {

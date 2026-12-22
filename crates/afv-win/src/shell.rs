@@ -27,10 +27,8 @@ pub fn exe_dir() -> PathBuf {
 }
 
 /// Anzeigbare Dateien im Ordner von `file`, sortiert wie im Explorer: Ist der Ordner in einem
-/// Explorer-Fenster offen, gilt dessen Reihenfolge, sonst Explorer-Namenssortierung.
-/// Versteckte und Systemdateien bleiben weg, wie im Explorer üblich. Läuft im Hintergrund.
-/// Anzeigbare Dateien des Ordners in Explorer-Reihenfolge, dazu ihre Größen (aus der Ordnerliste,
-/// ohne weitere Dateizugriffe; fürs Vorladen).
+/// Explorer-Fenster offen, gilt dessen Reihenfolge, sonst Explorer-Namenssortierung. Versteckte und
+/// Systemdateien bleiben weg. Dazu die Größen aus der Ordnerliste (fürs Vorladen). Läuft im Hintergrund.
 pub fn folder_files(file: &Path) -> (Vec<PathBuf>, std::collections::HashMap<PathBuf, u64>) {
     use std::os::windows::fs::MetadataExt;
     const HIDDEN_OR_SYSTEM: u32 = 0x2 | 0x4;
