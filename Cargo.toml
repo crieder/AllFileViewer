@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/afv-core", "crates/afv-win", "crates/afv-cad", "crates/afv-setup"]
 
 [workspace.package]
-version = "1.9.1"
+version = "1.9.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"

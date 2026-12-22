@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "afv-core"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
  "acadrust",
  "encoding_rs",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "afv-win"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
  "afv-core",
  "windows",
