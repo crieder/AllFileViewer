@@ -99,8 +99,9 @@ struct Level {
     w: i32,
     h: i32,
     sel: Option<usize>,
-    /// Breite der Kürzelspalte.
+    /// Breite der Kürzelspalte und das Kürzel jeder Zeile.
     key_w: f32,
+    keys: Vec<f32>,
     /// Zeile der Ebene darüber, zu der dieses Untermenü gehört.
     parent_row: Option<usize>,
 }
@@ -213,16 +214,19 @@ impl Menu {
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&line as *const u32).cast(), 4);
         }
         let mut gpu = Gpu::for_window(self.d3d.clone(), hwnd, 1, 1).ok();
-        // Breite aus der längsten Zeile und dem längsten Kürzel.
-        let (mut text_w, mut key_w) = (0.0f32, 0.0f32);
+        // Breite aus der breitesten Zeile (Text + Lücke + eigenes Kürzel), höchstens MAX_W; erst
+        // darüber wird gekürzt. Die Kürzelspalte ist so breit wie das längste Kürzel (rechtsbündig).
+        let (mut row_w, mut key_w) = (0.0f32, 0.0f32);
+        let mut keys = vec![0.0f32; items.len()];
         if let Some(g) = gpu.as_mut() {
-            for it in items.iter().filter(|i| !i.is_sep()) {
-                text_w = text_w.max(g.measure(&it.text, Font::new(13.0 * u), 0.0).0);
-                let k = if it.sub.is_empty() { g.measure(&it.key, Font::new(13.0 * u), 0.0).0 } else { 10.0 * u };
+            for (i, it) in items.iter().enumerate().filter(|(_, i)| !i.is_sep()) {
+                let k = if !it.sub.is_empty() { 10.0 * u } else if it.key.is_empty() { 0.0 } else { g.measure(&it.key, Font::new(13.0 * u), 0.0).0 };
+                keys[i] = k;
                 key_w = key_w.max(k);
+                row_w = row_w.max(g.measure(&it.text, Font::new(13.0 * u), 0.0).0 + GAP * u + k);
             }
         }
-        let wf = (CHECK_W * u + text_w + GAP * u + key_w + RIGHT * u).clamp(MIN_W * u, MAX_W * u);
+        let wf = (CHECK_W * u + row_w + RIGHT * u).clamp(MIN_W * u, MAX_W * u);
         let hf = 2.0 * PAD * u + items.iter().map(|i| if i.is_sep() { SEP_H } else { ROW_H }).sum::<f32>() * u;
         let (w, h) = (wf.ceil() as i32, hf.ceil() as i32);
         let work = work_area(x, y);
@@ -250,7 +254,7 @@ impl Menu {
         if let Some(g) = gpu.as_mut() {
             let _ = g.resize(w as u32, h as u32);
         }
-        self.levels.push(Level { items, hwnd, gpu, x, y, w, h, sel: None, key_w, parent_row: None });
+        self.levels.push(Level { items, hwnd, gpu, x, y, w, h, sel: None, key_w, keys, parent_row: None });
     }
 
     /// Untermenü der Zeile `row` in Ebene `lv` öffnen (tiefere Ebenen schließen).
@@ -315,7 +319,8 @@ impl Menu {
                     g.label("\u{E73E}", rect(0.0, top, CHECK_W * u, ROW_H * u), ACCENT, alpha, Font::new(12.0 * u).icons().center());
                 }
                 let right = w - RIGHT * u;
-                let text_w = (right - l.key_w - GAP * u - CHECK_W * u).max(0.0);
+                // Der Text reicht bis zum eigenen Kürzel der Zeile (nicht bis zur ganzen Spalte).
+                let text_w = (right - l.keys[i] - GAP * u - CHECK_W * u).max(0.0);
                 g.label(&it.text, rect(CHECK_W * u, top, text_w, ROW_H * u), TEXT, alpha, label);
                 if !it.sub.is_empty() {
                     g.label("\u{E76C}", rect(right - l.key_w, top, l.key_w, ROW_H * u), MUTED, alpha, Font::new(10.0 * u).icons().right());
