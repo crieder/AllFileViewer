@@ -51,12 +51,12 @@ impl App {
         gpu.fill(rect(0.0, 0.0, w, bottom), BG, 1.0);
         gpu.clip(rect(0.0, 0.0, w, bottom));
         // Wasserzeichen: Blende 700 px, Mitte 140 px rechts außerhalb und 120 px über dem Inhalt.
-        gpu.logo(w + 140.0 * u, (HEAD_H + TABS_H - 120.0) * u, 3.5 * u, 0.10, BG, false);
+        gpu.logo(w + 140.0 * u, (HEAD_H + TABS_H - 120.0) * u, 3.5 * u, 0.10, false);
         let pad = if w < 700.0 * u { 24.0 } else { 32.0 } * u;
         let col = (w - 2.0 * pad).min(960.0 * u);
         let x0 = (w - col) / 2.0;
         // Kopf: Symbol, Name, Version, ✕.
-        gpu.logo(x0 + 16.0 * u, HEAD_H * u / 2.0, 32.0 * u / 240.0, 1.0, BG, true);
+        gpu.logo(x0 + 16.0 * u, HEAD_H * u / 2.0, 32.0 * u / 240.0, 1.0, true);
         gpu.label(afv_core::PRODUCT_NAME, rect(x0 + 46.0 * u, 14.0 * u, col - 100.0 * u, 26.0 * u), TEXT, 1.0, Font::new(22.0 * u).bold());
         let ver = format!("Version {}", afv_core::VERSION);
         gpu.label(&ver, rect(x0 + 46.0 * u, 40.0 * u, col - 100.0 * u, 16.0 * u), MUTED, 1.0, Font::new(12.0 * u));

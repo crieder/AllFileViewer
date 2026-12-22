@@ -409,7 +409,7 @@ impl App {
         let (w, h, u) = (self.vw, self.vh, self.ui());
         // Design Fassung B: Blende groß, rechts angeschnitten (Durchmesser 1,63 × Höhe), Schleier von
         // links und zum Rand hin; die Karte liegt links.
-        gpu.logo(w * 0.73, h * 0.55, 1.63 * h / 200.0, 0.8, BG, false);
+        gpu.logo(w * 0.73, h * 0.55, 1.63 * h / 200.0, 0.8, false);
         let all = rect(0.0, 0.0, w, h);
         gpu.gradient(all, BG, &[(0.0, 0.97), (0.32, 0.84), (0.6, 0.30), (1.0, 0.05)], None);
         gpu.gradient(all, BG, &[(0.0, 0.0), (0.45, 0.0), (1.0, 0.70)], Some([0.73, 0.55, 0.70, 0.85]));
@@ -458,7 +458,7 @@ impl App {
         gpu.round_line(card, 16.0 * u, Rgb(1.0, 1.0, 1.0), 0.12, 1.0 * u);
         // Kopf: Symbol und Wortmarke „AllFile“ + „Viewer“, darunter die Version.
         let (px, mut py) = (cx + 28.0 * u, cy + 28.0 * u);
-        gpu.logo(px + 24.0 * u, py + 26.0 * u, 48.0 * u / 240.0, 1.0, BG, true);
+        gpu.logo(px + 24.0 * u, py + 26.0 * u, 48.0 * u / 240.0, 1.0, true);
         let mark = Font::new(26.0 * u).bold();
         let aw = gpu.advance("AllFile", mark, 0.0).0;
         gpu.label("AllFile", rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT, 1.0, mark);

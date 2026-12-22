@@ -68,15 +68,16 @@ impl Font {
     }
 }
 
-/// Logo (Blende): sechs Lamellen um die Mitte, Radius 92, je Farbe und Pfad (Start, zwei Ecken,
-/// Bogenende); dazu der Stern in der Mitte. Maße wie in assets/logo.svg.
-const BLADES: [(u32, [(f32, f32); 4]); 6] = [
-    (0xff9a3c, [(0.0, -34.0), (29.44, -17.0), (87.5, 28.43), (68.37, -61.56)]),
-    (0xffd23f, [(29.44, -17.0), (29.44, 17.0), (19.13, 89.99), (87.5, 28.43)]),
-    (0x3ddc84, [(29.44, 17.0), (0.0, 34.0), (-68.37, 61.56), (19.13, 89.99)]),
-    (0x22c3e6, [(0.0, 34.0), (-29.44, 17.0), (-87.5, -28.43), (-68.37, 61.56)]),
-    (0x9a86ff, [(-29.44, 17.0), (-29.44, -17.0), (-19.13, -89.99), (-87.5, -28.43)]),
-    (0xf266c8, [(-29.44, -17.0), (0.0, -34.0), (68.37, -61.56), (-19.13, -89.99)]),
+/// Logo (Blende): sechs Lamellen um die Mitte, Außenradius 89,5, je Farbe und Pfad (Spitze, Ecke am
+/// Bogen, Bogenende) relativ zur Mitte; die Fugen sind ausgespart. Dazu der Funke in der Mitte. Maße wie in
+/// assets/logo.svg.
+const BLADES: [(u32, [(f32, f32); 3]); 6] = [
+    (0xff9a3c, [(5.0, -34.0), (88.38, 14.14), (60.44, -66.01)]),
+    (0xffd23f, [(31.94, -12.67), (31.94, 83.6), (87.39, 19.34)]),
+    (0x3ddc84, [(26.94, 21.33), (-56.43, 69.47), (26.94, 85.35)]),
+    (0x22c3e6, [(-5.0, 34.0), (-88.38, -14.14), (-60.44, 66.01)]),
+    (0x9a86ff, [(-31.94, 12.67), (-31.94, -83.6), (-87.39, -19.34)]),
+    (0xf266c8, [(-26.94, -21.33), (56.43, -69.47), (-26.94, -85.35)]),
 ];
 
 pub const fn hex(c: u32) -> Rgb {
@@ -376,7 +377,7 @@ impl Gpu {
 
     /// Logo (Blende mit Stern) um (cx, cy); `s` = Pixel je Einheit (Radius 92 Einheiten).
     /// `gap` = Farbe der Fugen zwischen den Lamellen, `tile` = mit Kachel wie das App-Symbol.
-    pub fn logo(&self, cx: f32, cy: f32, s: f32, alpha: f32, gap: Rgb, tile: bool) {
+    pub fn logo(&self, cx: f32, cy: f32, s: f32, alpha: f32, tile: bool) {
         let Ok(factory) = (unsafe { self.dc.GetFactory() }) else { return };
         let path = |build: &dyn Fn(&ID2D1GeometrySink)| -> Option<ID2D1PathGeometry> {
             unsafe {
@@ -390,53 +391,36 @@ impl Gpu {
         let p = |x: f32, y: f32| pt(cx + x * s, cy + y * s);
         unsafe {
             if tile {
-                // Kachel 232 × 232 mit Radius 52, darin der dunkle Kreis (Radius 96).
-                self.round(rect(cx - 116.0 * s, cy - 116.0 * s, 232.0 * s, 232.0 * s), 52.0 * s, hex(0x111a48), alpha);
+                // Kachel 232 × 232 mit Radius 52 und senkrechtem Verlauf, feiner heller Rand, darin der dunkle
+                // Kreis (Radius 96).
+                let r = rect(cx - 116.0 * s, cy - 116.0 * s, 232.0 * s, 232.0 * s);
+                let stops = [
+                    D2D1_GRADIENT_STOP { position: 0.0, color: hex(0x18215a).d2d(alpha) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: hex(0x080d22).d2d(alpha) },
+                ];
+                let brush = self
+                    .dc
+                    .CreateGradientStopCollection(&stops, D2D1_COLOR_SPACE_SRGB, D2D1_COLOR_SPACE_SRGB, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_EXTEND_MODE_CLAMP, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED)
+                    .and_then(|c| self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(cx, r.top), endPoint: pt(cx, r.bottom) }, None, &c));
+                let rr = D2D1_ROUNDED_RECT { rect: r, radiusX: 52.0 * s, radiusY: 52.0 * s };
+                match brush {
+                    Ok(b) => self.dc.FillRoundedRectangle(&rr, &b),
+                    Err(_) => self.round(r, 52.0 * s, hex(0x111a48), alpha),
+                }
+                self.round_line(r, 52.0 * s, Rgb(1.0, 1.0, 1.0), 0.10 * alpha, 2.0 * s);
                 self.brush.SetColor(&hex(0x0d1430).d2d(alpha));
                 self.dc.FillEllipse(&D2D1_ELLIPSE { point: pt(cx, cy), radiusX: 96.0 * s, radiusY: 96.0 * s }, &self.brush);
             }
-            // Durchscheinende Blende als Ganzes (eine Ebene): sonst scheinen die Fugen über den Lamellen
-            // doppelt durch. Der Funke liegt darüber, bei kräftiger Blende fast deckend.
-            let layered = alpha < 1.0;
-            if layered {
-                let params = D2D1_LAYER_PARAMETERS1 {
-                    contentBounds: D2D_RECT_F { left: -f32::MAX, top: -f32::MAX, right: f32::MAX, bottom: f32::MAX },
-                    geometricMask: core::mem::ManuallyDrop::new(None),
-                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    maskTransform: windows_numerics::Matrix3x2::identity(),
-                    opacity: alpha,
-                    opacityBrush: core::mem::ManuallyDrop::new(None),
-                    layerOptions: D2D1_LAYER_OPTIONS1_NONE,
-                };
-                self.dc.PushLayer(&params, None::<&ID2D1Layer>);
-            }
-            let a = if layered { 1.0 } else { alpha };
-            // Erst alle Lamellen füllen, dann alle Fugen mit runden Ecken ziehen (wie im SVG,
-            // stroke-linejoin="round"): sonst deckt die nächste Lamelle die halbe Fuge der vorigen ab
-            // und an den spitzen Ecken entstehen Zacken.
-            let round = factory
-                .CreateStrokeStyle(
-                    &D2D1_STROKE_STYLE_PROPERTIES {
-                        startCap: D2D1_CAP_STYLE_ROUND,
-                        endCap: D2D1_CAP_STYLE_ROUND,
-                        dashCap: D2D1_CAP_STYLE_ROUND,
-                        lineJoin: D2D1_LINE_JOIN_ROUND,
-                        miterLimit: 1.0,
-                        dashStyle: D2D1_DASH_STYLE_SOLID,
-                        dashOffset: 0.0,
-                    },
-                    None,
-                )
-                .ok();
-            let mut blades = Vec::with_capacity(BLADES.len());
+            let a = alpha;
+            // Nur Flächen: Die Fugen sind in der Form ausgespart (Design 2026.12.22), jede Lamellenkante ist
+            // eine Gerade bis zum Bogen. So bleiben die Kanten bei jeder Größe glatt.
             for (color, q) in BLADES {
                 let Some(g) = path(&|k| {
                     k.BeginFigure(p(q[0].0, q[0].1), D2D1_FIGURE_BEGIN_FILLED);
                     k.AddLine(p(q[1].0, q[1].1));
-                    k.AddLine(p(q[2].0, q[2].1));
                     k.AddArc(&D2D1_ARC_SEGMENT {
-                        point: p(q[3].0, q[3].1),
-                        size: D2D_SIZE_F { width: 92.0 * s, height: 92.0 * s },
+                        point: p(q[2].0, q[2].1),
+                        size: D2D_SIZE_F { width: 89.5 * s, height: 89.5 * s },
                         rotationAngle: 0.0,
                         sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
                         arcSize: D2D1_ARC_SIZE_SMALL,
@@ -447,14 +431,6 @@ impl Gpu {
                 };
                 self.brush.SetColor(&hex(color).d2d(a));
                 self.dc.FillGeometry(&g, &self.brush, None);
-                blades.push(g);
-            }
-            self.brush.SetColor(&gap.d2d(a));
-            for g in &blades {
-                self.dc.DrawGeometry(g, &self.brush, 5.0 * s, round.as_ref());
-            }
-            if layered {
-                self.dc.PopLayer();
             }
             let star = path(&|k| {
                 k.BeginFigure(p(0.0, -20.0), D2D1_FIGURE_BEGIN_FILLED);

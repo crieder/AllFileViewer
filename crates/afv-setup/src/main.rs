@@ -143,7 +143,9 @@ fn texts(dir: &Path, update: bool) -> Texts {
             wait: "Einen Moment bitte.",
             done: concat!(afv_core::product_name!(), " ist installiert"),
             done_text: "Du findest das Programm im Startmenü und im Rechtsklick-Menü jeder Datei. \
-                        Als Standard-App für Bilder, PDF und mehr legst Du es im Startfenster fest.",
+                        Als Standard-App für Bilder, PDF und mehr legst Du es im Startfenster fest.\n\n\
+                        An die Taskleiste anheften: nach dem Start mit der rechten Maustaste auf das Symbol \
+                        in der Taskleiste klicken und „An Taskleiste anheften“ wählen.",
             start: concat!(afv_core::product_name!(), " jetzt starten"),
             finish: "Fertig",
             failed: "Die Installation hat nicht geklappt",
@@ -165,7 +167,9 @@ fn texts(dir: &Path, update: bool) -> Texts {
             wait: "One moment please.",
             done: concat!(afv_core::product_name!(), " is installed"),
             done_text: "You find it in the Start menu and in the right-click menu of every file. \
-                        Make it the default app for images, PDF and more from its start window.",
+                        Make it the default app for images, PDF and more from its start window.\n\n\
+                        To pin it to the taskbar: after starting it, right-click its taskbar icon and choose \
+                        \"Pin to taskbar\".",
             start: concat!("Start ", afv_core::product_name!(), " now"),
             finish: "Done",
             failed: "The installation did not work",

@@ -384,7 +384,7 @@ pub fn ask_replace(hwnd: HWND, main: &str) -> Option<bool> {
         ..Default::default()
     };
     let mut pressed = 0i32;
-    unsafe { f(&cfg, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) }.ok()?;
+    unsafe { f(&cfg, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) }.ok().ok()?;
     match pressed {
         100 => Some(false),
         101 => Some(true),

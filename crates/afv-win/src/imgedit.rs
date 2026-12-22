@@ -169,18 +169,6 @@ unsafe fn read_all(stream: &IStream) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Bildgröße in Pixeln, wie angezeigt (nach Drehung) – für die Umrechnung „Breite → Höhe“.
-pub fn pixel_size(src: &Path) -> Result<(u32, u32), String> {
-    let f = factory()?;
-    unsafe {
-        let dec = f.CreateDecoderFromFilename(&HSTRING::from(src.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).map_err(err)?;
-        let frame = dec.GetFrame(0).map_err(err)?;
-        let (mut w, mut h) = (0u32, 0u32);
-        frame.GetSize(&mut w, &mut h).map_err(err)?;
-        Ok((w, h))
-    }
-}
-
 /// Auf höchstens `target` Bytes bringen: JPEG über die Qualität, sonst (und wenn das nicht reicht)
 /// über kleinere Abmessungen. Liefert die Bytes im selben Format.
 pub fn shrink(src: &Path, target: u64, shown: (u32, u32)) -> Result<Vec<u8>, String> {

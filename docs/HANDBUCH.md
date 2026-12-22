@@ -15,10 +15,12 @@ verändert nie eine Datei.
    starten“ das Programm. Ohne Fenster (Verteilung per Skript): `AllFileViewer-<Version>-setup.exe /S`.
 2. Alternativ Windows Portable (ZIP) entpacken, allfileviewer.exe ohne Datei starten und im Startfenster
    **Installieren (für diesen Benutzer)** wählen.
-3. **Als Standard-App festlegen …** im Startfenster oder **Strg+D** bei einer geöffneten Datei öffnet die Seite
-   *Einstellungen → Apps → Standard-Apps → AllFileViewer* (Windows 10: *Standard-Apps*). Dort bei jedem
-   gewünschten Typ AllFileViewer wählen. Windows erlaubt einem Programm weder, sich selbst als Standard
-   einzutragen, noch alle Typen auf einmal umzustellen; AllFileViewer ändert die Zuordnung nie selbst.
+3. **Als Standard-App für .jpg festlegen …** im Startfenster (mit der Endung der zuletzt geöffneten Datei) oder
+   **Strg+D** bei einer geöffneten Datei öffnet die Windows-Auswahl „Wie möchten Sie .jpg-Dateien öffnen?“, wie
+   bei anderen Programmen. AllFileViewer wählen, **Immer** – fertig. Wird die Auswahl geschlossen, ohne dass
+   AllFileViewer Standard ist, öffnet sich die Seite *Einstellungen → Apps → Standard-Apps → AllFileViewer*; ein
+   Hinweis sagt, was dort zu tun ist, und meldet „Geschafft“, sobald die Zuordnung steht. Windows erlaubt einem
+   Programm nicht, sich selbst als Standard einzutragen; AllFileViewer ändert die Zuordnung nie selbst.
    Ohne Standard geht es auch per Rechtsklick auf die Datei → **AllFileViewer**.
 
 Zugeordnete Dateitypen zeigen im Explorer ein eigenes Symbol: die Endung („PDF“, „DOCX“) auf einem Blatt in
@@ -72,7 +74,9 @@ Upload-Feld einer Webseite („Dateien hierher ziehen“).
 | Esc | Aus einem angeklickten Office-Dokument zurück zum Viewer; Markierung aufheben; in der Mehrfachansicht zurück zu einer Seite; sonst zeigt das erste Esc einen Hinweis und ein zweites beendet (die Stelle wird gespeichert) |
 | Ziehen mit der mittleren Maustaste | verschieben (immer); ein vergrößertes Foto auch durch Ziehen |
 
-Nachbardateien werden im Hintergrund vorgeladen; PDFs erscheinen erst grob, gleich danach scharf.
+Die zwei vorigen und die zwei nächsten Dateien werden im Hintergrund vorgeladen (außer Dateien über 64 MB), damit
+das Blättern sofort geht; PDFs erscheinen erst grob, gleich danach scharf. Kleine Bilder werden auf die
+Fenstergröße vergrößert, große eingepasst.
 
 **Mehrfachansicht:** Die Tasten 2, 3, 4, 6, 8 und 9 zeigen so viele Seiten gleichzeitig (2 und 3 nebeneinander,
 4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Im Kontextmenü stehen sie unter **Rasteransicht** als Zeilen × Spalten
@@ -82,8 +86,11 @@ Pfeiltasten und Mausrad blättern um eine ganze Ansicht. Die Kachel unter dem Ma
 die Seite bzw. Datei einzeln, ein Doppelklick öffnet sie im Standardprogramm. Die Taste der Rasteransicht führt ab der
 aktuellen Seite zurück ins Raster; **1** oder **Esc** kehrt zu einer Seite zurück.
 
-**Video und Audio** spielen beim Öffnen sofort. Die **Leertaste** hält an und spielt weiter; ist die Datei zu
-Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur vorigen.
+**Video und Audio** spielen beim Öffnen sofort. Unten liegt eine Wiedergabeleiste: Abspielen/Anhalten, die
+Position, ein Fortschrittsbalken und die Dauer. Ein Klick in den Balken springt an die Stelle, Ziehen spult; bei
+Audio geht das auch in der Wellenform. Der Knopf rechts (**1×**) schaltet die Geschwindigkeit weiter: 0,5× bis 2×.
+Die **Leertaste** hält an und spielt weiter; ist die Datei zu Ende, geht es mit der Leertaste zur nächsten Datei,
+mit Umschalt+Leertaste zur vorigen.
 
 ## 4. Aussortieren und Weitergeben
 
@@ -92,7 +99,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | Entf | in den Papierkorb |
 | Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
 | Alt+1 … 9 | Datei in den Zielordner verschieben |
-| Strg+D | Einstellungen zum Festlegen als Standard-App öffnen |
+| Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (Windows-Auswahl) |
 | F1 | Hilfe: Tasten, Maus, Über (Version, Updates, Lizenz, Impressum, Datenschutz) |
 | Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten); ist AllFileViewer selbst der Standard, das Programm, das es vorher war |
 | Umschalt+Enter | „Öffnen mit“ (anderes Programm wählen); im Menü unter *Öffnen mit* stehen die passenden Programme direkt |
@@ -103,7 +110,7 @@ Ende, geht es mit der Leertaste zur nächsten Datei, mit Umschalt+Leertaste zur 
 | R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
 | Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
-| Strg+Umschalt+T | Text erkennen und kopieren: den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
+| Strg+Umschalt+T | Text erkennen und kopieren: mit Rahmen nur den Text darin, sonst den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
 | Strg+A | allen Text markieren; ohne Text die ganze Seite |
 | Strg+V | Datei, Bild oder Text aus der Zwischenablage anzeigen |
 | Alt+Ziehen, Ziehen mit der rechten Maustaste, Titelleistensymbol ziehen | angezeigte Datei hinausziehen (Explorer, Mail, Upload-Feld) |
@@ -120,7 +127,10 @@ kopiert den markierten Text bzw. den Ausschnitt in voller Auflösung.
 PDF-Seite, erkennt AllFileViewer den Text darin mit der Texterkennung von Windows (wie das Snipping Tool). Danach
 markiert und kopiert man ihn wie gewohnt: Ziehen, Doppelklick, Strg+A, Strg+C. Die Erkennung läuft im Hintergrund
 und erst, wenn die Maus über dem Bild steht; Öffnen und Blättern werden dadurch nicht langsamer. Erkannt werden die
-Sprachen, die in Windows installiert sind. Ein vergrößertes Foto verschiebt man weiter durch
+Sprachen, die in Windows installiert sind. **Strg+Umschalt+T** (oder *Text erkennen und kopieren* im Menü) kopiert
+sofort: Ist ein Rahmen gezogen, nur den Text darin, sonst den Text des ganzen Bildes bzw. der Seite; im zweiten Fall
+erinnert ein Hinweis daran, dass ein Rahmen den Bereich eingrenzt. Der Hinweis lässt sich dort oder im Menü unter
+*Einstellungen* abschalten. Ein vergrößertes Foto verschiebt man weiter durch
 Ziehen, einen Rahmen zieht man dort mit Umschalt. Ein Klick daneben oder Esc hebt die Markierung auf. Office-Dateien
 und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, entscheidet dieser.
 
@@ -135,7 +145,9 @@ und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, e
 | Text und Quellcode | .txt, .log, .rs, .py, .json, .xml u. v. a. | Syntaxfarben; gepresstes JSON/XML wird eingerückt |
 | Markdown | .md | gestaltet dargestellt |
 | Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
-| Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf, .ics u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers |
+| Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers; Esc führt aus dem angeklickten Dokument zurück |
+| Kalender | .ics, .ical, .ifb | Termine und Aufgaben mit Zeit, Ort, Teilnehmern und Wiederholung; **In Kalender übernehmen** in der Statuszeile (oder Enter) gibt die Datei an das Kalenderprogramm |
+| Andere Dateien | .cfg, .ini, .conf und alles ohne bekannte Endung | Text wird als Text gezeigt (auch UTF-16), Binärdaten als Hexansicht (die ersten 1 MB) |
 | Outlook-Anhang winmail.dat | winmail.dat, .dat und andere Namen mit TNEF-Inhalt | Kopf, formatierter Text und Anhänge, siehe unten |
 | 3D-Modelle | .stl, .3mf, .obj | mit der Maus drehen, siehe unten |
 | CAD-Modelle | .stp, .step, .ifc | STEP-Bauteile und -Baugruppen, IFC-Gebäudemodelle mit Fenster- und Türöffnungen; Ansicht wie bei 3D-Modellen |
@@ -162,9 +174,26 @@ Temp-Ordner und werden beim Beenden gelöscht. Erkannt wird die Datei am Inhalt,
 öffnet AllFileViewer nicht.
 
 **I** blendet die Dateiinformationen ein: rechts neben dem Bild und so hoch wie es, mit allen Angaben, die Windows
-zur Datei kennt (Ordner, Größe, Datum, EXIF, Kamera, Autor, Titel, Markierungen, PDF-Angaben, Dauer …). Werte mit
-Stift lassen sich ändern: anklicken, eingeben, Enter speichert in die Datei, Esc bricht ab. **F** blendet den
-Filmstreifen mit Vorschaubildern des Ordners ein.
+zur Datei kennt (Ordner, Größe, Datum, EXIF, Kamera, Autor, Titel, Markierungen, PDF-Angaben, Dauer …). Bei
+kleinen Bildern ist die Leiste höher als das Bild. Werte mit Stift lassen sich eingeben (Enter speichert, Esc bricht
+ab), Werte mit Pfeil öffnen eine Auswahl:
+
+| Wert | Änderung |
+|---|---|
+| Datei | umbenennen (markiert ist der Name ohne Endung) |
+| Ordner | Datei in einen anderen Ordner verschieben |
+| Dateityp | Bild als JPEG, PNG, TIFF, BMP, GIF oder JPEG XR speichern (neue Datei daneben) |
+| Größe | Ziel eingeben, z. B. „500 KB“: JPEG über die Qualität, sonst über kleinere Abmessungen |
+| Abmessungen | „1920 × 1080“, nur die Breite („1920“, Seitenverhältnis bleibt) oder „50 %“ |
+| Farbtiefe | Graustufen, Farbe, Farbe mit Transparenz |
+| Auflösung | dpi; bei JPEG und PNG ohne Neuberechnung des Bildes |
+| Attribute | schreibgeschützt, versteckt, Archiv umschalten |
+| Erstelldatum | als TT.MM.JJJJ hh:mm |
+| Titel, Betreff, Markierungen, Kommentar, Autoren, Copyright, Kamera, Firma | in die Datei schreiben |
+
+Vor Änderungen am Bild fragt AllFileViewer, ob das Original ersetzt oder eine Kopie daneben gespeichert wird.
+Aufnahmedatum und andere EXIF-Angaben bleiben dabei erhalten. **F** blendet den Filmstreifen mit Vorschaubildern
+des Ordners ein.
 
 Nach dem Kopieren und nach der Texterkennung blitzt das Bild kurz auf und ein leiser Ton bestätigt es.
 
