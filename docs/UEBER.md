@@ -28,8 +28,8 @@ Windows-Downloaddienstes und speichert beides mit dem Zeitpunkt im Serverprotoko
 nicht gesendet, es gibt kein Konto und keine Gerätekennung. Zweck ist die Auslieferung der
 Versionsinformation und der sichere Betrieb des Servers; Rechtsgrundlage ist das berechtigte Interesse
 (Art. 6 Abs. 1 lit. f DSGVO). Das Protokoll wird nach etwa 31 Tagen gelöscht. Gibt es eine neue Version, lädt das
-Programm sie im Hintergrund von derselben Adresse (dabei gilt dasselbe für IP-Adresse und Protokoll), prüft ihre
-Signatur und fragt beim Beenden, ob sie installiert werden soll.
+Programm sie im Hintergrund von derselben Adresse; für IP-Adresse und Serverprotokoll gilt dabei dasselbe. Es prüft
+ihre Signatur und fragt beim Beenden, ob sie installiert werden soll.
 
 Abschalten: `allfileviewer.exe --updates-aus` (wieder an: `--updates-an`).
 
@@ -56,7 +56,7 @@ gesetzliche Haftung bei Vorsatz, grober Fahrlässigkeit und Personenschäden unb
 
 # AllFileViewer {VERSION}
 
-Fast file viewer for Windows. All keyboard shortcuts are listed in the help (F1) under “Tasten” and “Maus”.
+Fast file viewer for Windows. All keyboard shortcuts are listed in the help (F1); the help is in German for now, its tabs are “Tasten” (keys) and “Maus” (mouse).
 
 ## Legal notice
 
@@ -84,8 +84,8 @@ download service and stores both with the time in its server log. No other data 
 account and no device identifier. The purpose is to deliver the version information and to operate the
 server securely; the legal basis is legitimate interest (Art. 6(1)(f) GDPR). The log is deleted after
 about 31 days. If a new version is available, the program downloads it in the background from the same
-address (the same applies to the IP address and the log), verifies its signature and asks on exit
-whether to install it.
+address; the same applies to the IP address and the server log. It verifies the signature and asks on
+exit whether to install it.
 
 Turn off: `allfileviewer.exe --updates-aus` (turn on again: `--updates-an`).
 
