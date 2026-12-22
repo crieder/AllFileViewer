@@ -13,10 +13,10 @@
 /// Server und Pfad der Schnittstelle
 pub const HOST: &str = "software.solutions.foryou.at";
 pub const PATH: &str = "/afv/ping/v1";
-/// Obergrenze der Minuten je Meldung (der Server nimmt 0 bis 1440); mehr wird an Folgetagen gemeldet
-pub const MAX_MIN: u32 = 1440;
-/// Obergrenze der gesammelten Laufzeit (14 Tage)
-pub const MAX_SECS: u32 = 20_160 * 60;
+/// Obergrenze der Minuten je Meldung (14 Tage; der Server nimmt 0 bis 20160, wie bei KLAAS)
+pub const MAX_MIN: u32 = 20_160;
+/// Obergrenze der gesammelten Laufzeit
+pub const MAX_SECS: u32 = MAX_MIN * 60;
 
 /// Kennung aus 16 Zufallsbytes: UUID v4 ohne Bindestriche, Kleinbuchstaben.
 pub fn id_from(mut b: [u8; 16]) -> String {
@@ -87,15 +87,13 @@ mod tests {
         assert_eq!(minutes(125), 2);
         assert_eq!(add_secs(MAX_SECS - 5, 1000), MAX_SECS);
         assert_eq!(minutes(MAX_SECS), MAX_MIN);
-        assert_eq!(minutes(1500 * 60), 1440);
-        assert_eq!(settle(1500 * 60, 1440), 60 * 60);
         assert_eq!(settle(200, 2), 80);
         assert_eq!(settle(50, 2), 0);
     }
 
     #[test]
     fn bodies() {
-        assert_eq!(report_body("ab", "1.9.1", 99_999), r#"{"produkt":"afv","installation":"ab","version":"1.9.1","laufzeit_min":1440}"#);
+        assert_eq!(report_body("ab", "1.9.1", 99_999), r#"{"produkt":"afv","installation":"ab","version":"1.9.1","laufzeit_min":20160}"#);
         assert_eq!(delete_body("ab"), r#"{"produkt":"afv","installation":"ab"}"#);
         assert_eq!(day(2026, 12, 2), "2026-12-02");
     }
