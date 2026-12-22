@@ -394,6 +394,32 @@ pub(crate) fn setting_dword(name: &str) -> Option<u32> {
     (r == ERROR_SUCCESS).then_some(v)
 }
 
+/// Darstellung (Menü › Einstellungen): 0 = dunkel (Standard), 1 = hell, 2 = wie Windows.
+pub(crate) const THEME_SETTING: &str = "Darstellung";
+
+/// Soll AllFileViewer hell erscheinen?
+pub(crate) fn light_theme() -> bool {
+    match setting_dword(THEME_SETTING) {
+        Some(1) => true,
+        Some(2) => {
+            let (mut v, mut size) = (0u32, 4u32);
+            let r = unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+                    w!("AppsUseLightTheme"),
+                    RRF_RT_REG_DWORD,
+                    None,
+                    Some(&mut v as *mut u32 as *mut _),
+                    Some(&mut size),
+                )
+            };
+            r == ERROR_SUCCESS && v == 1
+        }
+        _ => false,
+    }
+}
+
 /// Text-Einstellung unter `Software\<Produkt>`.
 pub(crate) fn setting_str(name: &str) -> Option<String> {
     read_str(APP_KEY, name)

@@ -525,7 +525,7 @@ impl App {
                     let r = v.page_rect(p);
                     let s = r.w / pw;
                     for q in l.rects(a, e) {
-                        gpu.fill(rect(r.x + q[0] * s, r.y + q[1] * s, q[2] * s, q[3] * s), ACCENT, 0.35);
+                        gpu.fill(rect(r.x + q[0] * s, r.y + q[1] * s, q[2] * s, q[3] * s), ACCENT(), 0.35);
                     }
                 }
             }
@@ -533,8 +533,8 @@ impl App {
                 let f = Sel::frac(*a, *b);
                 let r = v.page_rect(*page);
                 let q = rect(r.x + f[0] * r.w, r.y + f[1] * r.h, f[2] * r.w, f[3] * r.h);
-                gpu.fill(q, ACCENT, 0.15);
-                gpu.outline(q, ACCENT, 1.5);
+                gpu.fill(q, ACCENT(), 0.15);
+                gpu.outline(q, ACCENT(), 1.5);
                 // Rasterbilder: Größe des Ausschnitts in Pixeln, wie in der Vorschau.
                 if !d.kind.is_vector() && f[2] > 0.0 {
                     let (pw, ph) = match d.pts.get(*page) {
@@ -545,8 +545,8 @@ impl App {
                     let u = self.ui();
                     let (lw, lh) = (110.0 * u, 22.0 * u);
                     let (lx, ly) = (q.right - lw, (q.bottom + 4.0 * u).min(self.view_h() - lh));
-                    gpu.fill(rect(lx, ly, lw, lh), rgb(0x10, 0x12, 0x20), 0.8);
-                    gpu.text(&label, rect(lx, ly, lw, lh), TEXT);
+                    gpu.fill(rect(lx, ly, lw, lh), SURFACE(), 0.9);
+                    gpu.text(&label, rect(lx, ly, lw, lh), TEXT());
                 }
             }
             None => {}

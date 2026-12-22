@@ -84,21 +84,52 @@ pub const fn hex(c: u32) -> Rgb {
     Rgb(((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0)
 }
 
-/// Design-Tokens (Theme dunkel), gemeinsam für Fenster, Menü und Hilfe.
+/// Design-Tokens, gemeinsam für Fenster, Menü und Hilfe: dunkel (Standard) oder hell (Menü ›
+/// Einstellungen › Darstellung). Funktionen statt Konstanten, damit das Umschalten sofort wirkt.
+#[allow(non_snake_case)]
 pub mod theme {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::{Rgb, hex};
-    pub const BG: Rgb = hex(0x080d22);
-    pub const SURFACE: Rgb = hex(0x141d42);
-    pub const TEXT: Rgb = hex(0xeef1ff);
-    /// Kürzel, Zähler, Ruhetext.
-    pub const MUTED: Rgb = hex(0xa9b0d6);
-    /// Hover, Tastenkappen, Trenner.
-    pub const HOVER: Rgb = hex(0x2a2f4a);
-    /// Rahmen um Menü und Tastenkappen, Oberkante der Statuszeile.
-    pub const LINE: Rgb = hex(0x3a3f5c);
-    pub const ACCENT: Rgb = hex(0x9a86ff);
-    pub const ON_ACCENT: Rgb = hex(0x0d1430);
-    pub const WARN: Rgb = hex(0xffb547);
+
+    static LIGHT: AtomicBool = AtomicBool::new(false);
+
+    /// Helle Darstellung ein- oder ausschalten.
+    pub fn set_light(on: bool) {
+        LIGHT.store(on, Ordering::Relaxed);
+    }
+
+    pub fn is_light() -> bool {
+        LIGHT.load(Ordering::Relaxed)
+    }
+
+    macro_rules! shade {
+        ($($(#[$doc:meta])* $name:ident = $dark:literal, $light:literal;)*) => {
+            $($(#[$doc])* #[inline] pub fn $name() -> Rgb { hex(if is_light() { $light } else { $dark }) })*
+        };
+    }
+
+    shade! {
+        BG = 0x080d22, 0xffffff;
+        SURFACE = 0x141d42, 0xf4f5fa;
+        TEXT = 0xeef1ff, 0x0d1430;
+        /// Kürzel, Zähler, Ruhetext.
+        MUTED = 0xa9b0d6, 0x4a5275;
+        /// Hover, Tastenkappen, Trenner.
+        HOVER = 0x2a2f4a, 0xe6e8f2;
+        /// Rahmen um Menü und Tastenkappen, Oberkante der Statuszeile.
+        LINE = 0x3a3f5c, 0xd9dcea;
+        ACCENT = 0x9a86ff, 0x5b45d6;
+        ON_ACCENT = 0x0d1430, 0xffffff;
+        WARN = 0xffb547, 0xb86e00;
+        /// Feine Kanten und Flächen mit wenig Deckkraft (hell auf dunkel, dunkel auf hell).
+        EDGE = 0xffffff, 0x0d1430;
+    }
+
+    /// Rahmenfarbe für DWM (COLORREF 0x00BBGGRR) passend zu LINE.
+    pub fn line_colorref() -> u32 {
+        if is_light() { 0x00ea_dcd9 } else { 0x005c_3f3a }
+    }
 }
 
 pub struct Gpu {

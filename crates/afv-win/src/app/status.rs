@@ -66,14 +66,14 @@ impl App {
         }
         let u = self.ui();
         let (y, h) = (self.status_top(), STATUS_H * u);
-        gpu.fill(rect(0.0, y, self.vw, h), SURFACE, 1.0);
-        gpu.fill(rect(0.0, y, self.vw, 1.0 * u), LINE, 1.0);
+        gpu.fill(rect(0.0, y, self.vw, h), SURFACE(), 1.0);
+        gpu.fill(rect(0.0, y, self.vw, 1.0 * u), LINE(), 1.0);
         let (bh, by) = (24.0 * u, y + 2.0 * u);
         let small = Font::new(12.0 * u);
         let glyph = Font::new(12.0 * u).icons().center();
         let btn = |gpu: &mut Gpu, hover: bool, r: [f32; 4]| {
             if hover {
-                gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER, 1.0);
+                gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER(), 1.0);
             }
         };
         // ‹ ›: an Anfang und Ende des Ordners blass.
@@ -82,7 +82,7 @@ impl App {
         for (b, g, on) in [(StatusBtn::Prev, "\u{E76B}", self.index > 0), (StatusBtn::Next, "\u{E76C}", self.index + 1 < n)] {
             let r = [x, by, 28.0 * u, bh];
             btn(gpu, on && self.status.hover == Some(b), r);
-            gpu.label(g, rect(r[0], r[1], r[2], r[3]), TEXT, if on { 1.0 } else { 0.4 }, glyph);
+            gpu.label(g, rect(r[0], r[1], r[2], r[3]), TEXT(), if on { 1.0 } else { 0.4 }, glyph);
             if on {
                 self.status.hits.push((b, r));
             }
@@ -98,12 +98,12 @@ impl App {
             let r = [right - w, by, w, bh];
             btn(gpu, self.status.hover == Some(b), r);
             let mut gx = r[0] + 8.0 * u;
-            gpu.label(g, rect(gx, by, 12.0 * u, bh), TEXT, 1.0, glyph);
+            gpu.label(g, rect(gx, by, 12.0 * u, bh), TEXT(), 1.0, glyph);
             gx += 18.0 * u;
             if words {
-                gpu.label(word, rect(gx, by, tw + 2.0 * u, bh), TEXT, 1.0, small);
+                gpu.label(word, rect(gx, by, tw + 2.0 * u, bh), TEXT(), 1.0, small);
                 if !key.is_empty() {
-                    gpu.label(key, rect(gx + tw + 6.0 * u, by, kw, bh), MUTED, 1.0, small.bold());
+                    gpu.label(key, rect(gx + tw + 6.0 * u, by, kw, bh), MUTED(), 1.0, small.bold());
                 }
             }
             self.status.hits.push((b, r));
@@ -115,8 +115,8 @@ impl App {
             let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
             let w = 8.0 * u + 12.0 * u + if words { 6.0 * u + tw } else { 0.0 } + 8.0 * u;
             let r = [right - w, by, w, bh];
-            gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, if self.status.hover == Some(StatusBtn::Calendar) { ACCENT } else { HOVER }, 1.0);
-            let ink = if self.status.hover == Some(StatusBtn::Calendar) { ON_ACCENT } else { TEXT };
+            gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, if self.status.hover == Some(StatusBtn::Calendar) { ACCENT() } else { HOVER() }, 1.0);
+            let ink = if self.status.hover == Some(StatusBtn::Calendar) { ON_ACCENT() } else { TEXT() };
             gpu.label("\u{E787}", rect(r[0] + 8.0 * u, by, 12.0 * u, bh), ink, 1.0, glyph);
             if words {
                 gpu.label(word, rect(r[0] + 26.0 * u, by, tw + 2.0 * u, bh), ink, 1.0, small);
@@ -130,7 +130,7 @@ impl App {
             for (b, g) in [(StatusBtn::ZoomIn, "\u{E710}"), (StatusBtn::ZoomOut, "\u{E738}")] {
                 let r = [right - 28.0 * u, by, 28.0 * u, bh];
                 btn(gpu, self.status.hover == Some(b), r);
-                gpu.label(g, rect(r[0], r[1], r[2], r[3]), TEXT, 1.0, glyph);
+                gpu.label(g, rect(r[0], r[1], r[2], r[3]), TEXT(), 1.0, glyph);
                 self.status.hits.push((b, r));
                 right -= 28.0 * u;
             }
@@ -145,10 +145,10 @@ impl App {
             let count = format!("{} / {n}", self.index + 1);
             let cw = gpu.measure(&count, small, 0.0).0;
             x += 8.0 * u;
-            gpu.label(&count, rect(x, y, cw + 2.0 * u, h), MUTED, 1.0, small);
+            gpu.label(&count, rect(x, y, cw + 2.0 * u, h), MUTED(), 1.0, small);
             x += cw + 12.0 * u;
             if more {
-                gpu.fill(rect(x, y + 7.0 * u, 1.0 * u, 14.0 * u), HOVER, 1.0);
+                gpu.fill(rect(x, y + 7.0 * u, 1.0 * u, 14.0 * u), HOVER(), 1.0);
             }
             x += 12.0 * u;
         } else {
@@ -165,17 +165,17 @@ impl App {
             _ => None,
         };
         match (self.toast.as_ref().or(failed.as_ref()), hint) {
-            (_, Some(t)) => gpu.label(t, rect(x, y, w, h), MUTED, 1.0, small),
+            (_, Some(t)) => gpu.label(t, rect(x, y, w, h), MUTED(), 1.0, small),
             (Some((msg, error)), _) => {
-                let (mark, sign) = if *error { (WARN, "\u{E7BA}") } else { (ACCENT, "\u{E73E}") };
+                let (mark, sign) = if *error { (WARN(), "\u{E7BA}") } else { (ACCENT(), "\u{E73E}") };
                 let tw = (w - 20.0 * u).max(0.0);
                 let msg = fit_path(gpu, msg, small, tw);
                 gpu.fill(rect(x - 12.0 * u, y + 1.0 * u, 3.0 * u, h - 1.0 * u), mark, 1.0);
                 gpu.label(sign, rect(x, y, 12.0 * u, h), mark, 1.0, glyph);
-                gpu.label(&msg, rect(x + 20.0 * u, y, tw, h), TEXT, 1.0, small);
+                gpu.label(&msg, rect(x + 20.0 * u, y, tw, h), TEXT(), 1.0, small);
             }
             (None, None) => {
-                gpu.label(&idle, rect(x, y, w, h), MUTED, 1.0, small);
+                gpu.label(&idle, rect(x, y, w, h), MUTED(), 1.0, small);
             }
         }
     }

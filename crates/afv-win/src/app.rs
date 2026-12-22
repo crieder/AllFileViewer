@@ -40,6 +40,8 @@ mod status;
 
 use crate::gpu::theme::*;
 const PAPER_PENDING: Rgb = Rgb(0.85, 0.85, 0.85);
+/// So viele Windows-Vorschauen (Office, E-Mail) bleiben nach dem Weiterblättern geladen.
+const PREVIEW_CACHE: usize = 3;
 /// Auftragskennung für Filmstreifen-Vorschaubilder (kein Dokument).
 const THUMB_DOC: DocId = 0;
 
@@ -160,6 +162,9 @@ pub struct App {
     /// Windows-Vorschauhandler (Office, E-Mail) des aktuellen Dokuments.
     preview: Option<(DocId, crate::preview::PreviewHost)>,
     preview_pending: bool,
+    /// Zuletzt gezeigte Vorschauen (ausgeblendet, Pfad und Änderungszeit): Office-Dateien öffnen beim
+    /// Zurückblättern sofort. Neueste zuletzt.
+    preview_cache: Vec<(PathBuf, Option<std::time::SystemTime>, crate::preview::PreviewHost)>,
     /// Startfenster: installiert und registriert (einmal ermittelt).
     start_installed: Option<bool>,
     /// Startfenster: gibt es die zuletzt angesehene Datei noch?
@@ -296,6 +301,7 @@ impl App {
             start_pressed: None,
             preview: None,
             preview_pending: false,
+            preview_cache: Vec::new(),
             store_for: None,
             mail_hits: Vec::new(),
             mail_back: None,
@@ -870,7 +876,21 @@ impl App {
     fn sync_preview(&mut self) {
         let want = self.preview_doc().map(|d| d.id);
         if self.preview.as_ref().is_some_and(|(id, _)| Some(*id) != want) {
-            self.preview = None;
+            // Nicht schließen, sondern ausgeblendet aufheben.
+            if let Some((id, mut host)) = self.preview.take() {
+                match self.docs.iter().find(|d| d.id == id).map(|d| d.mail.as_ref().map_or_else(|| d.path.clone(), |m| m.shown.clone())) {
+                    Some(path) => {
+                        host.show(false);
+                        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                        self.preview_cache.retain(|(p, ..)| !shell::same_file(p, &path));
+                        self.preview_cache.push((path, modified, host));
+                        if self.preview_cache.len() > PREVIEW_CACHE {
+                            self.preview_cache.remove(0);
+                        }
+                    }
+                    None => drop(host),
+                }
+            }
         }
         let r = self.preview_rect();
         match (&mut self.preview, want) {
@@ -901,7 +921,18 @@ impl App {
         }
         let Some(d) = self.preview_doc() else { return };
         let (id, path) = (d.id, d.mail.as_ref().map_or_else(|| d.path.clone(), |m| m.shown.clone()));
-        match crate::preview::PreviewHost::open(self.hwnd, &path, self.preview_rect()) {
+        // Schon einmal geladen und unverändert: aus dem Zwischenspeicher.
+        let cached = self.preview_cache.iter().position(|(p, ..)| shell::same_file(p, &path)).map(|i| self.preview_cache.remove(i));
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let opened = match cached {
+            Some((_, m, mut host)) if m == modified => {
+                host.show(true);
+                host.place(self.preview_rect());
+                Ok(host)
+            }
+            _ => crate::preview::PreviewHost::open(self.hwnd, &path, self.preview_rect()),
+        };
+        match opened {
             Ok(host) => {
                 self.preview = Some((id, host));
                 if !self.sharp_shown {
@@ -928,7 +959,7 @@ impl App {
         let model = self.current.and_then(|id| {
             let d = self.docs.iter_mut().find(|d| d.id == id)?;
             let pose = d.pose;
-            match d.model.as_mut()?.render(&gpu, vw as u32, vh as u32, pose, BG) {
+            match d.model.as_mut()?.render(&gpu, vw as u32, vh as u32, pose, BG()) {
                 Ok(b) => Some(b.clone()),
                 Err(e) => {
                     d.model = None;
@@ -942,7 +973,7 @@ impl App {
             _ => None,
         };
         gpu.set_ui_scale(self.ui());
-        gpu.begin(BG);
+        gpu.begin(BG());
         self.start_btns.clear();
         let grid = self.grid_mode();
         let mut grid_seen = (false, false);
@@ -971,15 +1002,15 @@ impl App {
                         // Windows-Text für Rückfragen (GUI-Vorgabe).
                         let (u, cy) = (self.ui(), self.view_h() / 2.0);
                         let center = |px: f32| crate::gpu::Font::new(px * u).center();
-                        gpu.label(&name, rect(0.0, cy - 44.0 * u, self.vw, 22.0 * u), TEXT, 1.0, center(14.0));
-                        gpu.label("Beschädigt oder unvollständig.", rect(0.0, cy - 10.0 * u, self.vw, 22.0 * u), TEXT, 1.0, center(14.0));
-                        gpu.label(&format!("Windows: {e}"), rect(0.0, cy + 20.0 * u, self.vw, 18.0 * u), MUTED, 1.0, center(12.0));
+                        gpu.label(&name, rect(0.0, cy - 44.0 * u, self.vw, 22.0 * u), TEXT(), 1.0, center(14.0));
+                        gpu.label("Beschädigt oder unvollständig.", rect(0.0, cy - 10.0 * u, self.vw, 22.0 * u), TEXT(), 1.0, center(14.0));
+                        gpu.label(&format!("Windows: {e}"), rect(0.0, cy + 20.0 * u, self.vw, 18.0 * u), MUTED(), 1.0, center(12.0));
                     } else {
-                        gpu.text(&format!("{name}\n\n{e}\n{hint}"), rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
+                        gpu.text(&format!("{name}\n\n{e}\n{hint}"), rect(0.0, 0.0, self.vw, self.view_h()), TEXT());
                     }
                 }
                 (None, None) if matches!(doc.kind, Kind::Preview | Kind::Mail) && self.preview.is_none() => {
-                    gpu.text("Vorschau wird geladen …", rect(0.0, 0.0, self.view_w(), self.view_h()), TEXT);
+                    gpu.text("Vorschau wird geladen …", rect(0.0, 0.0, self.view_w(), self.view_h()), TEXT());
                 }
                 _ => {}
             }
@@ -987,7 +1018,7 @@ impl App {
             if self.next_id == 1 {
                 self.draw_start(&mut gpu);
             } else {
-                gpu.text("Keine Dateien mehr in diesem Ordner.", rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
+                gpu.text("Keine Dateien mehr in diesem Ordner.", rect(0.0, 0.0, self.vw, self.view_h()), TEXT());
             }
         }
         // Nach dem Kopieren blitzt die Dokumentfläche kurz auf (wie beim Snipping Tool).
@@ -1090,6 +1121,11 @@ impl App {
                 }
                 self.dirty = true;
                 self.frame();
+            }
+            // Windows wechselt zwischen hell und dunkel: bei „Wie Windows“ mitgehen.
+            WM_SETTINGCHANGE if crate::setup::setting_dword(crate::setup::THEME_SETTING) == Some(2) => {
+                self.apply_theme();
+                return None;
             }
             WM_DPICHANGED => {
                 self.dpi = ((wp.0 & 0xFFFF) as f32).max(96.0);
@@ -1727,8 +1763,15 @@ impl App {
         self.store.set_current(Position { path, page: page as u32, frac, zoom });
     }
 
-    pub fn shutdown(&mut self) {
+    /// Vorschauhandler halten Dateien offen: vor Löschen, Verschieben, Umbenennen und Ersetzen alle
+    /// schließen, auch die zwischengespeicherten.
+    pub(super) fn close_previews(&mut self) {
         self.preview = None;
+        self.preview_cache.clear();
+    }
+
+    pub fn shutdown(&mut self) {
+        self.close_previews();
         mail::cleanup();
         crate::paste::cleanup();
         self.player = None;
@@ -1825,8 +1868,8 @@ fn draw_doc(gpu: &mut Gpu, doc: &Doc, v: &View, video: Option<&Bitmap>) {
     if v.page_count() > 1 {
         let label = format!("{} / {}", v.current_page() + 1, v.page_count());
         let box_r = rect(vw / 2.0 - 60.0, vh - 44.0, 120.0, 28.0);
-        gpu.fill(box_r, SURFACE, 0.85);
-        gpu.text(&label, box_r, TEXT);
+        gpu.fill(box_r, SURFACE(), 0.85);
+        gpu.text(&label, box_r, TEXT());
     }
 }
 
@@ -1858,39 +1901,39 @@ fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f
     let frac = dur.map_or(0.0, |d| (pos / d).clamp(0.0, 1.0) as f32);
     let mut out = MediaHits::default();
     if doc.kind == Kind::Audio && v.rotation() == 0 {
-        gpu.fill(rect(r.x + r.w * frac - u, r.y, 2.0 * u, r.h), ACCENT, 1.0);
+        gpu.fill(rect(r.x + r.w * frac - u, r.y, 2.0 * u, r.h), ACCENT(), 1.0);
         out.wave = Some([r.x, r.y, r.w, r.h]);
     }
     let (vw, vh) = v.viewport();
     let w = (vw - 24.0 * u).min(760.0 * u).max(240.0 * u);
     let (bx, by, bh) = ((vw - w) / 2.0, vh - 56.0 * u, 44.0 * u);
-    gpu.round(rect(bx, by, w, bh), 10.0 * u, SURFACE, 0.92);
+    gpu.round(rect(bx, by, w, bh), 10.0 * u, SURFACE(), 0.92);
     let glyph = crate::gpu::Font::new(16.0 * u).icons().center();
     let small = crate::gpu::Font::new(12.0 * u).center();
     // Abspielen / Anhalten
     out.play = [bx + 6.0 * u, by + 4.0 * u, 36.0 * u, 36.0 * u];
     let pr = out.play;
-    gpu.round(rect(pr[0], pr[1], pr[2], pr[3]), 18.0 * u, ACCENT, 1.0);
-    gpu.label(if p.playing() { "\u{E769}" } else { "\u{E768}" }, rect(pr[0], pr[1], pr[2], pr[3]), ON_ACCENT, 1.0, glyph);
+    gpu.round(rect(pr[0], pr[1], pr[2], pr[3]), 18.0 * u, ACCENT(), 1.0);
+    gpu.label(if p.playing() { "\u{E769}" } else { "\u{E768}" }, rect(pr[0], pr[1], pr[2], pr[3]), ON_ACCENT(), 1.0, glyph);
     // Zeit links und rechts vom Balken
     let tw = 64.0 * u;
     let t0 = bx + 48.0 * u;
-    gpu.label(&crate::media::clock(pos), rect(t0, by, tw, bh), TEXT, 1.0, small);
+    gpu.label(&crate::media::clock(pos), rect(t0, by, tw, bh), TEXT(), 1.0, small);
     // Geschwindigkeit ganz rechts
     out.speed = [bx + w - 56.0 * u, by + 8.0 * u, 48.0 * u, 28.0 * u];
     let sr = out.speed;
-    gpu.round(rect(sr[0], sr[1], sr[2], sr[3]), 6.0 * u, HOVER, 1.0);
-    gpu.label(&speed_label(p.rate()), rect(sr[0], sr[1], sr[2], sr[3]), TEXT, 1.0, small);
+    gpu.round(rect(sr[0], sr[1], sr[2], sr[3]), 6.0 * u, HOVER(), 1.0);
+    gpu.label(&speed_label(p.rate()), rect(sr[0], sr[1], sr[2], sr[3]), TEXT(), 1.0, small);
     let t1 = sr[0] - 4.0 * u - tw;
-    gpu.label(&dur.map_or_else(|| "–:––".into(), crate::media::clock), rect(t1, by, tw, bh), MUTED, 1.0, small);
+    gpu.label(&dur.map_or_else(|| "–:––".into(), crate::media::clock), rect(t1, by, tw, bh), MUTED(), 1.0, small);
     // Balken mit Knopf an der Stelle
     let (x0, x1) = (t0 + tw + 4.0 * u, t1 - 4.0 * u);
     let ty = by + bh / 2.0;
     if x1 > x0 {
-        gpu.round(rect(x0, ty - 2.0 * u, x1 - x0, 4.0 * u), 2.0 * u, LINE, 1.0);
+        gpu.round(rect(x0, ty - 2.0 * u, x1 - x0, 4.0 * u), 2.0 * u, LINE(), 1.0);
         let xp = x0 + (x1 - x0) * frac;
-        gpu.round(rect(x0, ty - 2.0 * u, xp - x0, 4.0 * u), 2.0 * u, ACCENT, 1.0);
-        gpu.round(rect(xp - 7.0 * u, ty - 7.0 * u, 14.0 * u, 14.0 * u), 7.0 * u, TEXT, 1.0);
+        gpu.round(rect(x0, ty - 2.0 * u, xp - x0, 4.0 * u), 2.0 * u, ACCENT(), 1.0);
+        gpu.round(rect(xp - 7.0 * u, ty - 7.0 * u, 14.0 * u, 14.0 * u), 7.0 * u, TEXT(), 1.0);
         out.bar = [x0 - 8.0 * u, by, x1 - x0 + 16.0 * u, bh];
         out.track = [x0, x1];
     }

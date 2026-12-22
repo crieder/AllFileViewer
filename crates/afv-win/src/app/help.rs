@@ -48,7 +48,7 @@ impl App {
         h.hits.clear();
         let u = self.ui();
         let (w, bottom) = (self.vw, self.vh - self.status_h());
-        gpu.fill(rect(0.0, 0.0, w, bottom), BG, 1.0);
+        gpu.fill(rect(0.0, 0.0, w, bottom), BG(), 1.0);
         gpu.clip(rect(0.0, 0.0, w, bottom));
         // Wasserzeichen: Blende 700 px, Mitte 140 px rechts außerhalb und 120 px über dem Inhalt.
         gpu.logo(w + 140.0 * u, (HEAD_H + TABS_H - 120.0) * u, 3.5 * u, 0.10, false);
@@ -57,13 +57,13 @@ impl App {
         let x0 = (w - col) / 2.0;
         // Kopf: Symbol, Name, Version, ✕.
         gpu.logo(x0 + 16.0 * u, HEAD_H * u / 2.0, 32.0 * u / 240.0, 1.0, true);
-        gpu.label(afv_core::PRODUCT_NAME, rect(x0 + 46.0 * u, 14.0 * u, col - 100.0 * u, 26.0 * u), TEXT, 1.0, Font::new(22.0 * u).bold());
+        gpu.label(afv_core::PRODUCT_NAME, rect(x0 + 46.0 * u, 14.0 * u, col - 100.0 * u, 26.0 * u), TEXT(), 1.0, Font::new(22.0 * u).bold());
         let ver = format!("Version {}", afv_core::VERSION);
-        gpu.label(&ver, rect(x0 + 46.0 * u, 40.0 * u, col - 100.0 * u, 16.0 * u), MUTED, 1.0, Font::new(12.0 * u));
+        gpu.label(&ver, rect(x0 + 46.0 * u, 40.0 * u, col - 100.0 * u, 16.0 * u), MUTED(), 1.0, Font::new(12.0 * u));
         let close = [x0 + col - 32.0 * u, 20.0 * u, 32.0 * u, 32.0 * u];
         let hot = h.hover == Some(HelpHit::Close);
-        gpu.round(rect(close[0], close[1], close[2], close[3]), 4.0 * u, if hot { LINE } else { HOVER }, 1.0);
-        gpu.label("\u{E8BB}", rect(close[0], close[1], close[2], close[3]), TEXT, 1.0, Font::new(12.0 * u).icons().center());
+        gpu.round(rect(close[0], close[1], close[2], close[3]), 4.0 * u, if hot { LINE() } else { HOVER() }, 1.0);
+        gpu.label("\u{E8BB}", rect(close[0], close[1], close[2], close[3]), TEXT(), 1.0, Font::new(12.0 * u).icons().center());
         h.hits.push((HelpHit::Close, close));
         // Tabs.
         let ty = HEAD_H * u;
@@ -72,14 +72,14 @@ impl App {
             let on = i == h.tab;
             let f = if on { Font::new(14.0 * u).bold() } else { Font::new(14.0 * u) };
             let tw = gpu.measure(t, f, 0.0).0;
-            gpu.label(t, rect(tx, ty, tw + 2.0 * u, TABS_H * u - 9.0 * u), if on { TEXT } else { MUTED }, 1.0, f);
+            gpu.label(t, rect(tx, ty, tw + 2.0 * u, TABS_H * u - 9.0 * u), if on { TEXT() } else { MUTED() }, 1.0, f);
             if on {
-                gpu.fill(rect(tx, ty + TABS_H * u - 2.0 * u, tw, 2.0 * u), ACCENT, 1.0);
+                gpu.fill(rect(tx, ty + TABS_H * u - 2.0 * u, tw, 2.0 * u), ACCENT(), 1.0);
             }
             h.hits.push((HelpHit::Tab(i), [tx, ty, tw, TABS_H * u]));
             tx += tw + 24.0 * u;
         }
-        gpu.fill(rect(x0, ty + TABS_H * u - 1.0 * u, col, 1.0 * u), HOVER, 1.0);
+        gpu.fill(rect(x0, ty + TABS_H * u - 1.0 * u, col, 1.0 * u), HOVER(), 1.0);
         // Inhalt, rollbar unter den Tabs.
         let top = ty + TABS_H * u;
         h.page = (bottom - top).max(0.0);
@@ -142,13 +142,13 @@ impl App {
         // Der Knopf „Nach Updates suchen“ nur in der installierten Fassung.
         let btn_h = if installed { 48.0 * u } else { 0.0 };
         let card_h = 16.0 * u + 24.0 * u + 8.0 * u + upd_h + 12.0 * u + btn_h + links_h + extra_h + 16.0 * u;
-        gpu.round(rect(x, y, w, card_h), 8.0 * u, hex(0x9a86ff), 0.9);
-        gpu.round(rect(x, y + 2.0 * u, w, card_h - 2.0 * u), 8.0 * u, SURFACE, 1.0);
+        gpu.round(rect(x, y, w, card_h), 8.0 * u, ACCENT(), 0.9);
+        gpu.round(rect(x, y + 2.0 * u, w, card_h - 2.0 * u), 8.0 * u, SURFACE(), 1.0);
         let (lx, mut cy) = (x + 16.0 * u, y + 16.0 * u);
         let ver = format!("{} {}", afv_core::PRODUCT_NAME, afv_core::VERSION);
-        gpu.label(&ver, rect(lx, cy, inner, 24.0 * u), TEXT, 1.0, Font::new(14.0 * u).bold());
+        gpu.label(&ver, rect(lx, cy, inner, 24.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
         cy += 32.0 * u;
-        gpu.label(upd, rect(lx, cy, inner, upd_h + 4.0 * u), TEXT, 1.0, body);
+        gpu.label(upd, rect(lx, cy, inner, upd_h + 4.0 * u), TEXT(), 1.0, body);
         cy += upd_h + 12.0 * u;
         // Knopf „Nach Updates suchen“ mit Kappe Strg U.
         if installed {
@@ -157,23 +157,23 @@ impl App {
             let bw = lw + 24.0 * u + caps_width(gpu, &[&["Strg", "U"]], u) + 12.0 * u;
             let b = [lx, cy, bw, 32.0 * u];
             let hot = h.hover == Some(HelpHit::Update);
-            gpu.round(rect(b[0], b[1], b[2], b[3]), 6.0 * u, if hot { LINE } else { HOVER }, 1.0);
-            gpu.label(label, rect(lx + 12.0 * u, cy, bw, 32.0 * u), TEXT, 1.0, small);
+            gpu.round(rect(b[0], b[1], b[2], b[3]), 6.0 * u, if hot { LINE() } else { HOVER() }, 1.0);
+            gpu.label(label, rect(lx + 12.0 * u, cy, bw, 32.0 * u), TEXT(), 1.0, small);
             draw_caps(gpu, &[&["Strg", "U"]], lx + 12.0 * u + lw + 12.0 * u, cy, 32.0 * u, u);
             push_visible(&mut h.hits, HelpHit::Update, b, top, bottom);
         }
         cy += btn_h;
         for (hit, text, dx, row, tw) in links {
             let (lx2, ly) = (lx + dx, cy + row * 32.0 * u);
-            gpu.label(text, rect(lx2, ly, tw + 2.0 * u, 24.0 * u), ACCENT, 1.0, small);
+            gpu.label(text, rect(lx2, ly, tw + 2.0 * u, 24.0 * u), ACCENT(), 1.0, small);
             if h.hover == Some(hit) {
-                gpu.fill(rect(lx2, ly + 19.0 * u, tw, 1.0 * u), ACCENT, 1.0);
+                gpu.fill(rect(lx2, ly + 19.0 * u, tw, 1.0 * u), ACCENT(), 1.0);
             }
             push_visible(&mut h.hits, hit, [lx2, ly, tw, 24.0 * u], top, bottom);
         }
         cy += links_h;
         for (head, text) in &extra {
-            gpu.label(head, rect(lx, cy, inner, 24.0 * u), TEXT, 1.0, Font::new(14.0 * u).bold());
+            gpu.label(head, rect(lx, cy, inner, 24.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
             cy += 28.0 * u;
             let th = gpu.measure(&shown(text), body, inner).1;
             match text.split_once(link) {
@@ -181,22 +181,22 @@ impl App {
                 Some((before, after)) => {
                     let (lines, last) = before.rsplit_once('\n').unwrap_or(("", before));
                     let top_h = if lines.is_empty() { 0.0 } else { gpu.measure(lines, body, inner).1 };
-                    gpu.label(before, rect(lx, cy, inner, th + 4.0 * u), MUTED, 1.0, body);
+                    gpu.label(before, rect(lx, cy, inner, th + 4.0 * u), MUTED(), 1.0, body);
                     let lw = gpu.advance(last, Font::new(13.0 * u), 0.0).0;
                     let tw = gpu.measure(crate::about::EMAIL_TEXT, small, 0.0).0;
                     let (ex, ey) = (lx + lw, cy + top_h);
-                    gpu.label(crate::about::EMAIL_TEXT, rect(ex, ey, tw + 2.0 * u, 20.0 * u), ACCENT, 1.0, small);
+                    gpu.label(crate::about::EMAIL_TEXT, rect(ex, ey, tw + 2.0 * u, 20.0 * u), ACCENT(), 1.0, small);
                     if h.hover == Some(HelpHit::Email) {
-                        gpu.fill(rect(ex, ey + 17.0 * u, tw, 1.0 * u), ACCENT, 1.0);
+                        gpu.fill(rect(ex, ey + 17.0 * u, tw, 1.0 * u), ACCENT(), 1.0);
                     }
                     push_visible(&mut h.hits, HelpHit::Email, [ex, ey, tw, 20.0 * u], top, bottom);
                     let rest = after.trim_start_matches('\n');
                     if !rest.is_empty() {
                         let lines_h = gpu.measure(&shown(before), body, inner).1;
-                        gpu.label(rest, rect(lx, cy + lines_h, inner, th), MUTED, 1.0, body);
+                        gpu.label(rest, rect(lx, cy + lines_h, inner, th), MUTED(), 1.0, body);
                     }
                 }
-                None => gpu.label(text, rect(lx, cy, inner, th + 4.0 * u), MUTED, 1.0, body),
+                None => gpu.label(text, rect(lx, cy, inner, th + 4.0 * u), MUTED(), 1.0, body),
             }
             cy += th + 12.0 * u;
         }
@@ -326,24 +326,24 @@ fn draw_cards(gpu: &mut Gpu, groups: &[Group], x0: f32, y0: f32, col: f32, u: f3
 fn draw_card(gpu: &mut Gpu, g: &Group, x: f32, y: f32, w: f32, h: f32, u: f32) {
     // Farbige Oberkante: Karte in der Gruppenfarbe, darüber die Fläche 2 px tiefer.
     gpu.round(rect(x, y, w, h), 8.0 * u, hex(g.color), 0.9);
-    gpu.round(rect(x, y + 2.0 * u, w, h - 2.0 * u), 8.0 * u, SURFACE, 1.0);
+    gpu.round(rect(x, y + 2.0 * u, w, h - 2.0 * u), 8.0 * u, SURFACE(), 1.0);
     gpu.round(rect(x + 16.0 * u, y + 22.0 * u, 8.0 * u, 8.0 * u), 2.0 * u, hex(g.color), 1.0);
-    gpu.label(g.title, rect(x + 32.0 * u, y + 16.0 * u, w - 48.0 * u, 20.0 * u), TEXT, 1.0, Font::new(14.0 * u).bold());
+    gpu.label(g.title, rect(x + 32.0 * u, y + 16.0 * u, w - 48.0 * u, 20.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
     let text = Font::new(13.0 * u);
     let mut ry = y + (16.0 + 20.0 + 12.0) * u;
     for (alts, desc, new) in g.rows {
         draw_caps(gpu, alts, x + 16.0 * u, ry, ROW_H * u, u);
         let tx = x + 16.0 * u + KEY_COL * u;
         let tw_max = (w - 32.0 * u - KEY_COL * u).max(0.0);
-        gpu.label(desc, rect(tx, ry, tw_max, ROW_H * u), TEXT, 1.0, text);
+        gpu.label(desc, rect(tx, ry, tw_max, ROW_H * u), TEXT(), 1.0, text);
         if *new {
             let tw = gpu.measure(desc, text, 0.0).0;
             let badge = Font::new(10.0 * u).bold().center();
             let bw = gpu.measure("NEU", badge, 0.0).0 + 10.0 * u;
             let bx = tx + tw + 8.0 * u;
             if bx + bw < tx + tw_max {
-                gpu.round(rect(bx, ry + 8.0 * u, bw, 16.0 * u), 3.0 * u, ACCENT, 1.0);
-                gpu.label("NEU", rect(bx, ry + 8.0 * u, bw, 16.0 * u), ON_ACCENT, 1.0, badge);
+                gpu.round(rect(bx, ry + 8.0 * u, bw, 16.0 * u), 3.0 * u, ACCENT(), 1.0);
+                gpu.label("NEU", rect(bx, ry + 8.0 * u, bw, 16.0 * u), ON_ACCENT(), 1.0, badge);
             }
         }
         ry += ROW_H * u;
@@ -372,7 +372,7 @@ fn caps_width(gpu: &mut Gpu, alts: &[&[&str]], u: f32) -> f32 {
     w
 }
 
-/// Tastenkappen (Grund HOVER, Rahmen LINE), Alternativen mit „oder“ dazwischen, senkrecht mittig
+/// Tastenkappen (Grund HOVER(), Rahmen LINE()), Alternativen mit „oder“ dazwischen, senkrecht mittig
 /// in der Zeile ab `x`.
 fn draw_caps(gpu: &mut Gpu, alts: &[&[&str]], x: f32, y: f32, row_h: f32, u: f32) {
     let ch = 22.0 * u;
@@ -381,7 +381,7 @@ fn draw_caps(gpu: &mut Gpu, alts: &[&[&str]], x: f32, y: f32, row_h: f32, u: f32
     for (i, combo) in alts.iter().enumerate() {
         if i > 0 {
             let ow = gpu.measure("oder", Font::new(12.0 * u), 0.0).0;
-            gpu.label("oder", rect(cx + 4.0 * u, y, ow + 2.0 * u, row_h), MUTED, 1.0, Font::new(12.0 * u));
+            gpu.label("oder", rect(cx + 4.0 * u, y, ow + 2.0 * u, row_h), MUTED(), 1.0, Font::new(12.0 * u));
             cx += ow + 8.0 * u;
         }
         for (j, k) in combo.iter().enumerate() {
@@ -390,9 +390,9 @@ fn draw_caps(gpu: &mut Gpu, alts: &[&[&str]], x: f32, y: f32, row_h: f32, u: f32
             }
             let cw = (gpu.measure(k, cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
             let r = rect(cx, cy, cw, ch);
-            gpu.round(r, 4.0 * u, HOVER, 1.0);
-            gpu.round_line(r, 4.0 * u, LINE, 1.0, 1.0 * u);
-            gpu.label(k, r, TEXT, 1.0, cap_font(u));
+            gpu.round(r, 4.0 * u, HOVER(), 1.0);
+            gpu.round_line(r, 4.0 * u, LINE(), 1.0, 1.0 * u);
+            gpu.label(k, r, TEXT(), 1.0, cap_font(u));
             cx += cw;
         }
     }

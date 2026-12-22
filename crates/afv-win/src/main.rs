@@ -54,6 +54,7 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
     }
+    gpu::theme::set_light(setup::light_theme());
     // --install, --register, --uninstall
     if let Some(code) = setup::handle_args() {
         std::process::exit(code);
@@ -95,7 +96,7 @@ fn main() {
         drop_app();
         return;
     };
-    dark_frame(hwnd);
+    theme_frame(hwnd);
     with_app(|a| a.attach(hwnd));
     // Nach attach: der Hinweis braucht das Fenster für seinen Zeitgeber.
     if let Some(e) = setup_error.then(afv_core::take_setup_error).flatten() {
@@ -167,16 +168,17 @@ fn create_window(screen: (u32, u32)) -> Option<HWND> {
     }
 }
 
-/// Dunkle Titelleiste in den Farben von --afv-canvas und --afv-text (Windows 11; ältere Systeme ignorieren das).
-fn dark_frame(hwnd: HWND) {
+/// Titelleiste in den Farben von BG und TEXT, dunkel oder hell (Windows 11; ältere Systeme ignorieren das).
+pub(crate) fn theme_frame(hwnd: HWND) {
     use windows::Win32::Graphics::Dwm::*;
     let set = |attr: DWMWINDOWATTRIBUTE, v: u32| unsafe {
         let _ = DwmSetWindowAttribute(hwnd, attr, (&v as *const u32).cast(), 4);
     };
-    set(DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+    let light = gpu::theme::is_light();
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(!light));
     // COLORREF ist 0x00BBGGRR.
-    set(DWMWA_CAPTION_COLOR, 0x0022_0d08);
-    set(DWMWA_TEXT_COLOR, 0x00ff_f1ee);
+    set(DWMWA_CAPTION_COLOR, if light { 0x00ff_ffff } else { 0x0022_0d08 });
+    set(DWMWA_TEXT_COLOR, if light { 0x0030_140d } else { 0x00ff_f1ee });
 }
 
 /// Nachrichtenschleife: wartet, wenn nichts zu tun ist; zeichnet im VSync-Takt, solange sich etwas bewegt.

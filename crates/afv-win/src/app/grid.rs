@@ -302,8 +302,8 @@ impl App {
                 let label = if last - first > 1 { format!("{}–{} / {count}", first + 1, last) } else { format!("{} / {count}", first + 1) };
                 let (vw, vh) = (self.view_w(), self.view_h());
                 let box_r = rect(vw / 2.0 - 70.0 * u, vh - 44.0 * u, 140.0 * u, 28.0 * u);
-                gpu.fill(box_r, SURFACE, 0.85);
-                gpu.text(&label, box_r, TEXT);
+                gpu.fill(box_r, SURFACE(), 0.85);
+                gpu.text(&label, box_r, TEXT());
             }
             GridMode::Files => {
                 let list: Vec<(Option<usize>, PathBuf)> = if self.files.is_empty() {
@@ -327,14 +327,14 @@ impl App {
                             all &= d.kind != Kind::Image || d.preview_ready;
                         }
                         Some((d, None)) if d.error.is_some() => {
-                            gpu.fill(rect(area.x, area.y, area.w, area.h), SURFACE, 0.6);
-                            gpu.text("Nicht lesbar", rect(area.x, area.y, area.w, area.h), TEXT);
+                            gpu.fill(rect(area.x, area.y, area.w, area.h), SURFACE(), 0.6);
+                            gpu.text("Nicht lesbar", rect(area.x, area.y, area.w, area.h), TEXT());
                         }
                         _ => all = false,
                     }
                     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     let nr = rect(cell.x, cell.y + cell.h - NAME_H * u, cell.w, NAME_H * u);
-                    let ink = if *i == Some(self.index) || i.is_none() { ACCENT } else { TEXT };
+                    let ink = if *i == Some(self.index) || i.is_none() { ACCENT() } else { TEXT() };
                     gpu.text(&name, nr, ink);
                     if let Some(i) = i {
                         hits.push((Cell::File(*i), *cell));
@@ -345,7 +345,7 @@ impl App {
         // Dezenter Rahmen um die Kachel unter dem Zeiger: ein Klick zeigt sie einzeln.
         if let Some((x, y)) = self.grid_hover {
             if let Some((_, r)) = hits.iter().find(|(_, r)| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
-                gpu.outline(rect(r.x + 0.5 * u, r.y + 0.5 * u, r.w - u, r.h - u), ACCENT, u);
+                gpu.outline(rect(r.x + 0.5 * u, r.y + 0.5 * u, r.w - u, r.h - u), ACCENT(), u);
             }
         }
         self.grid_hits = hits;

@@ -5,15 +5,17 @@
       { "de": ["Update-Fenster", "neu gestaltet, mit gegliederten Versionshinweisen"],
         "en": ["Update window", "redesigned, with structured release notes"] },
       { "de": ["Code gliedern", "auch in .txt erkannt und gefärbt, G schaltet um"],
-        "en": ["Code structure", "also recognised and coloured in .txt, G toggles"] }
+        "en": ["Code structure", "also recognised and coloured in .txt, G toggles"] },
+      { "de": ["Helle Darstellung", "Dunkel, Hell oder wie Windows in den Einstellungen"],
+        "en": ["Light appearance", "dark, light or like Windows in the settings"] }
     ],
     "improved": [
       { "de": ["Kontextmenü", "neu geordnet, Ansichtsleisten unter Einstellungen"],
         "en": ["Context menu", "reordered, view bars moved to Settings"] },
+      { "de": ["Office-Dateien", "öffnen beim Zurückblättern sofort"],
+        "en": ["Office files", "open instantly when going back"] },
       { "de": ["Öffnen in", "Programme von A bis Z, gleichnamige mit Version"],
-        "en": ["Open in", "apps from A to Z, same names with their version"] },
-      { "de": ["Löschen", "ersetzt „In den Papierkorb“ im Menü"],
-        "en": ["Delete", "replaces “Move to Recycle Bin” in the menu"] }
+        "en": ["Open in", "apps from A to Z, same names with their version"] }
     ]
   },
   {

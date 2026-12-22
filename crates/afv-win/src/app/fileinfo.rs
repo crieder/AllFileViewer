@@ -74,7 +74,7 @@ impl App {
         match act {
             InfoAct::Move => {
                 let Some(dir) = actions::pick_folder(self.hwnd, "Datei verschieben nach") else { return };
-                self.preview = None;
+                self.close_previews();
                 if actions::move_to(self.hwnd, &path, &dir) {
                     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                     self.remove_current(&path, format!("Verschoben nach „{name}“"));
@@ -146,7 +146,7 @@ impl App {
                     self.toast_error(format!("„{text}“ gibt es in diesem Ordner schon."));
                     return;
                 }
-                self.preview = None;
+                self.close_previews();
                 match std::fs::rename(&path, &dst) {
                     Ok(()) => self.show_changed(&path, dst, format!("Umbenannt in „{text}“")),
                     Err(e) => self.toast_error(format!("Umbenennen fehlgeschlagen: {e}")),
@@ -231,7 +231,7 @@ impl App {
         };
         let target = dst.unwrap_or_else(|| path.to_path_buf());
         // Der Vorschauhandler und der Decoder halten die Datei nicht offen, aber eine Vorschau schon.
-        self.preview = None;
+        self.close_previews();
         match imgedit::save(&bytes, &target) {
             Ok(()) => self.show_changed(path, target, msg),
             Err(e) => self.toast_error(format!("Speichern fehlgeschlagen: {e}")),

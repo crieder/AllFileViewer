@@ -59,6 +59,8 @@ const CMD_NEW_WINDOW: usize = 23;
 const CMD_NAV: usize = 24;
 const CMD_OCR_HINT: usize = 25;
 const CMD_CODE: usize = 26;
+/// Darstellung: `CMD_THEME + Wert` (0 dunkel, 1 hell, 2 wie Windows).
+const CMD_THEME: usize = 30;
 /// Einstellung: Hinweis nach der Texterkennung ohne Rahmen (0 = aus).
 const OCR_HINT_SETTING: &str = "TexterkennungHinweis";
 /// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
@@ -311,7 +313,7 @@ impl App {
     pub(super) fn recycle_current(&mut self) {
         let Some(p) = self.cur_path() else { return };
         // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
-        self.preview = None;
+        self.close_previews();
         if actions::recycle(self.hwnd, &p) {
             self.remove_current(&p, "In den Papierkorb verschoben".into());
         } else {
@@ -331,7 +333,7 @@ impl App {
             },
         };
         // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
-        self.preview = None;
+        self.close_previews();
         if actions::move_to(self.hwnd, &p, &target) {
             let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             self.remove_current(&p, format!("Verschoben nach „{name}“"));
@@ -640,6 +642,11 @@ impl App {
                     Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
                     Item::new(CMD_CODE, "Code gliedern", key(CMD_CODE)).checked(code_structure()),
                     Item::sep(),
+                    Item::sub("Darstellung", {
+                        let cur = crate::setup::setting_dword(crate::setup::THEME_SETTING).filter(|v| *v <= 2).unwrap_or(0);
+                        [(0, "Dunkel"), (1, "Hell"), (2, "Wie Windows")].iter().map(|&(v, t)| Item::new(CMD_THEME + v as usize, t, "").checked(cur == v)).collect()
+                    }),
+                    Item::sep(),
                     Item::new(CMD_OCR_HINT, "Hinweis bei Texterkennung ohne Rahmen", "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
                 ],
             ),
@@ -683,6 +690,10 @@ impl App {
             CMD_NAV => self.toggle_nav(),
             CMD_STRIP => self.toggle_strip(),
             CMD_CODE => self.toggle_code(),
+            c if (CMD_THEME..CMD_THEME + 3).contains(&c) => {
+                let _ = crate::setup::set_setting_dword(crate::setup::THEME_SETTING, (c - CMD_THEME) as u32);
+                self.apply_theme();
+            }
             CMD_FULL => self.toggle_fullscreen(),
             CMD_ZOOM_IN => self.zoom_center(1.25),
             CMD_ZOOM_OUT => self.zoom_center(0.8),
@@ -742,6 +753,20 @@ impl App {
             Some(p) => self.show_changed(&p, p.clone(), msg),
             None => self.toast(msg),
         }
+    }
+
+    /// Darstellung nach der Einstellung setzen: Farben, Titelleiste, neu zeichnen.
+    pub(super) fn apply_theme(&mut self) {
+        let light = crate::setup::light_theme();
+        if light == crate::gpu::theme::is_light() {
+            return;
+        }
+        crate::gpu::theme::set_light(light);
+        crate::theme_frame(self.hwnd);
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(self.hwnd), None, true);
+        }
+        self.dirty = true;
     }
 
     pub(super) fn toggle_strip(&mut self) {

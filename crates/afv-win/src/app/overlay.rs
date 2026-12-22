@@ -68,17 +68,17 @@ impl App {
         if let Some(s) = &self.search {
             let x = (self.vw - 380.0 * u - if self.show_info { self.info_w() } else { 0.0 }).max(8.0 * u);
             let r = rect(x, 16.0 * u, 364.0 * u, 36.0 * u);
-            gpu.fill(r, SURFACE, 0.96);
-            gpu.outline(r, ACCENT, 1.5 * u);
+            gpu.fill(r, SURFACE(), 0.96);
+            gpu.outline(r, ACCENT(), 1.5 * u);
             let status = if s.status.is_empty() { String::new() } else { format!("   {}", s.status) };
-            gpu.text_left(&format!("Suchen: {}▏{status}", s.text), rect(x + 10.0 * u, 24.0 * u, 344.0 * u, 24.0 * u), TEXT);
+            gpu.text_left(&format!("Suchen: {}▏{status}", s.text), rect(x + 10.0 * u, 24.0 * u, 344.0 * u, 24.0 * u), TEXT());
         }
         // Im Startfenster gibt es keine Statuszeile: Hinweise unten in der Mitte.
         if let (true, Some((msg, error))) = (self.start_screen(), &self.toast) {
             let r = rect(self.vw / 2.0 - 260.0 * u, self.vh - 64.0 * u, 520.0 * u, 36.0 * u);
-            gpu.round(r, 6.0 * u, SURFACE, 0.96);
-            gpu.round_line(r, 6.0 * u, if *error { WARN } else { LINE }, 1.0, 1.0 * u);
-            gpu.label(msg, r, TEXT, 1.0, Font::new(13.0 * u).center());
+            gpu.round(r, 6.0 * u, SURFACE(), 0.96);
+            gpu.round_line(r, 6.0 * u, if *error { WARN() } else { LINE() }, 1.0, 1.0 * u);
+            gpu.label(msg, r, TEXT(), 1.0, Font::new(13.0 * u).center());
         }
         self.draw_help(gpu);
         self.draw_status(gpu);
@@ -100,8 +100,8 @@ impl App {
         let u = self.ui();
         let b = [self.vw / 2.0 - 150.0 * u, self.view_h() / 2.0 + 70.0 * u, 300.0 * u, 38.0 * u];
         let r = rect(b[0], b[1], b[2], b[3]);
-        gpu.fill(r, ACCENT, 1.0);
-        gpu.text("Erweiterung im Microsoft Store", r, ON_ACCENT);
+        gpu.fill(r, ACCENT(), 1.0);
+        gpu.text("Erweiterung im Microsoft Store", r, ON_ACCENT());
         self.store_btn = Some(b);
     }
 
@@ -197,16 +197,16 @@ impl App {
         let u = self.ui();
         let [x, y, w, h] = self.info_rect();
         let p = 16.0 * u;
-        gpu.fill(rect(x, y, w, h), SURFACE, 0.94);
-        gpu.fill(rect(x, y, 1.0 * u, h), LINE, 1.0);
+        gpu.fill(rect(x, y, w, h), SURFACE(), 0.94);
+        gpu.fill(rect(x, y, 1.0 * u, h), LINE(), 1.0);
         gpu.clip(rect(x, y, w, h));
         let inner = w - 2.0 * p;
         let (head, body) = (Font::new(12.0 * u), Font::new(13.0 * u).wrap());
         let mut cy = y + p - self.info_scroll;
-        gpu.label("Dateiinformationen", rect(x + p, cy, inner, 20.0 * u), TEXT, 1.0, Font::new(14.0 * u).bold());
+        gpu.label("Dateiinformationen", rect(x + p, cy, inner, 20.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
         cy += 32.0 * u;
         for (k, v, idx) in &rows {
-            gpu.label(k, rect(x + p, cy, inner, 18.0 * u), MUTED, 1.0, head);
+            gpu.label(k, rect(x + p, cy, inner, 18.0 * u), MUTED(), 1.0, head);
             cy += 18.0 * u;
             let vh = gpu.measure(v, body, inner - 20.0 * u).1.max(18.0 * u);
             let r = [x + p - 6.0 * u, cy - 2.0 * u, inner + 12.0 * u, vh + 4.0 * u];
@@ -215,13 +215,13 @@ impl App {
                 // Stift: Wert lässt sich eingeben; Pfeil: Menü oder Dialog.
                 let icon = if i.edits() { "\u{E70F}" } else { "\u{E76C}" };
                 if hot {
-                    gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER, 1.0);
+                    gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER(), 1.0);
                 }
-                gpu.label(icon, rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT } else { MUTED }, if hot { 1.0 } else { 0.5 }, Font::new(11.0 * u).icons());
+                gpu.label(icon, rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT() } else { MUTED() }, if hot { 1.0 } else { 0.5 }, Font::new(11.0 * u).icons());
                 self.info_hits.push((*i, r));
             }
             // Leeres Feld, das sich ausfüllen lässt (Titel, Markierungen …).
-            let (shown, color) = if v.is_empty() { ("Hinzufügen …", MUTED) } else { (v.as_str(), TEXT) };
+            let (shown, color) = if v.is_empty() { ("Hinzufügen …", MUTED()) } else { (v.as_str(), TEXT()) };
             gpu.label(shown, rect(x + p, cy, inner - 20.0 * u, vh + 2.0 * u), color, 1.0, body);
             cy += vh + 10.0 * u;
         }
@@ -329,7 +329,7 @@ impl App {
         self.strip_hits.clear();
         let (u, sh) = (self.ui(), self.strip_h());
         let y0 = self.strip_top();
-        gpu.fill(rect(0.0, y0, self.vw, sh), SURFACE, 1.0);
+        gpu.fill(rect(0.0, y0, self.vw, sh), SURFACE(), 1.0);
         let n = self.files.len();
         if n == 0 {
             return;
@@ -351,15 +351,15 @@ impl App {
                     let (dw, dh) = (*w as f32 * s, *h as f32 * s);
                     gpu.draw(bmp, rect(x + (cw - dw) / 2.0, cell[1] + (ch - dh) / 2.0, dw, dh), None, true);
                 }
-                Some(None) => gpu.fill(rect(cell[0], cell[1], cw, ch), BG, 0.6),
+                Some(None) => gpu.fill(rect(cell[0], cell[1], cw, ch), BG(), 0.6),
                 None => {
-                    gpu.fill(rect(cell[0], cell[1], cw, ch), BG, 0.6);
+                    gpu.fill(rect(cell[0], cell[1], cw, ch), BG(), 0.6);
                     self.thumbs.insert(path.clone(), None);
                     self.images.push(THUMB_DOC, ImageJob::Thumb { path: path.clone(), size: (THUMB_PX as f32 * u) as u32 });
                 }
             }
             if i == self.index {
-                gpu.outline(rect(cell[0] - 2.0 * u, cell[1] - 2.0 * u, cw + 4.0 * u, ch + 4.0 * u), ACCENT, 3.0 * u);
+                gpu.outline(rect(cell[0] - 2.0 * u, cell[1] - 2.0 * u, cw + 4.0 * u, ch + 4.0 * u), ACCENT(), 3.0 * u);
             }
         }
         if self.thumbs.len() > THUMB_KEEP {
@@ -395,10 +395,10 @@ impl App {
                 if code == HTCLOSE {
                     gpu.fill(r, hex(0xc42b1c), 1.0);
                 } else {
-                    gpu.fill(r, Rgb(1.0, 1.0, 1.0), 0.08);
+                    gpu.fill(r, EDGE(), 0.08);
                 }
             }
-            gpu.label(glyph, r, if hot && code == HTCLOSE { Rgb(1.0, 1.0, 1.0) } else { TEXT }, 1.0, icons);
+            gpu.label(glyph, r, if hot && code == HTCLOSE { Rgb(1.0, 1.0, 1.0) } else { TEXT() }, 1.0, icons);
         }
     }
 
@@ -410,8 +410,8 @@ impl App {
         // links und zum Rand hin; die Karte liegt links.
         gpu.logo(w * 0.73, h * 0.55, 1.63 * h / 200.0, 0.8, false);
         let all = rect(0.0, 0.0, w, h);
-        gpu.gradient(all, BG, &[(0.0, 0.97), (0.32, 0.84), (0.6, 0.30), (1.0, 0.05)], None);
-        gpu.gradient(all, BG, &[(0.0, 0.0), (0.45, 0.0), (1.0, 0.70)], Some([0.73, 0.55, 0.70, 0.85]));
+        gpu.gradient(all, BG(), &[(0.0, 0.97), (0.32, 0.84), (0.6, 0.30), (1.0, 0.05)], None);
+        gpu.gradient(all, BG(), &[(0.0, 0.0), (0.45, 0.0), (1.0, 0.70)], Some([0.73, 0.55, 0.70, 0.85]));
         let installed = *self.start_installed.get_or_insert_with(|| crate::update::installed() && crate::setup::is_registered());
         // Einmal prüfen: ein nicht erreichbares Netzlaufwerk darf nicht jedes Bild bremsen.
         let last = *self.start_last.get_or_insert_with(|| self.store.current().is_some_and(|c| c.path.exists()));
@@ -453,18 +453,18 @@ impl App {
             let e = i as f32 * 4.0 * u;
             gpu.round(rect(cx - e, cy + 18.0 * u - e, cw + 2.0 * e, ch + 2.0 * e), 16.0 * u + e, Rgb(0.0, 0.0, 0.0), 0.05);
         }
-        gpu.round(card, 16.0 * u, SURFACE, 0.92);
-        gpu.round_line(card, 16.0 * u, Rgb(1.0, 1.0, 1.0), 0.12, 1.0 * u);
+        gpu.round(card, 16.0 * u, SURFACE(), 0.92);
+        gpu.round_line(card, 16.0 * u, EDGE(), 0.12, 1.0 * u);
         // Kopf: Symbol und Wortmarke „AllFile“ + „Viewer“, darunter die Version.
         let (px, mut py) = (cx + 28.0 * u, cy + 28.0 * u);
         gpu.logo(px + 24.0 * u, py + 26.0 * u, 48.0 * u / 240.0, 1.0, true);
         let mark = Font::new(26.0 * u).bold();
         let aw = gpu.advance("AllFile", mark, 0.0).0;
-        gpu.label("AllFile", rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT, 1.0, mark);
-        gpu.label("Viewer", rect(px + 58.0 * u + aw, py, cw, 52.0 * u), ACCENT, 1.0, mark);
+        gpu.label("AllFile", rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT(), 1.0, mark);
+        gpu.label("Viewer", rect(px + 58.0 * u + aw, py, cw, 52.0 * u), ACCENT(), 1.0, mark);
         py += 56.0 * u;
         let ver = format!("Version {}", afv_core::VERSION);
-        gpu.label(&ver, rect(px + 2.0 * u, py, cw, 16.0 * u), MUTED, 1.0, Font::new(12.0 * u));
+        gpu.label(&ver, rect(px + 2.0 * u, py, cw, 16.0 * u), MUTED(), 1.0, Font::new(12.0 * u));
         py += 22.0 * u;
         let inner = cw - 56.0 * u;
         let label = Font::new(14.0 * u);
@@ -476,14 +476,14 @@ impl App {
             let primary = i == 0;
             let hot = self.start_hover == Some(act);
             if primary {
-                gpu.round(rr, 6.0 * u, ACCENT, if hot { 0.88 } else { 1.0 });
+                gpu.round(rr, 6.0 * u, ACCENT(), if hot { 0.88 } else { 1.0 });
             } else {
-                gpu.round(rr, 6.0 * u, if hot { HOVER } else { Rgb(1.0, 1.0, 1.0) }, if hot { 1.0 } else { 0.06 });
-                gpu.round_line(rr, 6.0 * u, Rgb(1.0, 1.0, 1.0), 0.08, 1.0 * u);
+                gpu.round(rr, 6.0 * u, if hot { HOVER() } else { EDGE() }, if hot { 1.0 } else { 0.06 });
+                gpu.round_line(rr, 6.0 * u, EDGE(), 0.08, 1.0 * u);
             }
-            let ink = if primary { ON_ACCENT } else { TEXT };
-            let soft = if primary { ON_ACCENT } else { MUTED };
-            gpu.label(glyph, rect(px + 14.0 * u, py, 18.0 * u, bh), if primary { ON_ACCENT } else { hex(0xc9ceea) }, 1.0, Font::new(16.0 * u).icons().center());
+            let ink = if primary { ON_ACCENT() } else { TEXT() };
+            let soft = if primary { ON_ACCENT() } else { MUTED() };
+            gpu.label(glyph, rect(px + 14.0 * u, py, 18.0 * u, bh), if primary { ON_ACCENT() } else { MUTED() }, 1.0, Font::new(16.0 * u).icons().center());
             let kw = if short.is_empty() { 0.0 } else { gpu.measure(short, key, 0.0).0 + 12.0 * u };
             let tx = px + 44.0 * u;
             let tw = (inner - 44.0 * u - kw - 12.0 * u).max(0.0);
@@ -491,10 +491,10 @@ impl App {
                 // „Zuletzt:“ gedämpft, davor ein Punkt, dann der Dateiname halbfett.
                 let pre = "Zuletzt:";
                 let pw = gpu.measure(pre, label, 0.0).0;
-                gpu.label(pre, rect(tx, py, pw + 2.0 * u, bh), MUTED, 1.0, label);
+                gpu.label(pre, rect(tx, py, pw + 2.0 * u, bh), MUTED(), 1.0, label);
                 let dx = tx + pw + 6.0 * u;
                 gpu.round(rect(dx, py + bh / 2.0 - 4.0 * u, 8.0 * u, 8.0 * u), 2.0 * u, hex(0xff9a3c), 1.0);
-                gpu.label(&last_name, rect(dx + 16.0 * u, py, (tw - pw - 22.0 * u).max(0.0), bh), TEXT, 1.0, label.bold());
+                gpu.label(&last_name, rect(dx + 16.0 * u, py, (tw - pw - 22.0 * u).max(0.0), bh), TEXT(), 1.0, label.bold());
             } else {
                 gpu.label(text, rect(tx, py, tw, bh), ink, 1.0, if primary { label.bold() } else { label });
             }
@@ -505,7 +505,7 @@ impl App {
             py += bh;
         }
         py += 18.0 * u;
-        gpu.label("oder eine Datei ins Fenster ziehen", rect(cx, py, cw, 18.0 * u), hex(0x7d86b8), 1.0, Font::new(12.0 * u).center());
+        gpu.label("oder eine Datei ins Fenster ziehen", rect(cx, py, cw, 18.0 * u), MUTED(), 0.8, Font::new(12.0 * u).center());
         self.draw_caption(gpu);
     }
 
@@ -589,7 +589,7 @@ pub fn highlight(gpu: &Gpu, v: &View, hit: &Hit, k: f32) {
     let r = v.page_rect(hit.page);
     let s = v.scale() * k;
     for q in &hit.rects {
-        gpu.fill(rect(r.x + q[0] * s, r.y + q[1] * s, q[2] * s, q[3] * s), ACCENT, 0.35);
+        gpu.fill(rect(r.x + q[0] * s, r.y + q[1] * s, q[2] * s, q[3] * s), ACCENT(), 0.35);
     }
 }
 
@@ -640,15 +640,17 @@ fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32, sel: Option<isize>) 
 pub(crate) fn edit_colors(hdc: WPARAM) -> LRESULT {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi::{CreateSolidBrush, HDC, SetBkColor, SetTextColor};
-    // COLORREF ist 0x00BBGGRR: Grund #2a2f4a (wie die Hervorhebung), Text #eef1ff.
-    static BRUSH: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
-    let brush = *BRUSH.get_or_init(|| unsafe { CreateSolidBrush(COLORREF(0x004a_2f2a)) }.0 as isize);
+    // COLORREF ist 0x00BBGGRR: Grund wie die Hervorhebung (#2a2f4a bzw. #e6e8f2), Text wie TEXT.
+    static BRUSHES: std::sync::OnceLock<[isize; 2]> = std::sync::OnceLock::new();
+    let light = crate::gpu::theme::is_light();
+    let (bg, ink) = if light { (0x00f2_e8e6, 0x0030_140d) } else { (0x004a_2f2a, 0x00ff_f1ee) };
+    let brushes = BRUSHES.get_or_init(|| unsafe { [CreateSolidBrush(COLORREF(0x004a_2f2a)).0 as isize, CreateSolidBrush(COLORREF(0x00f2_e8e6)).0 as isize] });
     let dc = HDC(hdc.0 as *mut _);
     unsafe {
-        SetTextColor(dc, COLORREF(0x00ff_f1ee));
-        SetBkColor(dc, COLORREF(0x004a_2f2a));
+        SetTextColor(dc, COLORREF(ink));
+        SetBkColor(dc, COLORREF(bg));
     }
-    LRESULT(brush)
+    LRESULT(brushes[usize::from(light)])
 }
 
 /// Enter speichert, Esc bricht ab, Fokus weg speichert.

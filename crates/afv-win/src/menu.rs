@@ -1,4 +1,4 @@
-//! Eigenes dunkles Kontextmenü (GUI-Vorgabe 1.7.0): Fläche SURFACE mit Rahmen, Zeilen 30 px, Häkchen
+//! Eigenes dunkles Kontextmenü (GUI-Vorgabe 1.7.0): Fläche SURFACE() mit Rahmen, Zeilen 30 px, Häkchen
 //! links, Kürzel rechtsbündig in gedämpfter Farbe; der Pfeil eines Untermenüs steht in der
 //! Kürzelspalte statt in einer eigenen ganz rechts. Wie `TrackPopupMenu`: `popup` kehrt erst nach der
 //! Auswahl zurück und gibt die Befehlsnummer.
@@ -206,11 +206,11 @@ impl Menu {
             )
         };
         let Ok(hwnd) = hwnd else { return };
-        // Windows 11: runde Ecken (8 px) und Rahmen in LINE; ältere Systeme ignorieren das.
+        // Windows 11: runde Ecken (8 px) und Rahmen in LINE(); ältere Systeme ignorieren das.
         unsafe {
             let round: u32 = 2;
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&round as *const u32).cast(), 4);
-            let line: u32 = 0x005c_3f3a;
+            let line: u32 = crate::gpu::theme::line_colorref();
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&line as *const u32).cast(), 4);
         }
         let mut gpu = Gpu::for_window(self.d3d.clone(), hwnd, 1, 1).ok();
@@ -297,35 +297,35 @@ impl Menu {
         for (lv, l) in self.levels.iter_mut().enumerate() {
             let Some(g) = l.gpu.as_mut() else { continue };
             let (w, h) = (l.w as f32, l.h as f32);
-            g.begin(SURFACE);
-            g.outline(rect(0.5, 0.5, w - 1.0, h - 1.0), LINE, 1.0);
+            g.begin(SURFACE());
+            g.outline(rect(0.5, 0.5, w - 1.0, h - 1.0), LINE(), 1.0);
             let label = Font::new(13.0 * u);
             for (i, it) in l.items.iter().enumerate() {
                 let top = row_top(&l.items, i, u);
                 if it.is_sep() {
-                    g.fill(rect(12.0 * u, top + 4.0 * u, w - 24.0 * u, 1.0 * u), HOVER, 1.0);
+                    g.fill(rect(12.0 * u, top + 4.0 * u, w - 24.0 * u, 1.0 * u), HOVER(), 1.0);
                     continue;
                 }
                 let alpha = if it.enabled { 1.0 } else { 0.45 };
                 // Hover auch auf der Zeile, deren Untermenü offen ist.
                 if l.sel == Some(i) && it.enabled {
                     let r = rect(4.0 * u, top, w - 8.0 * u, ROW_H * u);
-                    g.round(r, 4.0 * u, HOVER, 1.0);
+                    g.round(r, 4.0 * u, HOVER(), 1.0);
                     if keyboard && lv + 1 == n {
-                        g.round_line(r, 4.0 * u, ACCENT, 1.0, 1.0 * u);
+                        g.round_line(r, 4.0 * u, ACCENT(), 1.0, 1.0 * u);
                     }
                 }
                 if it.checked {
-                    g.label("\u{E73E}", rect(0.0, top, CHECK_W * u, ROW_H * u), ACCENT, alpha, Font::new(12.0 * u).icons().center());
+                    g.label("\u{E73E}", rect(0.0, top, CHECK_W * u, ROW_H * u), ACCENT(), alpha, Font::new(12.0 * u).icons().center());
                 }
                 let right = w - RIGHT * u;
                 // Der Text reicht bis zum eigenen Kürzel der Zeile (nicht bis zur ganzen Spalte).
                 let text_w = (right - l.keys[i] - GAP * u - CHECK_W * u).max(0.0);
-                g.label(&it.text, rect(CHECK_W * u, top, text_w, ROW_H * u), TEXT, alpha, label);
+                g.label(&it.text, rect(CHECK_W * u, top, text_w, ROW_H * u), TEXT(), alpha, label);
                 if !it.sub.is_empty() {
-                    g.label("\u{E76C}", rect(right - l.key_w, top, l.key_w, ROW_H * u), MUTED, alpha, Font::new(10.0 * u).icons().right());
+                    g.label("\u{E76C}", rect(right - l.key_w, top, l.key_w, ROW_H * u), MUTED(), alpha, Font::new(10.0 * u).icons().right());
                 } else if !it.key.is_empty() {
-                    g.label(&it.key, rect(right - l.key_w, top, l.key_w, ROW_H * u), MUTED, alpha, label.right());
+                    g.label(&it.key, rect(right - l.key_w, top, l.key_w, ROW_H * u), MUTED(), alpha, label.right());
                 }
             }
             let _ = g.end();

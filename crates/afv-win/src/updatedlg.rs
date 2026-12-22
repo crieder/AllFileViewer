@@ -28,9 +28,16 @@ const FOOT: f32 = 64.0;
 /// Ohne Wahl wird nach so vielen Sekunden installiert (Owner 2026.12.22).
 const COUNTDOWN: u64 = 60;
 const TIMER_TICK: usize = 1;
-const CHIP: Rgb = hex(0x1c2552);
+/// Fläche der Versions-Chips.
+fn chip() -> Rgb {
+    hex(if is_light() { 0xeef0f8 } else { 0x1c2552 })
+}
 /// Punktfarben der Gruppen (aus den Lamellen des Logos): Neu, Verbessert, Behoben.
-const DOTS: [Rgb; 3] = [hex(0x3ddc84), hex(0x22c3e6), hex(0xff9a3c)];
+/// Hell abgedunkelt, damit die Punkte auf Weiß sichtbar bleiben.
+fn dot(i: usize) -> Rgb {
+    hex(if is_light() { [0x1fa85f, 0x1597b5, 0xe07a1f][i] } else { [0x3ddc84, 0x22c3e6, 0xff9a3c][i] })
+}
+
 
 thread_local! {
     /// Kopfband (Ziehen) und Schließknopf in Client-Pixeln, für WM_NCHITTEST.
@@ -247,7 +254,7 @@ impl Dlg {
                 }
                 Row::Group(..) => (10.0 * u, 16.0 * u),
                 Row::Point(a, b) => {
-                    let h = self.gpu.rich(a, b, rect(0.0, 0.0, text_w - 16.0 * u, 0.0), (TEXT, MUTED), 14.0 * u, 20.0 * u, 2, false);
+                    let h = self.gpu.rich(a, b, rect(0.0, 0.0, text_w - 16.0 * u, 0.0), (TEXT(), MUTED()), 14.0 * u, 20.0 * u, 2, false);
                     (4.0 * u, h + 4.0 * u)
                 }
                 Row::Text(s) => {
@@ -267,17 +274,17 @@ impl Dlg {
         let u = self.u;
         let (ww, h) = (W * u, self.h);
         let g = &mut self.gpu;
-        g.begin(BG);
+        g.begin(BG());
         // Kopfband mit Verlauf, Logo, Titel und Schließknopf.
-        g.vgradient(rect(0.0, 0.0, ww, HEAD * u), &[(0.0, hex(0x18215a), 1.0), (1.0, BG, 1.0)]);
+        g.vgradient(rect(0.0, 0.0, ww, HEAD * u), &[(0.0, hex(0x18215a), 1.0), (1.0, hex(0x080d22), 1.0)]);
         g.logo(52.0 * u, 52.0 * u, 56.0 / 232.0 * u, 1.0, true);
-        g.label(self.t.title, rect(96.0 * u, 27.0 * u, ww - 150.0 * u, 28.0 * u), TEXT, 1.0, Font::new(20.0 * u).bold());
-        g.label(self.t.sub, rect(96.0 * u, 57.0 * u, ww - 120.0 * u, 20.0 * u), MUTED, 1.0, Font::new(14.0 * u));
+        g.label(self.t.title, rect(96.0 * u, 27.0 * u, ww - 150.0 * u, 28.0 * u), hex(0xeef1ff), 1.0, Font::new(20.0 * u).bold());
+        g.label(self.t.sub, rect(96.0 * u, 57.0 * u, ww - 120.0 * u, 20.0 * u), hex(0xa9b0d6), 1.0, Font::new(14.0 * u));
         let (cx, cy, cs) = (ww - 40.0 * u, 8.0 * u, 32.0 * u);
         if self.hot == Some(Hot::Close) {
-            g.round(rect(cx, cy, cs, cs), 4.0 * u, HOVER, 1.0);
+            g.round(rect(cx, cy, cs, cs), 4.0 * u, hex(0x2a2f4a), 1.0);
         }
-        g.label("\u{E8BB}", rect(cx, cy, cs, cs), MUTED, 1.0, Font::new(10.0 * u).icons().center());
+        g.label("\u{E8BB}", rect(cx, cy, cs, cs), hex(0xa9b0d6), 1.0, Font::new(10.0 * u).icons().center());
         // Versions-Chips.
         let top = (HEAD + 20.0) * u;
         let mut x = SIDE * u;
@@ -286,21 +293,21 @@ impl Dlg {
             let vw = g.measure(ver, Font::new(14.0 * u).bold(), 0.0).0;
             let cw = 12.0 * u + lw + 8.0 * u + vw + 12.0 * u;
             let r = rect(x, top, cw, 32.0 * u);
-            g.round(r, 16.0 * u, CHIP, 1.0);
-            g.round_line(rect(x + 0.5 * u, top + 0.5 * u, cw - u, 31.0 * u), 15.5 * u, if i == 1 { ACCENT } else { LINE }, 1.0, u);
-            g.label(label, rect(x + 12.0 * u, top, lw, 32.0 * u), MUTED, 1.0, Font::new(12.0 * u));
-            g.label(ver, rect(x + 20.0 * u + lw, top, vw, 32.0 * u), if i == 1 { ACCENT } else { TEXT }, 1.0, Font::new(14.0 * u).bold());
+            g.round(r, 16.0 * u, chip(), 1.0);
+            g.round_line(rect(x + 0.5 * u, top + 0.5 * u, cw - u, 31.0 * u), 15.5 * u, if i == 1 { ACCENT() } else { LINE() }, 1.0, u);
+            g.label(label, rect(x + 12.0 * u, top, lw, 32.0 * u), MUTED(), 1.0, Font::new(12.0 * u));
+            g.label(ver, rect(x + 20.0 * u + lw, top, vw, 32.0 * u), if i == 1 { ACCENT() } else { TEXT() }, 1.0, Font::new(14.0 * u).bold());
             x += cw;
             if i == 0 {
-                g.label("\u{2192}", rect(x + 12.0 * u, top, 16.0 * u, 32.0 * u), MUTED, 1.0, Font::new(16.0 * u).center());
+                g.label("\u{2192}", rect(x + 12.0 * u, top, 16.0 * u, 32.0 * u), MUTED(), 1.0, Font::new(16.0 * u).center());
                 x += 40.0 * u;
             }
         }
         let left = self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64;
-        g.label(&self.t.sentence.replace("{}", &left.to_string()), rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED, 1.0, Font::new(14.0 * u));
+        g.label(&self.t.sentence.replace("{}", &left.to_string()), rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED(), 1.0, Font::new(14.0 * u));
         // Liste.
         if !self.rows.is_empty() {
-            g.fill(rect(SIDE * u, self.list_top - 17.0 * u, ww - 2.0 * SIDE * u, u), LINE, 1.0);
+            g.fill(rect(SIDE * u, self.list_top - 17.0 * u, ww - 2.0 * SIDE * u, u), LINE(), 1.0);
             let (lt, view, text_w) = (self.list_top, self.view, ww - 2.0 * SIDE * u);
             g.clip(rect(0.0, lt, ww, view));
             for (row, ry, rh) in &self.rows {
@@ -310,16 +317,16 @@ impl Dlg {
                 }
                 let left = SIDE * u;
                 match row {
-                    Row::Heading(s) => g.label(s, rect(left, y, text_w, *rh), TEXT, 1.0, Font::new(14.0 * u).bold()),
-                    Row::Version(s) => g.label(s, rect(left, y, text_w, *rh), MUTED, 1.0, Font::new(12.0 * u).bold()),
+                    Row::Heading(s) => g.label(s, rect(left, y, text_w, *rh), TEXT(), 1.0, Font::new(14.0 * u).bold()),
+                    Row::Version(s) => g.label(s, rect(left, y, text_w, *rh), MUTED(), 1.0, Font::new(12.0 * u).bold()),
                     Row::Group(i, s) => {
-                        g.round(rect(left, y + 4.0 * u, 8.0 * u, 8.0 * u), 4.0 * u, DOTS[*i], 1.0);
-                        g.label(s, rect(left + 16.0 * u, y, text_w - 16.0 * u, *rh), MUTED, 1.0, Font::new(12.0 * u).bold());
+                        g.round(rect(left, y + 4.0 * u, 8.0 * u, 8.0 * u), 4.0 * u, dot(*i), 1.0);
+                        g.label(s, rect(left + 16.0 * u, y, text_w - 16.0 * u, *rh), MUTED(), 1.0, Font::new(12.0 * u).bold());
                     }
                     Row::Point(a, b) => {
-                        g.rich(a, b, rect(left + 16.0 * u, y + 2.0 * u, text_w - 16.0 * u, *rh), (TEXT, MUTED), 14.0 * u, 20.0 * u, 2, true);
+                        g.rich(a, b, rect(left + 16.0 * u, y + 2.0 * u, text_w - 16.0 * u, *rh), (TEXT(), MUTED()), 14.0 * u, 20.0 * u, 2, true);
                     }
-                    Row::Text(s) => g.label(s, rect(left, y, text_w, *rh), MUTED, 1.0, Font::new(14.0 * u).wrap()),
+                    Row::Text(s) => g.label(s, rect(left, y, text_w, *rh), MUTED(), 1.0, Font::new(14.0 * u).wrap()),
                 }
             }
             g.unclip();
@@ -327,16 +334,16 @@ impl Dlg {
             if max > 0.0 {
                 let thumb = (view * view / self.content).max(24.0 * u);
                 let ty = lt + (view - thumb) * self.scroll / max;
-                g.round(rect(ww - 16.0 * u, ty, 4.0 * u, thumb), 2.0 * u, LINE, 1.0);
+                g.round(rect(ww - 16.0 * u, ty, 4.0 * u, thumb), 2.0 * u, LINE(), 1.0);
                 if self.scroll < max - 0.5 {
-                    g.vgradient(rect(0.0, lt + view - 32.0 * u, ww - 20.0 * u, 32.0 * u), &[(0.0, BG, 0.0), (1.0, BG, 1.0)]);
+                    g.vgradient(rect(0.0, lt + view - 32.0 * u, ww - 20.0 * u, 32.0 * u), &[(0.0, BG(), 0.0), (1.0, hex(0x080d22), 1.0)]);
                 }
             }
         }
         // Fußleiste mit Knöpfen.
         let ft = h - FOOT * u;
-        g.fill(rect(0.0, ft, ww, FOOT * u), SURFACE, 1.0);
-        g.fill(rect(0.0, ft, ww, u), LINE, 1.0);
+        g.fill(rect(0.0, ft, ww, FOOT * u), SURFACE(), 1.0);
+        g.fill(rect(0.0, ft, ww, u), LINE(), 1.0);
         let _ = g;
         let buttons = self.buttons();
         let g = &mut self.gpu;
@@ -344,21 +351,21 @@ impl Dlg {
             let r = b;
             let hot = self.hot == Some(which);
             if which == Hot::Now {
-                let c = if hot { Rgb(ACCENT.0 + (1.0 - ACCENT.0) * 0.08, ACCENT.1 + (1.0 - ACCENT.1) * 0.08, ACCENT.2 + (1.0 - ACCENT.2) * 0.08) } else { ACCENT };
+                let c = if hot { Rgb(ACCENT().0 + (1.0 - ACCENT().0) * 0.08, ACCENT().1 + (1.0 - ACCENT().1) * 0.08, ACCENT().2 + (1.0 - ACCENT().2) * 0.08) } else { ACCENT() };
                 g.round(r, 4.0 * u, c, 1.0);
-                g.label(self.t.now, r, ON_ACCENT, 1.0, Font::new(14.0 * u).bold().center());
+                g.label(self.t.now, r, ON_ACCENT(), 1.0, Font::new(14.0 * u).bold().center());
             } else {
                 if hot {
-                    g.round(r, 4.0 * u, HOVER, 1.0);
+                    g.round(r, 4.0 * u, HOVER(), 1.0);
                 }
-                g.round_line(rect(b.left + 0.5 * u, b.top + 0.5 * u, b.right - b.left - u, b.bottom - b.top - u), 4.0 * u, LINE, 1.0, u);
-                g.label(self.t.later, r, TEXT, 1.0, Font::new(14.0 * u).center());
+                g.round_line(rect(b.left + 0.5 * u, b.top + 0.5 * u, b.right - b.left - u, b.bottom - b.top - u), 4.0 * u, LINE(), 1.0, u);
+                g.label(self.t.later, r, TEXT(), 1.0, Font::new(14.0 * u).center());
             }
             if self.focus == which {
-                g.round_line(rect(b.left - 3.0 * u, b.top - 3.0 * u, b.right - b.left + 6.0 * u, b.bottom - b.top + 6.0 * u), 6.0 * u, ACCENT, 1.0, 2.0 * u);
+                g.round_line(rect(b.left - 3.0 * u, b.top - 3.0 * u, b.right - b.left + 6.0 * u, b.bottom - b.top + 6.0 * u), 6.0 * u, ACCENT(), 1.0, 2.0 * u);
             }
         }
-        g.outline(rect(0.5, 0.5, ww - 1.0, h - 1.0), LINE, 1.0);
+        g.outline(rect(0.5, 0.5, ww - 1.0, h - 1.0), LINE(), 1.0);
         let _ = g.end();
     }
 }
@@ -390,7 +397,7 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
     unsafe {
         let round: u32 = 2;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&round as *const u32).cast(), 4);
-        let line: u32 = 0x005c_3f3a;
+        let line: u32 = line_colorref();
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&line as *const u32).cast(), 4);
     }
     let Ok(gpu) = Gpu::for_window(None, hwnd, 1, 1) else {

@@ -120,6 +120,18 @@ impl PreviewHost {
         }
     }
 
+    /// Ein- oder ausblenden (ausgeblendet bleibt die geladene Datei im Zwischenspeicher).
+    pub fn show(&mut self, on: bool) {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNA, ShowWindow};
+        unsafe {
+            let _ = ShowWindow(self.child, if on { SW_SHOWNA } else { SW_HIDE });
+        }
+        if on {
+            // Beim Wiederzeigen sicher an die aktuelle Fläche anpassen.
+            self.rect = RECT::default();
+        }
+    }
+
     /// Bereich ändern (Fenstergröße, Dateiinformationen, Filmstreifen).
     pub fn place(&mut self, r: RECT) {
         if r == self.rect {

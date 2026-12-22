@@ -112,12 +112,12 @@ impl App {
         let u = self.ui();
         let y = self.view_h();
         let w = self.view_w();
-        gpu.fill(rect(0.0, y, w, h), SURFACE, 1.0);
+        gpu.fill(rect(0.0, y, w, h), SURFACE(), 1.0);
         let pad = 6.0 * u;
         let all_w = 150.0 * u;
         let all = [w - all_w - pad, y + pad, all_w, h - 2.0 * pad];
-        gpu.fill(rect(all[0], all[1], all[2], all[3]), ACCENT, 1.0);
-        gpu.text("Alle speichern …", rect(all[0], all[1], all[2], all[3]), ON_ACCENT);
+        gpu.fill(rect(all[0], all[1], all[2], all[3]), ACCENT(), 1.0);
+        gpu.text("Alle speichern …", rect(all[0], all[1], all[2], all[3]), ON_ACCENT());
         self.mail_hits.push((MailHit::SaveAll, all));
         let Some(m) = self.mail_doc() else { return };
         let items: Vec<(usize, String)> = m
@@ -136,19 +136,19 @@ impl App {
             // Kein Platz mehr: „+N“ öffnet den ersten nicht gezeigten Anhang (dort blättern ←/→).
             if x + chip_w > avail && rest > 0 {
                 let r = [x, y + pad, (avail - x).max(48.0 * u), h - 2.0 * pad];
-                gpu.outline(rect(r[0], r[1], r[2], r[3]), ACCENT, 1.0 * u);
-                gpu.text(&format!("+{rest}"), rect(r[0], r[1], r[2], r[3]), TEXT);
+                gpu.outline(rect(r[0], r[1], r[2], r[3]), ACCENT(), 1.0 * u);
+                gpu.text(&format!("+{rest}"), rect(r[0], r[1], r[2], r[3]), TEXT());
                 hits.push((MailHit::Open(*i), r));
                 break;
             }
             let r = [x, y + pad, chip_w - save_w, h - 2.0 * pad];
             let s = [x + chip_w - save_w, y + pad, save_w, h - 2.0 * pad];
-            gpu.outline(rect(x, y + pad, chip_w, h - 2.0 * pad), ACCENT, 1.0 * u);
+            gpu.outline(rect(x, y + pad, chip_w, h - 2.0 * pad), ACCENT(), 1.0 * u);
             // Etwa 8,5 px je Zeichen bei 15 px Segoe UI (Ziffern breiter); zu lange Namen in der Mitte kürzen.
             let max = ((r[2] - 12.0 * u) / (8.5 * u)) as usize;
-            gpu.text(&shorten(label, max), rect(r[0], r[1], r[2], r[3]), TEXT);
-            gpu.fill(rect(s[0], s[1], 1.0 * u, s[3]), ACCENT, 0.6);
-            gpu.text("⤓", rect(s[0], s[1], s[2], s[3]), TEXT);
+            gpu.text(&shorten(label, max), rect(r[0], r[1], r[2], r[3]), TEXT());
+            gpu.fill(rect(s[0], s[1], 1.0 * u, s[3]), ACCENT(), 0.6);
+            gpu.text("⤓", rect(s[0], s[1], s[2], s[3]), TEXT());
             hits.push((MailHit::Open(*i), r));
             hits.push((MailHit::Save(*i), s));
             x += chip_w + pad;
