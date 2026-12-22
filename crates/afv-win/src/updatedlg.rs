@@ -1,7 +1,8 @@
 //! Update-Dialog (Design 1.9.2): eigenes dunkles Fenster mit Kopfband und Logo, Versions-Chips
 //! „Installiert → Neu“, gegliederter Liste „Was ist neu“ (Neu, Verbessert, Behoben) und Fußleiste mit
 //! „Beim nächsten Mal“ und „Jetzt installieren“. Modal wie ein Dialog: `show` kehrt erst nach der Wahl
-//! zurück. Zeichnet mit Direct2D wie Menü und Hilfe.
+//! zurück. Ohne Wahl startet die Installation nach 60 s von selbst. Zeichnet mit Direct2D wie Menü
+//! und Hilfe.
 
 use std::cell::Cell;
 
@@ -24,6 +25,9 @@ const HEAD: f32 = 104.0;
 const SIDE: f32 = 24.0;
 const LIST_MAX: f32 = 264.0;
 const FOOT: f32 = 64.0;
+/// Ohne Wahl wird nach so vielen Sekunden installiert (Owner 2026.12.22).
+const COUNTDOWN: u64 = 60;
+const TIMER_TICK: usize = 1;
 const CHIP: Rgb = hex(0x1c2552);
 /// Punktfarben der Gruppen (aus den Lamellen des Logos): Neu, Verbessert, Behoben.
 const DOTS: [Rgb; 3] = [hex(0x3ddc84), hex(0x22c3e6), hex(0xff9a3c)];
@@ -102,6 +106,7 @@ struct Texts {
     sub: &'static str,
     old: &'static str,
     new: &'static str,
+    /// Satz mit Countdown; `{}` = verbleibende Sekunden.
     sentence: &'static str,
     later: &'static str,
     now: &'static str,
@@ -112,7 +117,7 @@ const DE: Texts = Texts {
     sub: "AllFileViewer wurde geladen und geprüft.",
     old: "Installiert",
     new: "Neu",
-    sentence: "Die Installation dauert nur einen Moment.",
+    sentence: "Die Installation dauert nur einen Moment und startet automatisch in {} s.",
     later: "Beim nächsten Mal",
     now: "Jetzt installieren",
 };
@@ -121,7 +126,7 @@ const EN: Texts = Texts {
     sub: "AllFileViewer has been downloaded and verified.",
     old: "Installed",
     new: "New",
-    sentence: "Installing takes just a moment.",
+    sentence: "Installing takes just a moment and starts automatically in {} s.",
     later: "Next time",
     now: "Install now",
 };
@@ -177,9 +182,15 @@ struct Dlg {
     hot: Option<Hot>,
     focus: Hot,
     h: f32,
+    deadline: std::time::Instant,
 }
 
 impl Dlg {
+    /// Verbleibende Sekunden bis zur automatischen Installation.
+    fn left(&self) -> u64 {
+        self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64
+    }
+
     fn foot_top(&self) -> f32 {
         self.h - FOOT * self.u
     }
@@ -285,7 +296,8 @@ impl Dlg {
                 x += 40.0 * u;
             }
         }
-        g.label(self.t.sentence, rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED, 1.0, Font::new(14.0 * u));
+        let left = self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64;
+        g.label(&self.t.sentence.replace("{}", &left.to_string()), rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED, 1.0, Font::new(14.0 * u));
         // Liste.
         if !self.rows.is_empty() {
             g.fill(rect(SIDE * u, self.list_top - 17.0 * u, ww - 2.0 * SIDE * u, u), LINE, 1.0);
@@ -402,6 +414,7 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
         hot: None,
         focus: Hot::Now,
         h: 0.0,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN),
     };
     d.layout(rows(r, de));
     // Höhe: Kopf, Chips, Satz, (Trenner und Liste), Fußleiste.
@@ -434,6 +447,9 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
         let _ = SetWindowPos(hwnd, None, x, y, wi, hi, SWP_NOZORDER | SWP_SHOWWINDOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
+        d.deadline = std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN);
+        let _ = SetTimer(Some(hwnd), TIMER_TICK, 250, None);
+        let mut shown = d.left();
         d.render();
         let mut pressed: Option<Hot> = None;
         let mut msg = MSG::default();
@@ -474,6 +490,14 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
                     pressed = None;
                     changed = false;
                 }
+                WM_TIMER if mine && msg.wParam.0 == TIMER_TICK => {
+                    let left = d.left();
+                    if left == 0 {
+                        break true;
+                    }
+                    changed = left != shown;
+                    shown = left;
+                }
                 WM_MOUSEWHEEL => {
                     let delta = ((msg.wParam.0 >> 16) & 0xffff) as i16 as f32;
                     d.scroll_by(-delta / 120.0 * 48.0 * u);
@@ -504,6 +528,7 @@ pub fn show(owner: HWND, r: &Release) -> Option<bool> {
                 d.render();
             }
         };
+        let _ = KillTimer(Some(hwnd), TIMER_TICK);
         let _ = ReleaseCapture();
         let _ = EnableWindow(owner, owner_on);
         let _ = DestroyWindow(d.hwnd);
