@@ -148,8 +148,9 @@ fn utf16_guess(bytes: &[u8]) -> Option<bool> {
     }
 }
 
-/// Keine Textdatei: NUL-Bytes oder viele Steuerzeichen am Anfang (verschlüsselte oder gepackte
-/// Daten, auch mit Textendung wie .cfg). Dateien mit BOM und UTF-16 ohne BOM sind Text.
+/// Keine Textdatei: mehrere NUL-Bytes oder viele Steuerzeichen am Anfang (verschlüsselte oder
+/// gepackte Daten, auch mit Textendung wie .cfg). Dateien mit BOM und UTF-16 ohne BOM sind Text,
+/// ebenso ein einzelnes verirrtes NUL und farbige Protokolle (ESC-Folgen).
 pub fn is_binary(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(8192)];
     if head.is_empty() || head.starts_with(&[0xEF, 0xBB, 0xBF]) || head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
@@ -158,8 +159,9 @@ pub fn is_binary(bytes: &[u8]) -> bool {
     if utf16_guess(head).is_some() {
         return false;
     }
-    let ctrl = head.iter().filter(|&&b| b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0C | 0x1A)).count();
-    head.contains(&0) || ctrl * 20 > head.len()
+    let nul = head.iter().filter(|&&b| b == 0).count();
+    let ctrl = head.iter().filter(|&&b| b < 0x20 && !matches!(b, b'\t' | b'\n' | b'\r' | 0x0C | 0x1A | 0x1B)).count();
+    nul > 1 + head.len() / 1000 || ctrl * 20 > head.len()
 }
 
 /// So viel einer Binärdatei zeigt die Hexansicht.
@@ -185,7 +187,12 @@ pub fn hexdump(bytes: &[u8], total: u64) -> RichText {
                 t.push(' ');
             }
             match chunk.get(k) {
-                Some(b) => t.push_str(&format!("{b:02X} ")),
+                Some(&b) => {
+                    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                    t.push(HEX[(b >> 4) as usize] as char);
+                    t.push(HEX[(b & 15) as usize] as char);
+                    t.push(' ');
+                }
                 None => t.push_str("   "),
             }
         }
@@ -688,6 +695,11 @@ mod tests {
         assert!(!is_binary(&[b'a', 0, b'b', 0, b'c', 0, b'd', 0]));
         assert!(!is_binary(b"\xEF\xBB\xBFgr\xC3\xBC\xC3\x9F"));
         assert!(is_binary(&[0x1f, 0x8b, 0x08, 0x00, 0x12, 0x34, 0x00, 0x03]));
+        // einzelnes NUL in einem Protokoll, farbige Ausgabe: Text
+        let mut log = b"2026-12-22 INFO Start\n".repeat(40);
+        log[100] = 0;
+        assert!(!is_binary(&log));
+        assert!(!is_binary(&b"\x1b[32mOK\x1b[0m Test\n".repeat(50)));
         let h = hexdump(b"ABC\x00\x01", 5);
         assert_eq!(h.paras.len(), 2);
         assert!(h.paras[1].text.starts_with("00000000  41 42 43 00 01 "));

@@ -26,7 +26,10 @@ if (-not (Test-Path $stamp) -or (Get-Content $stamp) -ne $PdfiumTag) {
 # Fremde Crates betrifft das nicht, cargo deckelt ihre Lints.
 $env:RUSTFLAGS = '-D warnings'
 # cargo schreibt Fortschritt nach stderr; über cmd aufrufen, sonst bricht PowerShell 5 bei 'Stop' ab.
-if (-not $SkipTests) { cmd /c "cargo test -p afv-core --release 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+if (-not $SkipTests) {
+    cmd /c "cargo test -p afv-core --release 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    cmd /c "cargo test -p afv-win --release 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
 cmd /c "cargo build -p afv-win --release 2>&1"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 # Eigener Aufruf: sonst schaltet cargo die Features step/ifc von afv-core auch für den Viewer ein.

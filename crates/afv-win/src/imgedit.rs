@@ -142,8 +142,16 @@ pub fn encode(src: &Path, out_ext: &str, e: &Edit) -> Result<Vec<u8>, String> {
         let mut pf = source.GetPixelFormat().map_err(err)?;
         let wanted = pf;
         fe.SetPixelFormat(&mut pf).map_err(err)?;
-        // Der Encoder kann das Format nicht: auf sein Format umrechnen (indizierte übernimmt WriteSource).
-        if pf != wanted && pf != GUID_WICPixelFormat8bppIndexed {
+        // Indiziert (GIF) aus Vollfarbe: Palette aus dem Bild (256 Farben) und mit Fehlerverteilung umrechnen.
+        if pf == GUID_WICPixelFormat8bppIndexed && wanted != pf {
+            let pal = f.CreatePalette().map_err(err)?;
+            pal.InitializeFromBitmap(&source, 256, false).map_err(err)?;
+            fe.SetPalette(&pal).map_err(err)?;
+            let conv = f.CreateFormatConverter().map_err(err)?;
+            conv.Initialize(&source, &pf, WICBitmapDitherTypeErrorDiffusion, &pal, 0.0, WICBitmapPaletteTypeCustom).map_err(err)?;
+            source = conv.cast().map_err(err)?;
+        } else if pf != wanted {
+            // Der Encoder kann das Format nicht: auf sein Format umrechnen.
             let conv = f.CreateFormatConverter().map_err(err)?;
             conv.Initialize(&source, &pf, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).map_err(err)?;
             source = conv.cast().map_err(err)?;

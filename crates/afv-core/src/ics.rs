@@ -173,7 +173,13 @@ pub fn parse(text: &str) -> (Option<String>, Vec<Item>) {
                         it.title = unescape(v);
                         continue;
                     }
-                    "DTSTART" => ("Beginn", date(&l)),
+                    "DTSTART" => {
+                        // Ganztägig nur bei reinem Datum (nicht, wenn der Wert unlesbar ist).
+                        if l.param("VALUE").is_some_and(|p| p.eq_ignore_ascii_case("DATE")) || (v.len() == 8 && v.bytes().all(|b| b.is_ascii_digit())) {
+                            it.fields.push(("Ganztägig", "ja".into()));
+                        }
+                        ("Beginn", date(&l))
+                    }
                     "DTEND" => ("Ende", date(&l)),
                     "DUE" => ("Fällig", date(&l)),
                     "DURATION" => ("Dauer", v.to_string()),
@@ -201,11 +207,10 @@ pub fn parse(text: &str) -> (Option<String>, Vec<Item>) {
             }
         }
     }
-    // Ganztägig: Beginn ohne Uhrzeit.
-    for it in &mut items {
-        if it.fields.iter().any(|(k, v)| *k == "Beginn" && !v.contains(':')) {
-            it.fields.insert(it.fields.iter().position(|(k, _)| *k == "Beginn").map_or(0, |i| i + 1), ("Ganztägig", "ja".into()));
-        }
+    // Eintrag ohne END am Dateiende (abgeschnittene Datei): trotzdem zeigen.
+    if let Some(mut it) = cur {
+        it.fields.sort_by_key(|(k, _)| ORDER.iter().position(|o| o == k));
+        items.push(it);
     }
     (name, items)
 }
@@ -287,6 +292,17 @@ BEGIN:VEVENT\r\nSUMMARY:Feiertag\r\nDTSTART;VALUE=DATE:20261225\r\nEND:VEVENT\r\
         let h = &items[1];
         assert!(h.fields.contains(&("Beginn", "25.12.2026".into())));
         assert!(h.fields.contains(&("Ganztägig", "ja".into())));
+    }
+
+    #[test]
+    fn odd_files() {
+        // unlesbarer Beginn: nicht ganztägig; fehlendes END: Termin trotzdem da
+        let (_, items) = parse("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Kaputt\r\nDTSTART:morgen\r\n");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Kaputt");
+        assert!(!items[0].fields.iter().any(|(k, _)| *k == "Ganztägig"));
+        let (_, items) = parse("BEGIN:VEVENT\r\nDTSTART:20261225\r\nEND:VEVENT\r\n");
+        assert!(items[0].fields.contains(&("Ganztägig", "ja".into())));
     }
 
     #[test]

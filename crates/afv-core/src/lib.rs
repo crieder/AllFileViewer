@@ -44,6 +44,7 @@ pub fn take_setup_error() -> Option<String> {
 }
 
 pub mod update;
+pub mod usage;
 
 pub mod archive;
 pub mod cad;

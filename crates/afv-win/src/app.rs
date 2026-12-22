@@ -110,6 +110,8 @@ pub struct App {
     vh: f32,
 
     files: Vec<PathBuf>,
+    /// Dateigrößen aus der Ordnerliste (Vorladen ohne Dateizugriff im UI-Thread)
+    sizes: std::collections::HashMap<PathBuf, u64>,
     folder_for: Option<PathBuf>,
     index: usize,
     docs: Vec<Doc>,
@@ -176,6 +178,8 @@ pub struct App {
     update: Option<(afv_core::update::Release, PathBuf)>,
     /// Update-Suche wartet, bis nach dem Start alles geladen ist (siehe `update_idle`).
     update_due: bool,
+    /// Nutzungsstatistik heute noch zu senden (wartet wie die Update-Suche auf Ruhe)
+    usage_due: bool,
     /// Letzte Update-Prüfung beim Öffnen einer Datei (höchstens einmal je Intervall).
     update_checked: Option<Instant>,
     /// Zeitpunkt der letzten Ausgabe der Dekoder (Ruhe = alles geladen).
@@ -233,6 +237,7 @@ impl App {
             vw: screen.0 as f32,
             vh: screen.1 as f32,
             files: Vec::new(),
+            sizes: Default::default(),
             folder_for: None,
             index: 0,
             docs: Vec::new(),
@@ -277,6 +282,7 @@ impl App {
             start_last: None,
             update: None,
             update_due: false,
+            usage_due: false,
             update_checked: None,
             last_output: Instant::now(),
             install_on_exit: None,
@@ -368,7 +374,7 @@ impl App {
         self.update_title();
         self.save_state(true);
         // Läuft das Fenster lange, sucht es beim Öffnen einer Datei wieder nach Updates (wenn fällig).
-        if self.update.is_none() && !self.update_due && self.update_checked.is_none_or(|t| t.elapsed() >= crate::update::INTERVAL) {
+        if self.update.is_none() && !self.update_due && !self.usage_due && self.update_checked.is_none_or(|t| t.elapsed() >= crate::update::INTERVAL) {
             self.update_checked = Some(Instant::now());
             self.check_update();
         }
@@ -382,8 +388,8 @@ impl App {
         self.folder_for = Some(anchor.clone());
         let sink = self.sink.clone();
         let _ = std::thread::Builder::new().name("folder".into()).spawn(move || {
-            let files = shell::folder_files(&anchor);
-            sink.send(Output::Folder { anchor, files });
+            let (files, sizes) = shell::folder_files(&anchor);
+            sink.send(Output::Folder { anchor, files, sizes });
         });
     }
 
@@ -451,7 +457,9 @@ impl App {
             for j in [i + 1, i.wrapping_sub(1), i + 2, i.wrapping_sub(2)] {
                 let Some(p) = self.files.get(j).cloned() else { continue };
                 let loaded = self.docs.iter().any(|d| shell::same_file(&d.path, &p));
-                if loaded || std::fs::metadata(&p).is_ok_and(|m| m.len() <= PRELOAD_MAX_BYTES) {
+                // Größe aus der Ordnerliste; nur später hinzugekommene Dateien fragen das Dateisystem.
+                let size = || self.sizes.get(&p).copied().or_else(|| std::fs::metadata(&p).ok().map(|m| m.len()));
+                if loaded || size().is_some_and(|n| n <= PRELOAD_MAX_BYTES) {
                     keep.push(self.ensure_doc(&p));
                 }
             }
@@ -702,12 +710,13 @@ impl App {
                 d.error = Some(error);
                 self.dirty |= self.is_shown(doc);
             }
-            Output::Folder { anchor, files } => {
+            Output::Folder { anchor, files, sizes } => {
                 if !self.folder_for.as_ref().is_some_and(|f| shell::same_file(f, &anchor)) {
                     return;
                 }
                 let cur = self.cur().map(|d| d.path.clone());
                 self.files = files;
+                self.sizes = sizes;
                 self.index = cur
                     .and_then(|c| self.files.iter().position(|p| shell::same_file(p, &c)))
                     .unwrap_or(0);

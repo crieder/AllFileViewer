@@ -307,6 +307,7 @@ pub fn unregister() {
 /// Registrierung, Programmordner und Daten (Position, Zielordner) entfernen.
 fn uninstall() -> Result<(), String> {
     crate::instance::close_running();
+    crate::usage::forget();
     unregister();
     let _ = std::fs::remove_dir_all(crate::shell::data_dir());
     // Die laufende Exe kann sich nicht selbst löschen: das übernimmt cmd, kurz nach dem Ende.

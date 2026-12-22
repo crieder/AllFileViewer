@@ -46,7 +46,7 @@ pub enum Output {
     /// Markierter Text zum Kopieren.
     CopyText { doc: DocId, text: String },
     /// Ordnerinhalt sortiert, für die Datei `anchor`.
-    Folder { anchor: PathBuf, files: Vec<PathBuf> },
+    Folder { anchor: PathBuf, files: Vec<PathBuf>, sizes: std::collections::HashMap<PathBuf, u64> },
     /// 3D-Modell gelesen: je Ecke Position und Normale (6 × f32), normiert.
     Model { doc: DocId, verts: Vec<f32> },
     /// Inhalt hat sich geändert (Wellenform wächst): Seiten neu anfordern.

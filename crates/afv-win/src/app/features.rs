@@ -105,27 +105,39 @@ impl App {
         self.cur().map(|d| d.path.clone())
     }
 
-    /// Nach dem Start: Ist eine Update-Suche fällig, wartet sie, bis alles geladen ist.
+    /// Nach dem Start: Sind Update-Suche oder Nutzungsstatistik fällig, warten sie, bis alles geladen ist.
     pub(crate) fn check_update(&mut self) {
-        if crate::update::due() {
-            self.update_due = true;
+        self.update_due |= crate::update::due();
+        self.usage_due |= crate::usage::due();
+        if self.update_due || self.usage_due {
             unsafe {
                 SetTimer(Some(self.hwnd), TIMER_UPDATE, 1000, None);
             }
         }
     }
 
+    /// Erster Start: einmal auf die Nutzungsstatistik hinweisen.
+    pub(crate) fn usage_hint(&mut self) {
+        if crate::usage::take_hint() {
+            self.show_toast(crate::usage::HINT_TEXT.into(), false, ERROR_TIME);
+        }
+    }
+
     /// Sekundentakt nach dem Start: Erst wenn die Dekoder eine Weile ruhen und nichts mehr
     /// gezeichnet werden muss, startet die Suche (sie stört dann das Öffnen nicht).
     pub(super) fn update_idle(&mut self) {
-        if !self.update_due || self.last_output.elapsed() < std::time::Duration::from_millis(1500) || self.needs_frame() {
+        if !(self.update_due || self.usage_due) || self.last_output.elapsed() < std::time::Duration::from_millis(1500) || self.needs_frame() {
             return;
         }
-        self.update_due = false;
         unsafe {
             let _ = KillTimer(Some(self.hwnd), TIMER_UPDATE);
         }
-        crate::update::check(self.sink.clone(), false);
+        if std::mem::take(&mut self.update_due) {
+            crate::update::check(self.sink.clone(), false);
+        }
+        if std::mem::take(&mut self.usage_due) {
+            crate::usage::report();
+        }
     }
 
     /// Beim Beenden (ESC, X, Alt+F4): geladenes Update jetzt installieren? Nur das letzte offene
