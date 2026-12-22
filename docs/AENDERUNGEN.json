@@ -21,8 +21,8 @@
   {
     "version": "1.9.1",
     "new": [
-      { "de": ["Nutzungsstatistik", "einmal am Tag, ohne Dateinamen und Inhalte"],
-        "en": ["Usage statistics", "once a day, without file names or contents"] }
+      { "de": ["Nutzungsstatistik", "beim Start und alle 3 Stunden, ohne Dateinamen und Inhalte"],
+        "en": ["Usage statistics", "at startup and every 3 hours, no file names or contents"] }
     ],
     "improved": [
       { "de": ["Vorladen", "fragt Dateigrößen nicht mehr einzeln ab"],

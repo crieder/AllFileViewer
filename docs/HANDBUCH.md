@@ -225,7 +225,7 @@ nach Updates.
 - Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllFileViewer`;
   dort liegen auch die Dateisymbole.
 - Einstellungen und die Kennung der Nutzungsstatistik stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
-- Höchstens einmal am Tag sendet AllFileViewer eine Nutzungsstatistik: Programmversion, Art der Installation (Setup oder Portable), Datum, gerundete Laufzeit und eine zufällige Kennung dieser Installation, keine Dateinamen oder Inhalte. Sie lässt sich nicht in den Einstellungen abschalten; widersprechen können Sie mit `allfileviewer.exe --statistik-aus` (wieder an: `--statistik-an`).
+- Beim Start und danach alle drei Stunden sendet AllFileViewer eine Nutzungsstatistik: Programmversion, Art der Installation (Setup oder Portable), Datum, gerundete Laufzeit und eine zufällige Kennung dieser Installation, keine Dateinamen oder Inhalte. Sie lässt sich nicht in den Einstellungen abschalten; widersprechen können Sie mit `allfileviewer.exe --statistik-aus` (wieder an: `--statistik-an`).
 
 ## 8. Hilfe bei Problemen
 
