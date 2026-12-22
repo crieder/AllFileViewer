@@ -32,6 +32,7 @@ mod grid;
 mod help;
 mod mail;
 mod overlay;
+pub(crate) use overlay::edit_colors;
 mod select;
 mod status;
 

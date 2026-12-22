@@ -227,6 +227,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             return LRESULT(0);
         }
         WM_ERASEBKGND => return LRESULT(1),
+        // Eingabefeld der Dateiinformationen dunkel (auch während die App beschäftigt ist).
+        WM_CTLCOLOREDIT => return app::edit_colors(wp),
         _ => {}
     }
     if let Some(r) = frame::handle(hwnd, msg, wp, lp) {

@@ -134,6 +134,8 @@ fn read(path: &Path) -> Vec<Prop> {
             out.push(Prop { key, name, value: String::new(), writable: true, multi: ty & VT_VECTOR.0 != 0 });
         }
     }
+    // Die Felder zum Ausfüllen stehen immer zusammen am Ende (wie im Explorer unter „Beschreibung“).
+    out.sort_by_key(|p| editable.iter().position(|k| *k == p.key).map_or(0, |i| i + 1));
     out
 }
 

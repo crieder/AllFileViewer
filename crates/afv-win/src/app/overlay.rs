@@ -568,7 +568,7 @@ fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32) -> Option<(HWND, win
             WINDOW_EX_STYLE(0),
             w!("EDIT"),
             &HSTRING::from(text),
-            WS_CHILD | WS_VISIBLE | WS_BORDER | WINDOW_STYLE(0x0080), // ES_AUTOHSCROLL
+            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(0x0080), // ES_AUTOHSCROLL
             r[0] as i32,
             r[1] as i32,
             r[2] as i32,
@@ -586,6 +586,21 @@ fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32) -> Option<(HWND, win
         let _ = SetFocus(Some(hwnd));
         Some((hwnd, font))
     }
+}
+
+/// Farben des Eingabefelds (WM_CTLCOLOREDIT): heller Text auf dunklem Grund wie die Leiste.
+pub(crate) fn edit_colors(hdc: WPARAM) -> LRESULT {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::Graphics::Gdi::{CreateSolidBrush, HDC, SetBkColor, SetTextColor};
+    // COLORREF ist 0x00BBGGRR: Grund #2a2f4a (wie die Hervorhebung), Text #eef1ff.
+    static BRUSH: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+    let brush = *BRUSH.get_or_init(|| unsafe { CreateSolidBrush(COLORREF(0x004a_2f2a)) }.0 as isize);
+    let dc = HDC(hdc.0 as *mut _);
+    unsafe {
+        SetTextColor(dc, COLORREF(0x00ff_f1ee));
+        SetBkColor(dc, COLORREF(0x004a_2f2a));
+    }
+    LRESULT(brush)
 }
 
 /// Enter speichert, Esc bricht ab, Fokus weg speichert.
