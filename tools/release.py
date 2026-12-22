@@ -85,7 +85,7 @@ def changes(version):
                 for lang in ("de", "en"):
                     pair = p.get(lang) or p.get("de") or ["", ""]
                     head, rest = (list(pair) + ["", ""])[:2]
-                    if len(head) > 24 or len(rest) > 60 or rest.endswith("."):
+                    if len(head) > 24 or len(rest) > 72 or rest.endswith("."):
                         print(f"::warning::AENDERUNGEN.json {c['version']}: „{head}“ zu lang oder mit Punkt")
         if sum(len(c.get(g, [])) for g in ("new", "improved", "fixed")) > 6:
             print(f"::warning::AENDERUNGEN.json {c['version']}: mehr als 6 Punkte")
