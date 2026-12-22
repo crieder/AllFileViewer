@@ -325,7 +325,11 @@ impl Colorizer {
             for (st, seg) in ranges {
                 let (mut a, b) = (pos, pos + seg.len());
                 pos = b;
-                let color = rgb(st.foreground.r, st.foreground.g, st.foreground.b);
+                let color = match rgb(st.foreground.r, st.foreground.g, st.foreground.b) {
+                    // Türkis aus InspiredGitHub (Zahlen, true/false) hat auf Weiß nur etwa 3,4:1; #0e7490 ~5,4:1.
+                    0x0086b3 => 0x0e7490,
+                    c => c,
+                };
                 if color == self.ink && st.font_style == FontStyle::empty() {
                     continue;
                 }

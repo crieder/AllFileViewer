@@ -973,7 +973,7 @@ impl App {
             _ => None,
         };
         gpu.set_ui_scale(self.ui());
-        gpu.begin(BG());
+        gpu.begin(CANVAS());
         self.start_btns.clear();
         let grid = self.grid_mode();
         let mut grid_seen = (false, false);
@@ -1852,6 +1852,10 @@ fn draw_doc(gpu: &mut Gpu, doc: &Doc, v: &View, video: Option<&Bitmap>) {
             (None, Some(b)) => gpu.draw(&b.bmp, dest, None, true),
             (None, None) if doc.kind.is_paged() => gpu.fill(dest, PAPER_PENDING, 1.0),
             (None, None) => {}
+        }
+        // Hell: weiße Seiten mit feiner Kante vom grauen Canvas absetzen (Bilder ohne Kante).
+        if let Some(edge) = page_edge().filter(|_| video.is_none() && matches!(doc.kind, Kind::Pdf | Kind::Text | Kind::Markdown | Kind::Archive)) {
+            gpu.outline(rect(r.x - 0.5, r.y - 0.5, r.w + 1.0, r.h + 1.0), edge, 1.0);
         }
         if doc.kind == Kind::Image && p == 0 {
             let pre_scale = doc.pages.get(&0).map_or(0.0, |b| b.w as f32 / v.raw_page_size(0).0);

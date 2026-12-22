@@ -121,9 +121,16 @@ pub mod theme {
         LINE = 0x3a3f5c, 0xd9dcea;
         ACCENT = 0x9a86ff, 0x5b45d6;
         ON_ACCENT = 0x0d1430, 0xffffff;
-        WARN = 0xffb547, 0xb86e00;
+        WARN = 0xffb547, 0x9a5b00;
+        /// Fläche hinter Seiten und Bildern; hell grau wie bei Apple Vorschau, damit weiße Seiten abheben.
+        CANVAS = 0x080d22, 0xe9ebf2;
         /// Feine Kanten und Flächen mit wenig Deckkraft (hell auf dunkel, dunkel auf hell).
         EDGE = 0xffffff, 0x0d1430;
+    }
+
+    /// Kante weißer Seiten (Text, Code, PDF) in der hellen Darstellung.
+    pub fn page_edge() -> Option<Rgb> {
+        is_light().then(|| hex(0xd4d8e6))
     }
 
     /// Rahmenfarbe für DWM (COLORREF 0x00BBGGRR) passend zu LINE.

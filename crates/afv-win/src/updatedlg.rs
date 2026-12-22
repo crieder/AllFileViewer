@@ -113,7 +113,7 @@ struct Texts {
     sub: &'static str,
     old: &'static str,
     new: &'static str,
-    /// Satz mit Countdown; `{}` = verbleibende Sekunden.
+    /// Satz unter den Versionen.
     sentence: &'static str,
     later: &'static str,
     now: &'static str,
@@ -124,7 +124,7 @@ const DE: Texts = Texts {
     sub: "AllFileViewer wurde geladen und geprüft.",
     old: "Installiert",
     new: "Neu",
-    sentence: "Die Installation dauert nur einen Moment und startet automatisch in {} s.",
+    sentence: "Die Installation dauert nur einen Moment und startet von selbst.",
     later: "Später",
     now: "Jetzt installieren",
 };
@@ -133,7 +133,7 @@ const EN: Texts = Texts {
     sub: "AllFileViewer has been downloaded and verified.",
     old: "Installed",
     new: "New",
-    sentence: "Installing takes just a moment and starts automatically in {} s.",
+    sentence: "Installing takes just a moment and starts on its own.",
     later: "Later",
     now: "Install now",
 };
@@ -341,8 +341,7 @@ impl Dlg {
             }
         }
         let left = self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64;
-        let sentence = if self.countdown { self.t.sentence.replace("{}", &left.to_string()) } else { self.t.sentence.to_string() };
-        g.label(&sentence, rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED(), 1.0, Font::new(14.0 * u));
+        g.label(self.t.sentence, rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED(), 1.0, Font::new(14.0 * u));
         // Liste.
         if !self.rows.is_empty() {
             g.fill(rect(SIDE * u, self.list_top - 17.0 * u, ww - 2.0 * SIDE * u, u), LINE(), 1.0);
