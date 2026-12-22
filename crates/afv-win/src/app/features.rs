@@ -182,6 +182,8 @@ impl App {
     /// Geladenes Update jetzt installieren (das Setup schließt die Fenster und startet neu).
     pub(super) fn install_now(&mut self, r: &afv_core::update::Release, exe: &Path) {
         self.toast(format!("Version {} wird installiert …", r.version));
+        // Die Stelle in der Datei sichern, bevor das Setup das Programm ersetzt und neu startet.
+        self.save_state(true);
         if let Err(e) = crate::update::run_installer(exe, true) {
             self.toast_error(format!("Update fehlgeschlagen: {e}"));
         }
