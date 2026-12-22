@@ -27,6 +27,8 @@ const OFF: &str = "UsageOff";
 const PENDING: &str = "UsageDelete";
 /// Zeitlimit je Schritt einer Anfrage (Namensauflösung, Verbindung, Senden, Antwort)
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// Pause zwischen zwei Anfragen desselben Laufs (PHP auf dem Webspace verträgt keine Serien)
+const GAP: Duration = Duration::from_secs(10);
 /// So lange wartet das Beenden höchstens auf eine laufende Meldung
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
@@ -113,10 +115,14 @@ pub fn report(owner: HWND) {
         }
     }
     let job = std::thread::Builder::new().name("usage".into()).spawn(move || {
-        if let Some(id) = pending
-            && post("loeschen", &logic::delete_body(&id)) == Some(204)
-        {
-            delete_setting(PENDING);
+        if let Some(id) = pending.as_deref() {
+            if post("loeschen", &logic::delete_body(id)) == Some(204) {
+                delete_setting(PENDING);
+            }
+            // Webspace schonen: nie zwei Anfragen direkt hintereinander.
+            if report.is_some() {
+                std::thread::sleep(GAP);
+            }
         }
         if let Some((id, sent)) = report
             && post("melden", &logic::report_body(&id, afv_core::VERSION, art, sent)) == Some(204)
