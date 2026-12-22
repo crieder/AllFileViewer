@@ -1,20 +1,22 @@
-//! Nutzungsstatistik (Owner über CEO `2026.12.22`, Format wie KLAAS v1, eigener Pfad `/afv/ping/v1`).
+//! Nutzungsstatistik (Owner über CEO `2026.12.22`; Format wie KLAAS v1 mit Produktfeld, Pfad
+//! `/afv/ping/v1` von Webdesign; Texte und Widerspruch nach Recht `recht-afv-nutzungsstatistik.md`).
 //!
 //! - Eigene Zufallskennung (UUID v4, 32 Hex-Zeichen, Kleinbuchstaben), nur dafür erzeugt und nur lokal
 //!   gespeichert; nie in einer Adresse oder einem Protokoll.
-//! - Gesendet werden nur Kennung, Version und die vollen Minuten Laufzeit seit der letzten angenommenen
-//!   Meldung (höchstens [`MAX_MIN`]), höchstens einmal je Kalendertag.
-//! - Antworten: 204 angenommen (gemeldete Minuten abziehen), 429 heute schon gemeldet, sonst morgen wieder.
+//! - Gesendet werden nur Produkt, Kennung, Version und die vollen Minuten Laufzeit seit der letzten
+//!   angenommenen Meldung (höchstens [`MAX_MIN`] je Meldung), höchstens einmal je Kalendertag.
+//! - Antworten: 204 angenommen (gemeldete Minuten abziehen), 429 heute schon gemeldet (Minuten bleiben),
+//!   sonst morgen wieder.
 //!
 //! Hier steht nur die Logik ohne Windows; Senden und Speichern macht `afv-win`.
 
 /// Server und Pfad der Schnittstelle
 pub const HOST: &str = "software.solutions.foryou.at";
 pub const PATH: &str = "/afv/ping/v1";
-/// Obergrenze der gemeldeten Minuten (14 Tage; der Server nimmt 0 bis 20160)
-pub const MAX_MIN: u32 = 20_160;
-/// Obergrenze der gezählten Sekunden
-pub const MAX_SECS: u32 = MAX_MIN * 60;
+/// Obergrenze der Minuten je Meldung (der Server nimmt 0 bis 1440); mehr wird an Folgetagen gemeldet
+pub const MAX_MIN: u32 = 1440;
+/// Obergrenze der gesammelten Laufzeit (14 Tage)
+pub const MAX_SECS: u32 = 20_160 * 60;
 
 /// Kennung aus 16 Zufallsbytes: UUID v4 ohne Bindestriche, Kleinbuchstaben.
 pub fn id_from(mut b: [u8; 16]) -> String {
@@ -51,12 +53,12 @@ pub fn settle(secs_now: u32, sent_min: u32) -> u32 {
 
 /// Inhalt von `melden`. `id` ist geprüft (nur Hex), `version` kommt aus dem Programm.
 pub fn report_body(id: &str, version: &str, minutes: u32) -> String {
-    format!(r#"{{"installation":"{id}","version":"{version}","laufzeit_min":{}}}"#, minutes.min(MAX_MIN))
+    format!(r#"{{"produkt":"afv","installation":"{id}","version":"{version}","laufzeit_min":{}}}"#, minutes.min(MAX_MIN))
 }
 
 /// Inhalt von `loeschen`.
 pub fn delete_body(id: &str) -> String {
-    format!(r#"{{"installation":"{id}"}}"#)
+    format!(r#"{{"produkt":"afv","installation":"{id}"}}"#)
 }
 
 /// Tag als JJJJ-MM-TT (Ortszeit kommt vom Aufrufer).
@@ -85,14 +87,16 @@ mod tests {
         assert_eq!(minutes(125), 2);
         assert_eq!(add_secs(MAX_SECS - 5, 1000), MAX_SECS);
         assert_eq!(minutes(MAX_SECS), MAX_MIN);
+        assert_eq!(minutes(1500 * 60), 1440);
+        assert_eq!(settle(1500 * 60, 1440), 60 * 60);
         assert_eq!(settle(200, 2), 80);
         assert_eq!(settle(50, 2), 0);
     }
 
     #[test]
     fn bodies() {
-        assert_eq!(report_body("ab", "1.9.1", 99_999), r#"{"installation":"ab","version":"1.9.1","laufzeit_min":20160}"#);
-        assert_eq!(delete_body("ab"), r#"{"installation":"ab"}"#);
+        assert_eq!(report_body("ab", "1.9.1", 99_999), r#"{"produkt":"afv","installation":"ab","version":"1.9.1","laufzeit_min":1440}"#);
+        assert_eq!(delete_body("ab"), r#"{"produkt":"afv","installation":"ab"}"#);
         assert_eq!(day(2026, 12, 2), "2026-12-02");
     }
 }

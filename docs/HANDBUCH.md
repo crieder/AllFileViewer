@@ -212,15 +212,17 @@ nach Updates.
 | `allfileviewer.exe --updates-aus` / `--updates-an` | Suche nach Updates aus- bzw. einschalten |
 | `allfileviewer.exe --kanal-rc` | auch Vorabversionen (Release Candidates) anbieten |
 | `allfileviewer.exe --kanal-stable` | nur stabile Versionen (Standard) |
+| `allfileviewer.exe --statistik-aus` / `--statistik-an` | Widerspruch gegen die Nutzungsstatistik bzw. wieder an (Abschnitt 7) |
 
-Übertragen wird dabei nur die Anfrage nach der Datei `latest.json`; AllFileViewer sendet keine Nutzungsdaten.
+Übertragen wird dabei nur die Anfrage nach der Datei `latest.json`.
 
 ## 7. Datenschutz und Daten
 
 - AllFileViewer öffnet Dateien nur zum Lesen und verändert sie nicht (Ausnahmen: Entf, Verschieben mit Alt+Ziffer).
 - Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllFileViewer`;
   dort liegen auch die Dateisymbole.
-- Einstellungen stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+- Einstellungen und die Kennung der Nutzungsstatistik stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+- Höchstens einmal am Tag sendet AllFileViewer eine Nutzungsstatistik: Programmversion, Datum, gerundete Laufzeit und eine zufällige Kennung dieser Installation, keine Dateinamen oder Inhalte. Sie lässt sich nicht in den Einstellungen abschalten; widersprechen können Sie mit `allfileviewer.exe --statistik-aus` (wieder an: `--statistik-an`).
 
 ## 8. Hilfe bei Problemen
 

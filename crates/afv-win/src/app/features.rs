@@ -116,12 +116,6 @@ impl App {
         }
     }
 
-    /// Erster Start: einmal auf die Nutzungsstatistik hinweisen.
-    pub(crate) fn usage_hint(&mut self) {
-        if crate::usage::take_hint() {
-            self.show_toast(crate::usage::HINT_TEXT.into(), false, ERROR_TIME);
-        }
-    }
 
     /// Sekundentakt nach dem Start: Erst wenn die Dekoder eine Weile ruhen und nichts mehr
     /// gezeichnet werden muss, startet die Suche (sie stört dann das Öffnen nicht).
@@ -136,7 +130,7 @@ impl App {
             crate::update::check(self.sink.clone(), false);
         }
         if std::mem::take(&mut self.usage_due) {
-            crate::usage::report();
+            crate::usage::report(self.hwnd);
         }
     }
 

@@ -97,7 +97,7 @@ fn install(data: &[u8]) -> Result<(), String> {
         std::fs::write(&zip, data).map_err(|e| e.to_string())?;
         let files = afv_core::archive::extract_all(&zip, &dir.join("neu"))?;
         let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(EXE_NAME))).ok_or("Programm fehlt im Paket")?;
-        let ok = std::process::Command::new(exe).args(["--install", "--still"]).status().map_err(|e| e.to_string())?.success();
+        let ok = std::process::Command::new(exe).args(["--install", "--still", "--statistik-hinweis"]).status().map_err(|e| e.to_string())?.success();
         if ok { Ok(()) } else { Err(afv_core::take_setup_error().unwrap_or_else(|| "Installation fehlgeschlagen".into())) }
     })();
     let _ = std::fs::remove_dir_all(&dir);
@@ -145,7 +145,10 @@ fn texts(dir: &Path, update: bool) -> Texts {
             done_text: "Du findest das Programm im Startmenü und im Rechtsklick-Menü jeder Datei. \
                         Als Standard-App für Bilder, PDF und mehr legst Du es im Startfenster fest.\n\n\
                         An die Taskleiste anheften: nach dem Start mit der rechten Maustaste auf das Symbol \
-                        in der Taskleiste klicken und „An Taskleiste anheften“ wählen.",
+                        in der Taskleiste klicken und „An Taskleiste anheften“ wählen.\n\n\
+                        AllFileViewer sendet höchstens einmal am Tag eine Nutzungsstatistik (Programmversion, Datum, \
+                        gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Sie können \
+                        jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.",
             start: concat!(afv_core::product_name!(), " jetzt starten"),
             finish: "Fertig",
             failed: "Die Installation hat nicht geklappt",
@@ -169,7 +172,10 @@ fn texts(dir: &Path, update: bool) -> Texts {
             done_text: "You find it in the Start menu and in the right-click menu of every file. \
                         Make it the default app for images, PDF and more from its start window.\n\n\
                         To pin it to the taskbar: after starting it, right-click its taskbar icon and choose \
-                        \"Pin to taskbar\".",
+                        \"Pin to taskbar\".\n\n\
+                        AllFileViewer sends usage statistics at most once a day (program version, date, rounded run \
+                        time and a random ID, no file names or contents). You can object at any time with \
+                        allfileviewer.exe --statistik-aus. More in the help under “Über”.",
             start: concat!("Start ", afv_core::product_name!(), " now"),
             finish: "Done",
             failed: "The installation did not work",

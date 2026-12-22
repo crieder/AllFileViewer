@@ -103,10 +103,7 @@ fn main() {
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
     }
-    with_app(|a| {
-        a.usage_hint();
-        a.check_update()
-    });
+    with_app(|a| a.check_update());
     run(hwnd);
     usage::add_runtime(started.elapsed());
     let install = with_app(|a| {

@@ -57,7 +57,15 @@ pub fn handle_args() -> Option<i32> {
     let arg = std::env::args_os().nth(1)?;
     let flag = |f: &str| std::env::args_os().skip(2).any(|a| a == f);
     let res = match arg.to_str()? {
-        "--install" => install(!flag("--still")),
+        // Das Setup zeigt den Hinweis zur Nutzungsstatistik auf seiner letzten Seite.
+        "--install" => install(!flag("--still")).inspect(|_| {
+            if flag("--statistik-hinweis") {
+                let _ = set_dword(APP_KEY, crate::usage::HINT, 1);
+            }
+        }),
+        // Nutzungsstatistik: Widerspruch (Art. 21 DSGVO) bzw. wieder an.
+        "--statistik-aus" => crate::usage::object(),
+        "--statistik-an" => crate::usage::resume(),
         // Update-Kanal und automatische Suche nach Updates (Werte unter Software\<Produkt>).
         "--kanal-rc" => set_str(APP_KEY, crate::update::CHANNEL_SETTING, "rc"),
         "--kanal-stable" => set_str(APP_KEY, crate::update::CHANNEL_SETTING, "stable"),
@@ -407,6 +415,10 @@ fn set_str(path: &str, name: &str, value: &str) -> Result<(), String> {
 
 fn set_dword(path: &str, name: &str, value: u32) -> Result<(), String> {
     set_value(path, name, REG_DWORD, &value.to_le_bytes())
+}
+
+pub(crate) fn delete_setting(name: &str) {
+    delete_value(APP_KEY, name);
 }
 
 fn delete_value(path: &str, name: &str) {

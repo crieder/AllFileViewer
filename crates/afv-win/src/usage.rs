@@ -1,25 +1,36 @@
 //! Nutzungsstatistik senden (Logik und Format: `afv_core::usage`). Höchstens einmal am Tag, im
 //! Hintergrund, erst wenn nach dem Start alles geladen ist; kurzes Zeitlimit, kein Wiederholen, keine
 //! Meldung bei Fehlern. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+//!
+//! Recht (`recht-afv-nutzungsstatistik.md`): Vor der ersten Übermittlung erscheint einmal der Hinweis
+//! (Setup: letzte Seite, sonst Fenster mit „OK“). Widerspruch mit `--statistik-aus` (Löschanfrage,
+//! Kennung weg; ohne Verbindung beim nächsten Start nachgeholt), `--statistik-an` mit neuer Kennung.
 use std::ffi::c_void;
 use std::time::Duration;
 
 use afv_core::usage as core;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::core::{BOOL, HSTRING, PCWSTR, s, w};
 
-use crate::setup::{set_setting_dword, set_setting_str, setting_dword, setting_str};
+use crate::setup::{delete_setting, set_setting_dword, set_setting_str, setting_dword, setting_str};
 
 const ID: &str = "UsageId";
 const SECS: &str = "UsageSec";
 const DAY: &str = "UsageDay";
-const HINT: &str = "UsageHint";
+/// 1 = Hinweis gezeigt (Setup oder Fenster)
+pub(crate) const HINT: &str = "UsageHint";
+/// 1 = widersprochen (`--statistik-aus`)
+const OFF: &str = "UsageOff";
+/// Kennung, deren Löschanfrage der Server noch nicht angenommen hat
+const PENDING: &str = "UsageDelete";
 /// Zeitlimit je Anfrage (Webspace schonen, Programm nie aufhalten)
 const TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Hinweis beim ersten Start (Text: Recht).
-pub const HINT_TEXT: &str = "AllFileViewer sendet einmal am Tag eine Nutzungsstatistik: Programmversion, Laufzeit und eine zufällige Kennung dieser Installation, keine Dateinamen oder Inhalte. Mehr unter F1 › Über.";
+/// Hinweis vor der ersten Übermittlung (Recht, Abschnitt 5; wörtlich).
+pub const HINT_DE: &str = "AllFileViewer sendet höchstens einmal am Tag eine Nutzungsstatistik (Programmversion, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Sie können jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
+pub const HINT_EN: &str = "AllFileViewer sends usage statistics at most once a day (program version, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
 
 fn today() -> String {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
@@ -30,23 +41,18 @@ fn timing_run() -> bool {
     std::env::var_os("AFV_TIMING").is_some()
 }
 
-/// Heute noch nicht gemeldet?
+fn off() -> bool {
+    setting_dword(OFF) == Some(1)
+}
+
+/// Heute noch etwas zu tun (Meldung oder offene Löschanfrage)?
 pub fn due() -> bool {
-    !timing_run() && setting_str(DAY).is_none_or(|d| d != today())
+    !timing_run() && (setting_str(PENDING).is_some() || (!off() && setting_str(DAY).is_none_or(|d| d != today())))
 }
 
-/// Hinweis noch nicht gezeigt? Merkt ihn sich zugleich als gezeigt.
-pub fn take_hint() -> bool {
-    if timing_run() || setting_dword(HINT).is_some() {
-        return false;
-    }
-    let _ = set_setting_dword(HINT, 1);
-    true
-}
-
-/// Laufzeit dieses Fensters beim Beenden dazuzählen.
+/// Laufzeit dieses Fensters beim Beenden dazuzählen (nicht nach einem Widerspruch).
 pub fn add_runtime(d: Duration) {
-    if timing_run() {
+    if timing_run() || off() {
         return;
     }
     let secs = core::add_secs(setting_dword(SECS).unwrap_or(0), d.as_secs());
@@ -65,26 +71,90 @@ fn installation() -> Option<String> {
     Some(id)
 }
 
-/// Tagesmeldung im Hintergrund. Der Tag gilt schon mit dem Versuch als erledigt.
-pub fn report() {
+/// Tageslauf nach dem Laden: offene Löschanfrage nachholen, dann (nach dem Hinweis) melden. Der Tag
+/// gilt schon mit dem Versuch als erledigt. `owner`: Fenster für den Hinweis.
+pub fn report(owner: HWND) {
     if !due() {
         return;
     }
-    let _ = set_setting_str(DAY, &today());
-    let Some(id) = installation() else { return };
-    let sent = core::minutes(setting_dword(SECS).unwrap_or(0));
+    let pending = setting_str(PENDING).filter(|s| core::valid_id(s));
+    let mut job = None;
+    if !off() {
+        if setting_dword(HINT) != Some(1) {
+            show_hint(owner);
+            let _ = set_setting_dword(HINT, 1);
+        }
+        let _ = set_setting_str(DAY, &today());
+        if let Some(id) = installation() {
+            job = Some((id, core::minutes(setting_dword(SECS).unwrap_or(0))));
+        }
+    }
     let _ = std::thread::Builder::new().name("usage".into()).spawn(move || {
-        if post("melden", &core::report_body(&id, afv_core::VERSION, sent)) == Some(204) {
+        if let Some(id) = pending
+            && post("loeschen", &core::delete_body(&id)) == Some(204)
+        {
+            delete_setting(PENDING);
+        }
+        if let Some((id, sent)) = job
+            && post("melden", &core::report_body(&id, afv_core::VERSION, sent)) == Some(204)
+        {
             let _ = set_setting_dword(SECS, core::settle(setting_dword(SECS).unwrap_or(0), sent));
         }
     });
 }
 
+/// `--statistik-aus`: nichts mehr senden, Kennung löschen, Löschanfrage jetzt (sonst beim nächsten Start).
+pub fn object() -> Result<(), String> {
+    set_setting_dword(OFF, 1)?;
+    if let Some(id) = setting_str(ID).filter(|s| core::valid_id(s)) {
+        set_setting_str(PENDING, &id)?;
+        delete_setting(ID);
+        if post("loeschen", &core::delete_body(&id)) == Some(204) {
+            delete_setting(PENDING);
+        }
+    }
+    delete_setting(SECS);
+    delete_setting(DAY);
+    Ok(())
+}
+
+/// `--statistik-an`: wieder senden, beim nächsten Lauf mit neuer Kennung.
+pub fn resume() -> Result<(), String> {
+    delete_setting(OFF);
+    Ok(())
+}
+
 /// Deinstallation: Daten dieser Installation auf dem Server löschen lassen (einmal, wartet höchstens
 /// das Zeitlimit). Die Kennung verschwindet danach mit den Einstellungen.
 pub fn forget() {
-    if let Some(id) = setting_str(ID).filter(|s| core::valid_id(s)) {
-        let _ = post("loeschen", &core::delete_body(&id));
+    for name in [ID, PENDING] {
+        if let Some(id) = setting_str(name).filter(|s| core::valid_id(s)) {
+            let _ = post("loeschen", &core::delete_body(&id));
+        }
+    }
+}
+
+/// Hinweisfenster mit „OK“ (ohne Häkchen), Deutsch oder Englisch wie die übrigen Dialoge.
+fn show_hint(owner: HWND) {
+    use windows::Win32::UI::Controls::*;
+    let Ok(f) = crate::dialog::load() else { return };
+    let de = crate::dialog::german();
+    let title = HSTRING::from(afv_core::PRODUCT_NAME);
+    let main = HSTRING::from(if de { "Nutzungsstatistik" } else { "Usage statistics" });
+    let text = HSTRING::from(if de { HINT_DE } else { HINT_EN });
+    let cfg = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwCommonButtons: TDCBF_OK_BUTTON,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
+        ..Default::default()
+    };
+    unsafe {
+        let _ = f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
     }
 }
 

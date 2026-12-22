@@ -3,7 +3,7 @@
 ## [1.9.1] – 2026-12-22
 
 ### Deutsch
-- Nutzungsstatistik: AllFileViewer sendet höchstens einmal am Tag die Programmversion, die Laufzeit in Minuten und eine zufällige Kennung dieser Installation an software.solutions.foryou.at, ohne Dateinamen oder Inhalte. Beim ersten Start erscheint dazu ein Hinweis; Einzelheiten stehen in der Hilfe (F1) unter „Über“. Die Deinstallation lässt die Daten dieser Installation auf dem Server löschen.
+- Nutzungsstatistik: AllFileViewer sendet höchstens einmal am Tag die Programmversion, das Datum, die gerundete Laufzeit und eine zufällige Kennung dieser Installation an software.solutions.foryou.at, ohne Dateinamen oder Inhalte. Davor erscheint einmal ein Hinweis (im Setup auf der letzten Seite, sonst als Fenster); Einzelheiten stehen in der Hilfe (F1) unter „Über“. Widerspruch mit `allfileviewer.exe --statistik-aus`; AllFileViewer lässt sich danach weiter verwenden. Die Deinstallation lässt die Daten dieser Installation auf dem Server löschen.
 - Umbenennen nur in Groß- und Kleinschreibung klappt auch mit Umlauten („über.jpg“ → „Über.jpg“).
 - Protokolle mit einem einzelnen NUL-Zeichen oder farbiger Ausgabe erscheinen als Text, nicht als Hexansicht.
 - Kalenderdateien: Termine ohne Abschlusszeile werden gezeigt; ein unlesbarer Beginn gilt nicht mehr als ganztägig.
@@ -12,7 +12,7 @@
 - Vorladen fragt die Dateigrößen nicht mehr einzeln ab.
 
 ### English
-- Usage statistics: AllFileViewer sends the program version, the run time in minutes and a random ID for this installation to software.solutions.foryou.at at most once a day, without file names or content. A hint appears on first start; details are in the help (F1) under “Über”. Uninstalling has the data for this installation deleted on the server.
+- Usage statistics: AllFileViewer sends the program version, the date, the rounded run time and a random ID for this installation to software.solutions.foryou.at at most once a day, without file names or contents. A notice appears once beforehand (on the last setup page, otherwise as a window); details are in the help (F1) under “Über”. Object with `allfileviewer.exe --statistik-aus`; AllFileViewer can still be used afterwards. Uninstalling has the data for this installation deleted on the server.
 - Renaming that only changes upper and lower case also works with umlauts (“über.jpg” → “Über.jpg”).
 - Logs with a single NUL character or coloured output are shown as text, not as a hex view.
 - Calendar files: events without a closing line are shown; an unreadable start no longer counts as all-day.
