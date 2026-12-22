@@ -342,7 +342,7 @@ impl Dlg {
                 let ty = lt + (view - thumb) * self.scroll / max;
                 g.round(rect(ww - 16.0 * u, ty, 4.0 * u, thumb), 2.0 * u, LINE(), 1.0);
                 if self.scroll < max - 0.5 {
-                    g.vgradient(rect(0.0, lt + view - 32.0 * u, ww - 20.0 * u, 32.0 * u), &[(0.0, BG(), 0.0), (1.0, hex(0x080d22), 1.0)]);
+                    g.vgradient(rect(0.0, lt + view - 32.0 * u, ww - 20.0 * u, 32.0 * u), &[(0.0, BG(), 0.0), (1.0, BG(), 1.0)]);
                 }
             }
         }
