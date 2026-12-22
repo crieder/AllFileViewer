@@ -12,12 +12,10 @@
         "en": ["Light appearance", "dark, light or like Windows in the settings"] }
     ],
     "improved": [
-      { "de": ["Kontextmenü", "neu geordnet, Ansichtsleisten unter Einstellungen"],
-        "en": ["Context menu", "reordered, view bars moved to Settings"] },
+      { "de": ["Kontextmenü", "neu geordnet, „Öffnen in“ von A bis Z"],
+        "en": ["Context menu", "reordered, “Open in” sorted A to Z"] },
       { "de": ["Office-Dateien", "öffnen beim Zurückblättern sofort"],
-        "en": ["Office files", "open instantly when going back"] },
-      { "de": ["Öffnen in", "Programme von A bis Z, gleichnamige mit Version"],
-        "en": ["Open in", "apps from A to Z, same names with their version"] }
+        "en": ["Office files", "open instantly when going back"] }
     ]
   },
   {
