@@ -59,5 +59,161 @@
       { "de": ["Logo", "keine Stufen an den Kanten mehr"],
         "en": ["Logo", "no more jagged edges"] }
     ]
+  },
+  {
+    "version": "1.8.0",
+    "new": [
+      { "de": ["Dateiinformationen", "alle Angaben von Windows, auch Kamera und Autor, direkt änderbar"],
+        "en": ["File information", "every property Windows knows, incl. camera and author, editable"] },
+      { "de": ["Ziehen mit rechter Taste", "Datei in ein Upload-Feld einer Webseite oder den Explorer ziehen"],
+        "en": ["Right-button drag", "drag the file into a web page upload field or File Explorer"] }
+    ],
+    "improved": [
+      { "de": ["Navigationszeile", "mit N ein- und ausblenden, dort − und + zum Zoomen"],
+        "en": ["Navigation bar", "show or hide with N, now with − and + to zoom"] },
+      { "de": ["Texterkennung", "mit Strg+Umschalt+T, bestätigt mit Aufblitzen und Ton"],
+        "en": ["Text recognition", "with Ctrl+Shift+T, confirmed by a short flash and a sound"] },
+      { "de": ["Update-Suche", "die manuelle Suche meldet ihr Ergebnis in einem Fenster"],
+        "en": ["Update check", "a manual check shows its result in a dialog"] }
+    ],
+    "fixed": [
+      { "de": ["Fotos ohne Text", "liefern bei der Texterkennung keine Zeichenreste mehr"],
+        "en": ["Photos without text", "no longer yield stray characters in text recognition"] }
+    ]
+  },
+  {
+    "version": "1.7.0",
+    "new": [
+      { "de": ["Neues Logo", "die farbige Blende mit Stern, groß im Startfenster"],
+        "en": ["New logo", "the coloured aperture with a star, large in the start window"] },
+      { "de": ["Statuszeile", "Hinweise, Seite, Zoom, Blättern und Position im Ordner"],
+        "en": ["Status bar", "hints, page, zoom, browsing and the position in the folder"] },
+      { "de": ["Hilfe (F1)", "eigene Seite mit Tasten, Maus, Version und Impressum"],
+        "en": ["Help (F1)", "a page of its own with keys, mouse, version and legal notice"] },
+      { "de": ["Weitere Fenster", "Strg+N oder ein Start ohne Datei öffnet ein neues Fenster"],
+        "en": ["More windows", "Ctrl+N or starting without a file opens another window"] }
+    ],
+    "improved": [
+      { "de": ["Kontextmenü", "eigenes dunkles Menü, „Öffnen mit“ zeigt passende Programme"],
+        "en": ["Context menu", "own dark menu, “Open with” lists the matching apps"] },
+      { "de": ["Updates im Hintergrund", "werden zuletzt geladen, beim Beenden fragt AllFileViewer nach"],
+        "en": ["Background updates", "downloaded last, on exit AllFileViewer asks whether to install"] }
+    ]
+  },
+  {
+    "version": "1.6.0",
+    "new": [
+      { "de": ["Installer", "führt durch die Installation, ohne Administratorrechte"],
+        "en": ["Installer", "guides through the installation, no administrator rights needed"] },
+      { "de": ["Update-Dialog", "zeigt neue Versionen mit Neuerungen, Strg+U sucht sofort"],
+        "en": ["Update dialog", "shows new versions with what is new, Ctrl+U checks right away"] },
+      { "de": ["Texterkennung", "Text in Fotos, Bildschirmfotos und Scans markieren und kopieren"],
+        "en": ["Text recognition", "select and copy text in photos, screenshots and scans"] },
+      { "de": ["Zwischenablage", "Strg+V zeigt kopierte Dateien, Bilder und Text"],
+        "en": ["Clipboard", "Ctrl+V shows copied files, images and text"] },
+      { "de": ["Datei hinausziehen", "am Symbol in der Titelleiste oder mit Alt+Ziehen"],
+        "en": ["Drag the file out", "by the icon in the title bar or with Alt+drag"] }
+    ],
+    "improved": [
+      { "de": ["Start ohne Datei", "öffnet die letzte Datei nicht mehr selbst, sie steht im Startfenster"],
+        "en": ["Start without a file", "no longer opens the last file by itself, the start window offers it"] }
+    ]
+  },
+  {
+    "version": "1.5.0",
+    "new": [
+      { "de": ["Text markieren", "in PDFs, Text, Code und Markdown, auch über mehrere Seiten"],
+        "en": ["Selecting text", "in PDFs, text, code and Markdown, also across pages"] },
+      { "de": ["Wort und Zeile", "Doppelklick markiert ein Wort, Dreifachklick die Zeile"],
+        "en": ["Word and line", "a double click selects a word, a triple click the line"] },
+      { "de": ["Text kopieren", "Strg+A markiert alles, Strg+C kopiert den Text"],
+        "en": ["Copying text", "Ctrl+A selects all, Ctrl+C copies the text"] },
+      { "de": ["Ausschnitt kopieren", "Rahmen in Bildern aufziehen, Strg+C kopiert in voller Auflösung"],
+        "en": ["Copying an area", "draw a frame in images, Ctrl+C copies it at full resolution"] }
+    ],
+    "improved": [
+      { "de": ["Verschieben", "vergrößerte Fotos weiter durch Ziehen, mittlere Maustaste immer"],
+        "en": ["Panning", "zoomed photos still pan by dragging, the middle button always does"] },
+      { "de": ["Tempo", "Öffnen und Anzeigen bleiben so schnell wie bisher"],
+        "en": ["Speed", "opening and showing files stays as fast as before"] }
+    ]
+  },
+  {
+    "version": "1.4.0",
+    "new": [
+      { "de": ["winmail.dat", "Outlook-Nachrichten mit Betreff, Absender und formatiertem Text"],
+        "en": ["winmail.dat", "Outlook messages with subject, sender and formatted text"] },
+      { "de": ["Anhänge", "öffnen per Klick, einzeln oder alle speichern (Strg+S)"],
+        "en": ["Attachments", "open with a click, save one or all of them (Ctrl+S)"] },
+      { "de": ["Sicherheit", "keine Skripte, keine Bilder aus dem Internet, keine Zählpixel"],
+        "en": ["Safety", "no scripts, no images from the internet, no tracking pixels"] }
+    ]
+  },
+  {
+    "version": "1.3.0",
+    "new": [
+      { "de": ["Explorer-Kontextmenü", "direkter Eintrag „AllFileViewer“ mit Symbol"],
+        "en": ["Explorer context menu", "direct “AllFileViewer” entry with icon"] }
+    ],
+    "improved": [
+      { "de": ["Standard-App", "Strg+D öffnet direkt die passende Seite der Einstellungen"],
+        "en": ["Default app", "Ctrl+D opens the matching settings page directly"] }
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "new": [
+      { "de": ["STEP-Modelle", ".stp und .step in der 3D-Ansicht"],
+        "en": ["STEP models", ".stp and .step in the 3D view"] },
+      { "de": ["IFC-Gebäudemodelle", ".ifc in der 3D-Ansicht, mit Fenster- und Türöffnungen"],
+        "en": ["IFC building models", ".ifc in the 3D view, with window and door openings"] }
+    ],
+    "improved": [
+      { "de": ["Stabilität", "fehlerhafte Modelle zeigen „nicht darstellbar“, der Viewer läuft weiter"],
+        "en": ["Stability", "faulty models show “cannot be displayed”, the viewer keeps running"] }
+    ]
+  },
+  {
+    "version": "1.1.1",
+    "new": [
+      { "de": ["Layouts", "jedes Layout ist eine eigene Seite, Bild ↓ blättert"],
+        "en": ["Layouts", "every layout is a page of its own, Page Down turns the page"] },
+      { "de": ["Rasterbilder", "eingebundene Bilder erscheinen in der Zeichnung"],
+        "en": ["Raster images", "attached images appear in the drawing"] }
+    ],
+    "improved": [
+      { "de": ["Linientypen", "DWG und DXF zeichnen gestrichelte und gepunktete Linien"],
+        "en": ["Line types", "DWG and DXF draw dashed, dash-dot and dotted lines"] },
+      { "de": ["Musterschraffuren", "erscheinen mit ihrem Muster"],
+        "en": ["Pattern hatches", "show their pattern"] }
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "new": [
+      { "de": ["DWG und DXF", "Zeichnungen mit Layerfarben, Blöcken, Bemaßungen und Texten"],
+        "en": ["DWG and DXF", "drawings with layer colours, blocks, dimensions and text"] },
+      { "de": ["Vorschaubilder", "für SketchUp, Fusion, DWF und nicht lesbare DWG"],
+        "en": ["Preview images", "for SketchUp, Fusion, DWF and unreadable DWG"] },
+      { "de": ["OBJ-Modelle", "in der 3D-Ansicht"],
+        "en": ["OBJ models", "in the 3D view"] }
+    ]
+  },
+  {
+    "version": "1.0.1",
+    "new": [
+      { "de": ["Tastenkürzel", "Alt+Enter Eigenschaften, Umschalt+Enter „Öffnen mit“, E Explorer"],
+        "en": ["Shortcuts", "Alt+Enter properties, Shift+Enter “Open with”, E File Explorer"] },
+      { "de": ["Rasteransicht 4 × 4", "16 Seiten auf einmal, Untermenüs für Raster und Zoom"],
+        "en": ["Grid view 4 × 4", "16 pages at once, submenus for grid and zoom"] }
+    ],
+    "improved": [
+      { "de": ["Kontextmenü", "nach Gruppen geordnet, jeder Eintrag mit Tastenkürzel"],
+        "en": ["Context menu", "grouped, every item shows its shortcut"] },
+      { "de": ["Rasteransicht", "Klick zeigt die Kachel einzeln, Doppelklick öffnet sie"],
+        "en": ["Grid view", "a click shows the tile on its own, a double click opens it"] },
+      { "de": ["Über-Fenster", "F1 listet die Tastenkürzel"],
+        "en": ["About window", "F1 lists the keyboard shortcuts"] }
+    ]
   }
 ]
