@@ -49,10 +49,6 @@ const EDITABLE: [&str; 5] = ["System.Title", "System.Subject", "System.Keywords"
 
 fn read(path: &Path) -> Vec<Prop> {
     let mut out = Vec::new();
-    // Was sich schreiben lässt, sagt der Eigenschaftenhandler der Datei (nur geöffnet, nichts geändert).
-    // Verzögert geöffnet: die Datei ist beim Anzeigen schon offen, die Frage braucht sie nicht.
-    let caps = unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStoreCapabilities>(&HSTRING::from(path.as_os_str()), None, GPS_READWRITE | GPS_DELAYCREATION) }.ok();
-    let can_write = |key: &PROPERTYKEY| caps.as_ref().is_some_and(|c| unsafe { c.IsPropertyWritable(key) } == S_OK);
     // Schon oben in den Dateiinformationen (Datei, Ordner, Größe, Geändert): nicht doppelt.
     let shown: Vec<PROPERTYKEY> = ["System.ItemNameDisplay", "System.FileName", "System.ItemFolderNameDisplay", "System.ItemFolderPathDisplay", "System.ItemPathDisplay", "System.Size", "System.DateModified"]
         .iter()
@@ -90,9 +86,17 @@ fn read(path: &Path) -> Vec<Prop> {
             key,
             name,
             value,
-            writable: text && flags.0 & PDTF_ISINNATE.0 == 0 && can_write(&key),
+            writable: text && flags.0 & PDTF_ISINNATE.0 == 0,
             multi: ty & VT_VECTOR.0 != 0,
         });
+    }
+    // Lesespeicher zuerst schließen: sonst kann der Handler die Datei nicht zum Schreiben öffnen.
+    drop(store);
+    // Was sich schreiben lässt, sagt der Eigenschaftenhandler der Datei (nur geöffnet, nichts geändert).
+    let caps = unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStoreCapabilities>(&HSTRING::from(path.as_os_str()), None, GPS_READWRITE | GPS_DELAYCREATION) }.ok();
+    let can_write = |key: &PROPERTYKEY| caps.as_ref().is_some_and(|c| unsafe { c.IsPropertyWritable(key) } == S_OK);
+    for p in out.iter_mut().filter(|p| p.writable) {
+        p.writable = can_write(&p.key);
     }
     for name in EDITABLE {
         let mut key = PROPERTYKEY::default();
