@@ -862,7 +862,12 @@ impl App {
                 (None, Some(e)) => {
                     let hint = codec_hint(&doc.path).unwrap_or("");
                     let name = doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    let msg = format!("{name}\n\n{e}\n{hint}");
+                    // Ohne Codec-Hinweis: verständlicher Satz, der Windows-Text nur in Klammern dahinter.
+                    let msg = if hint.is_empty() {
+                        format!("{name}\n\nNicht darstellbar: Die Datei ist beschädigt oder hat ein unbekanntes Format.\n({e})")
+                    } else {
+                        format!("{name}\n\n{e}\n{hint}")
+                    };
                     gpu.text(&msg, rect(0.0, 0.0, self.vw, self.view_h()), TEXT);
                 }
                 (None, None) if matches!(doc.kind, Kind::Preview | Kind::Mail) && self.preview.is_none() => {

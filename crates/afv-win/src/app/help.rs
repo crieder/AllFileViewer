@@ -103,7 +103,8 @@ impl App {
         let u = self.ui();
         let inner = w - 32.0 * u;
         let body = Font::new(13.0 * u).wrap();
-        let upd = if crate::update::installed() {
+        let installed = crate::update::installed();
+        let upd = if installed {
             "Updates kommen von selbst: Gibt es eine neue Version, lädt AllFileViewer sie im Hintergrund und fragt beim Beenden, ob sie installiert werden soll."
         } else {
             "In der portablen Fassung gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren."
@@ -136,7 +137,9 @@ impl App {
             lx2 += tw + 24.0 * u;
         }
         let links_h = (row + 1.0) * 32.0 * u;
-        let card_h = 16.0 * u + 24.0 * u + 8.0 * u + upd_h + 12.0 * u + 32.0 * u + 16.0 * u + links_h + extra_h + 16.0 * u;
+        // Der Knopf „Nach Updates suchen“ nur in der installierten Fassung.
+        let btn_h = if installed { 48.0 * u } else { 0.0 };
+        let card_h = 16.0 * u + 24.0 * u + 8.0 * u + upd_h + 12.0 * u + btn_h + links_h + extra_h + 16.0 * u;
         gpu.round(rect(x, y, w, card_h), 8.0 * u, hex(0x9a86ff), 0.9);
         gpu.round(rect(x, y + 2.0 * u, w, card_h - 2.0 * u), 8.0 * u, SURFACE, 1.0);
         let (lx, mut cy) = (x + 16.0 * u, y + 16.0 * u);
@@ -146,16 +149,18 @@ impl App {
         gpu.label(upd, rect(lx, cy, inner, upd_h + 4.0 * u), TEXT, 1.0, body);
         cy += upd_h + 12.0 * u;
         // Knopf „Nach Updates suchen“ mit Kappe Strg U.
-        let label = "Nach Updates suchen";
-        let lw = gpu.measure(label, small, 0.0).0;
-        let bw = lw + 24.0 * u + caps_width(gpu, &[&["Strg", "U"]], u) + 12.0 * u;
-        let b = [lx, cy, bw, 32.0 * u];
-        let hot = h.hover == Some(HelpHit::Update);
-        gpu.round(rect(b[0], b[1], b[2], b[3]), 6.0 * u, if hot { LINE } else { HOVER }, 1.0);
-        gpu.label(label, rect(lx + 12.0 * u, cy, bw, 32.0 * u), TEXT, 1.0, small);
-        draw_caps(gpu, &[&["Strg", "U"]], lx + 12.0 * u + lw + 12.0 * u, cy, 32.0 * u, u);
-        push_visible(&mut h.hits, HelpHit::Update, b, top, bottom);
-        cy += 32.0 * u + 16.0 * u;
+        if installed {
+            let label = "Nach Updates suchen";
+            let lw = gpu.measure(label, small, 0.0).0;
+            let bw = lw + 24.0 * u + caps_width(gpu, &[&["Strg", "U"]], u) + 12.0 * u;
+            let b = [lx, cy, bw, 32.0 * u];
+            let hot = h.hover == Some(HelpHit::Update);
+            gpu.round(rect(b[0], b[1], b[2], b[3]), 6.0 * u, if hot { LINE } else { HOVER }, 1.0);
+            gpu.label(label, rect(lx + 12.0 * u, cy, bw, 32.0 * u), TEXT, 1.0, small);
+            draw_caps(gpu, &[&["Strg", "U"]], lx + 12.0 * u + lw + 12.0 * u, cy, 32.0 * u, u);
+            push_visible(&mut h.hits, HelpHit::Update, b, top, bottom);
+        }
+        cy += btn_h;
         for (hit, text, dx, row, tw) in links {
             let (lx2, ly) = (lx + dx, cy + row * 32.0 * u);
             gpu.label(text, rect(lx2, ly, tw + 2.0 * u, 24.0 * u), ACCENT, 1.0, small);

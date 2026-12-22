@@ -100,14 +100,20 @@ impl App {
             self.status.hits.push((b, r));
             right -= w + 4.0 * u;
         }
-        // Zähler (unter 400 px weg) und Trenner.
+        // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
+        let failed = self.cur().filter(|d| d.error.is_some()).map(|d| (format!("Nicht darstellbar: {}", d.path.file_name().unwrap_or_default().to_string_lossy()), true));
+        let idle = self.idle_text();
+        // Zähler (unter 400 px weg) und Trenner, dieser nur, wenn dahinter etwas steht.
+        let more = self.toast.is_some() || failed.is_some() || matches!(self.status.hover, Some(StatusBtn::Prev | StatusBtn::Next)) || !idle.is_empty();
         if n > 0 && self.vw >= 400.0 * u {
             let count = format!("{} / {n}", self.index + 1);
             let cw = gpu.measure(&count, small, 0.0).0;
             x += 8.0 * u;
             gpu.label(&count, rect(x, y, cw + 2.0 * u, h), MUTED, 1.0, small);
             x += cw + 12.0 * u;
-            gpu.fill(rect(x, y + 7.0 * u, 1.0 * u, 14.0 * u), HOVER, 1.0);
+            if more {
+                gpu.fill(rect(x, y + 7.0 * u, 1.0 * u, 14.0 * u), HOVER, 1.0);
+            }
             x += 12.0 * u;
         } else {
             x += 8.0 * u;
@@ -119,8 +125,6 @@ impl App {
             Some(StatusBtn::Next) => Some("Nächste Datei (→)"),
             _ => None,
         };
-        // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
-        let failed = self.cur().filter(|d| d.error.is_some()).map(|d| (format!("Datei nicht darstellbar: {}", d.path.file_name().unwrap_or_default().to_string_lossy()), true));
         match (self.toast.as_ref().or(failed.as_ref()), hint) {
             (_, Some(t)) => gpu.label(t, rect(x, y, w, h), MUTED, 1.0, small),
             (Some((msg, error)), _) => {
@@ -132,7 +136,6 @@ impl App {
                 gpu.label(&msg, rect(x + 20.0 * u, y, tw, h), TEXT, 1.0, small);
             }
             (None, None) => {
-                let idle = self.idle_text();
                 gpu.label(&idle, rect(x, y, w, h), MUTED, 1.0, small);
             }
         }
