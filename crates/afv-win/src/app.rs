@@ -45,9 +45,6 @@ const PREVIEW_CACHE: usize = 3;
 /// Auftragskennung für Filmstreifen-Vorschaubilder (kein Dokument).
 const THUMB_DOC: DocId = 0;
 
-const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
-}
 const TIMER_STATE: usize = 1;
 const STATE_INTERVAL: Duration = Duration::from_millis(250);
 /// Schwelle für eine Wischgeste links/rechts (Summe der Rad-Einheiten).
