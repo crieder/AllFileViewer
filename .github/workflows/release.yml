@@ -164,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Alte Versionsordner löschen (nur Stable und höchstens eine neuere RC bleiben)
+      - name: Alte Versionsordner löschen (Stable, höchstens eine neuere RC und ein Rückfall bleiben)
         env:
           SFTP_HOST: ${{ secrets.SFTP_HOST }}
           SFTP_USER: ${{ secrets.SFTP_USER }}
@@ -176,8 +176,8 @@ jobs:
           P=$(grep -A3 'macro_rules! product_file' crates/afv-core/src/lib.rs | grep -o '"[a-z0-9-]*"' | tr -d '"')
           BASE="$(grep -o 'UPDATE_BASE: &str = concat!("[^"]*' crates/afv-core/src/update.rs | sed 's/.*"//')$P"
           echo "Produkt: $P, Adresse: $BASE"
-          # Auf dem Server bleiben nur die Versionen, auf die stable/ und rc/ zeigen (Stable und höchstens eine
-          # neuere RC). Gelöscht werden nur Ordner mit Versionsnamen; index.html, stable/ und rc/ bleiben.
+          # Auf dem Server bleiben die Versionen, auf die stable/ und rc/ zeigen, und ein Rückfall.
+          # Gelöscht werden nur Ordner mit Versionsnamen; index.html, stable/ und rc/ bleiben.
           KEEP=""
           for K in stable rc; do
             CODE=$(curl -sS -o keep.json -w '%{http_code}' "$BASE/$K/latest.json") || { echo "$K/latest.json nicht abrufbar"; exit 1; }
@@ -197,10 +197,33 @@ jobs:
             -o UserKnownHostsFile="$H" "$SFTP_USER@$SFTP_HOST"; }
           echo "ls -1 $D" > ls.txt
           sftp_b ls.txt > list.txt
+          sed -n 's#.*/##p' list.txt | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' > versions.txt || true
+          # Rückfall: die nächstältere Stable-Version unter der ältesten behaltenen, semantisch sortiert
+          # (1.10.0 nach 1.9.0); Vorabversionen zählen nicht als Rückfall.
+          FALLBACK=$(KEEP="$KEEP" python3 - <<'PY'
+          import os
+          def key(v):
+              core, _, pre = v.partition("-")
+              return (tuple(int(x) for x in core.split(".")), 0 if pre else 1, pre)
+          keep = os.environ["KEEP"].split()
+          stable = [v for v in open("versions.txt").read().split() if "-" not in v]
+          lowest = min(keep, key=key)
+          older = sorted((v for v in stable if key(v) < key(lowest)), key=key)
+          print(older[-1] if older else "")
+          PY
+          )
+          KEEP=" $(printf '%s\n' $KEEP $FALLBACK | sort -u | tr '\n' ' ')"
+          echo "Auf dem Server: $(tr '\n' ' ' < versions.txt)"
+          echo "Bleibt:$KEEP"
           : > clean.txt
-          for X in $(sed -n 's#.*/##p' list.txt | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'); do
+          for X in $(cat versions.txt); do
             case " $KEEP " in *" $X "*) continue ;; esac
-            echo "Lösche $D/$X"
+            echo "Wird gelöscht: $D/$X"
             printf '%s\n' "-rm $D/$X/*" "rmdir $D/$X" >> clean.txt
           done
+          # Sicherheitsnetz: Bleiben weniger als zwei vorhandene Versionen, wird nichts gelöscht.
+          LEFT=0
+          for X in $KEEP; do grep -qx "$X" versions.txt && LEFT=$((LEFT + 1)); done
+          if [ "$LEFT" -lt 2 ]; then echo "Nur $LEFT Version(en) blieben, Abbruch ohne Löschen"; exit 1; fi
           if [ -s clean.txt ]; then sftp_b clean.txt; else echo "Nichts zu löschen"; fi
+          echo "Danach auf dem Server: $(sftp_b ls.txt | sed -n 's#.*/##p' | grep -E '^[0-9]+\.' | tr '\n' ' ')"
