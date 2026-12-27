@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
-use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -28,6 +28,12 @@ pub fn on() -> bool {
 
 pub fn hover() -> u32 {
     HOVER.load(Ordering::Relaxed) as u32
+}
+
+/// Gedrückt gehaltener Knopf (die Maus steht noch darauf).
+pub fn pressed() -> u32 {
+    let b = PRESSED.load(Ordering::Relaxed) as u32;
+    if b == hover() { b } else { 0 }
 }
 
 /// Eigene Titelzeile ein- oder ausschalten (Fensterrahmen neu berechnen lassen).
@@ -114,6 +120,10 @@ pub fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
                 c @ (HTMINBUTTON | HTMAXBUTTON | HTCLOSE) => c as u8,
                 _ => 0,
             };
+            // Außerhalb losgelassen: der Knopf gilt nicht mehr als gedrückt.
+            if unsafe { GetKeyState(VK_LBUTTON.0 as i32) } >= 0 {
+                PRESSED.store(0, Ordering::Relaxed);
+            }
             if HOVER.swap(b, Ordering::Relaxed) != b {
                 redraw(hwnd);
             }
@@ -132,10 +142,12 @@ pub fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         // Knöpfe selbst bedienen: DefWindowProc zeichnete sonst die alten Windows-Knöpfe hinein.
         WM_NCLBUTTONDOWN if matches!(wp.0 as u32, HTMINBUTTON | HTMAXBUTTON | HTCLOSE) => {
             PRESSED.store(wp.0 as u8, Ordering::Relaxed);
+            redraw(hwnd);
             Some(LRESULT(0))
         }
         WM_NCLBUTTONUP if matches!(wp.0 as u32, HTMINBUTTON | HTMAXBUTTON | HTCLOSE) => {
             let b = PRESSED.swap(0, Ordering::Relaxed) as u32;
+            redraw(hwnd);
             if b == wp.0 as u32 {
                 unsafe {
                     match b {

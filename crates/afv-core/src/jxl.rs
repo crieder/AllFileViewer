@@ -1,5 +1,6 @@
 //! JPEG XL über jxl-oxide. Die Größe steht nach dem Öffnen fest, dekodiert wird beim ersten Rendern.
 
+use crate::tr;
 use std::path::Path;
 
 use jxl_oxide::JxlImage;
@@ -10,13 +11,13 @@ pub struct Jxl {
 
 impl Jxl {
     pub fn open(path: &Path) -> Result<Jxl, String> {
-        let img = JxlImage::builder().open(path).map_err(|e| format!("JPEG XL nicht lesbar: {e}"))?;
+        let img = JxlImage::builder().open(path).map_err(|e| tr!("JPEG XL nicht lesbar: {e}", "JPEG XL not readable: {e}"))?;
         Ok(Jxl { img })
     }
 
     /// Aus dem Speicher (JPEG XL in einem Archiv).
     pub fn from_bytes(data: &[u8]) -> Result<Jxl, String> {
-        let img = JxlImage::builder().read(data).map_err(|e| format!("JPEG XL nicht lesbar: {e}"))?;
+        let img = JxlImage::builder().read(data).map_err(|e| tr!("JPEG XL nicht lesbar: {e}", "JPEG XL not readable: {e}"))?;
         Ok(Jxl { img })
     }
 

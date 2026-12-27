@@ -2,6 +2,7 @@
 //! Über WIC (Teil von Windows); Metadaten (EXIF, Aufnahmedatum …) gehen mit, wenn das Format gleich
 //! bleibt. Die Auflösung (nur JPEG und PNG) wird ohne Neukodieren in den Bytes gesetzt.
 
+use afv_core::lang::t;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::GENERIC_READ;
@@ -23,9 +24,9 @@ pub enum Depth {
 impl Depth {
     pub fn label(self) -> &'static str {
         match self {
-            Depth::Gray8 => "Graustufen (8 Bit)",
-            Depth::Rgb24 => "Farbe (24 Bit)",
-            Depth::Rgba32 => "Farbe mit Transparenz (32 Bit)",
+            Depth::Gray8 => t("Graustufen (8 Bit)", "Grayscale (8-bit)"),
+            Depth::Rgb24 => t("Farbe (24 Bit)", "Color (24-bit)"),
+            Depth::Rgba32 => t("Farbe mit Transparenz (32 Bit)", "Color with transparency (32-bit)"),
         }
     }
 
@@ -92,13 +93,13 @@ fn factory() -> Result<IWICImagingFactory, String> {
 
 /// `src` neu kodieren, als Bytes im Format der Endung `out_ext`.
 pub fn encode(src: &Path, out_ext: &str, e: &Edit) -> Result<Vec<u8>, String> {
-    let target = container(out_ext).ok_or("Für dieses Format hat Windows keinen Encoder.")?;
+    let target = container(out_ext).ok_or(t("Für dieses Format hat Windows keinen Encoder.", "Windows has no encoder for this format."))?;
     let f = factory()?;
     unsafe {
         let dec = f.CreateDecoderFromFilename(&HSTRING::from(src.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnLoad).map_err(err)?;
         // Animation oder mehrseitiges TIFF: nur das erste Bild würde übernommen.
         if dec.GetFrameCount().unwrap_or(1) > 1 {
-            return Err("Die Datei enthält mehrere Bilder (Animation oder Seiten); AllFileViewer ändert nur einzelne Bilder.".into());
+            return Err(t("Die Datei enthält mehrere Bilder (Animation oder Seiten); AllFileViewer ändert nur einzelne Bilder.", "The file contains several images (animation or pages); AllFileViewer only edits single images.").into());
         }
         let same = dec.GetContainerFormat().is_ok_and(|c| c == target);
         let frame = dec.GetFrame(0).map_err(err)?;
@@ -121,12 +122,12 @@ pub fn encode(src: &Path, out_ext: &str, e: &Edit) -> Result<Vec<u8>, String> {
             conv.Initialize(&source, &d.format(), WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).map_err(err)?;
             source = conv.cast().map_err(err)?;
         }
-        let stream: IStream = SHCreateMemStream(None).ok_or("Speicherstrom")?;
+        let stream: IStream = SHCreateMemStream(None).ok_or(t("Speicherstrom", "memory stream"))?;
         let enc = f.CreateEncoder(&target, std::ptr::null()).map_err(err)?;
         enc.Initialize(&stream, WICBitmapEncoderNoCache).map_err(err)?;
         let (mut fe, mut bag): (Option<IWICBitmapFrameEncode>, Option<IPropertyBag2>) = (None, None);
         enc.CreateNewFrame(&mut fe, &mut bag).map_err(err)?;
-        let fe = fe.ok_or("Bild")?;
+        let fe = fe.ok_or(t("Bild", "image"))?;
         if let (Some(q), Some(bag), true) = (e.quality, bag.as_ref(), target == GUID_ContainerFormatJpeg) {
             let mut name: Vec<u16> = "ImageQuality".encode_utf16().chain(Some(0)).collect();
             let opt = PROPBAG2 { pstrName: PWSTR(name.as_mut_ptr()), ..Default::default() };
@@ -207,7 +208,7 @@ pub fn shrink(src: &Path, target: u64, shown: (u32, u32)) -> Result<Vec<u8>, Str
         }
         best = Some(b);
     }
-    Err("Diese Dateigröße ist nicht erreichbar.".into())
+    Err(t("Diese Dateigröße ist nicht erreichbar.", "This file size cannot be reached.").into())
 }
 
 /// Auflösung setzen: nur JPEG und PNG, ohne Neukodieren (verlustfrei).
@@ -216,7 +217,7 @@ pub fn with_dpi(src: &Path, dpi: u16) -> Result<Vec<u8>, String> {
     if afv_core::imgmeta::set_jpeg_dpi(&mut bytes, dpi) || afv_core::imgmeta::set_png_dpi(&mut bytes, dpi) {
         Ok(bytes)
     } else {
-        Err("Die Auflösung lässt sich nur bei JPEG und PNG ändern.".into())
+        Err(t("Die Auflösung lässt sich nur bei JPEG und PNG ändern.", "The resolution can only be changed for JPEG and PNG.").into())
     }
 }
 

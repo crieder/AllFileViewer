@@ -1,5 +1,7 @@
 //! ZIP/CBZ ohne Entpacken: Bilder darin werden Seiten, in natürlicher Reihenfolge.
 
+use crate::lang::t;
+use crate::tr;
 use std::cmp::Ordering;
 use std::fs::File;
 use std::io::Read;
@@ -16,7 +18,7 @@ pub struct Archive {
 impl Archive {
     pub fn open(path: &Path) -> Result<Archive, String> {
         let file = File::open(path).map_err(|e| e.to_string())?;
-        let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("Kein lesbares ZIP: {e}"))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| tr!("Kein lesbares ZIP: {e}", "Not a readable ZIP: {e}"))?;
         let mut pages = Vec::new();
         for i in 0..zip.len() {
             let Ok(f) = zip.by_index_raw(i) else { continue };
@@ -42,7 +44,7 @@ impl Archive {
 
     /// Die ersten `limit` Bytes einer Seite (für die Bildgröße), oder alles bei `usize::MAX`.
     pub fn read(&mut self, page: usize, limit: usize) -> Result<Vec<u8>, String> {
-        let (index, _) = self.pages.get(page).ok_or("Seite fehlt")?;
+        let (index, _) = self.pages.get(page).ok_or(t("Seite fehlt", "Page missing"))?;
         let f = self.zip.by_index(*index).map_err(|e| e.to_string())?;
         let mut buf = Vec::with_capacity((f.size() as usize).min(limit).min(64 << 20));
         f.take(limit as u64).read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -53,14 +55,14 @@ impl Archive {
 /// Alle Dateien eines ZIP nach `dir` entpacken (Update-Paket). Pfade außerhalb von `dir` werden abgelehnt.
 pub fn extract_all(zip_path: &Path, dir: &Path) -> Result<Vec<std::path::PathBuf>, String> {
     let file = File::open(zip_path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("Kein lesbares ZIP: {e}"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| tr!("Kein lesbares ZIP: {e}", "Not a readable ZIP: {e}"))?;
     let mut out = Vec::new();
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| e.to_string())?;
         if f.is_dir() {
             continue;
         }
-        let rel = f.enclosed_name().ok_or_else(|| format!("Unzulässiger Pfad im ZIP: {}", f.name().unwrap_or_default()))?;
+        let rel = f.enclosed_name().ok_or_else(|| tr!("Unzulässiger Pfad im ZIP: {}", "Invalid path in the ZIP: {}", f.name().unwrap_or_default()))?;
         let target = dir.join(rel);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

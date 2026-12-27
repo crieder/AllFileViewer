@@ -21,7 +21,7 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 |---|---|---|
 | Bild ↓ / Bild ↑, Leertaste, Umschalt+Leertaste | in der Datei blättern | page within the file |
 | Leertaste bei Video und Audio | Pause / weiter; am Ende nächste Datei | pause / resume; at the end, next file |
-| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht: so viele Seiten bzw. Dateien gleichzeitig (1 = eine); 4 × 4 im Kontextmenü unter „Rasteransicht“ | multi view: that many pages or files at once (1 = single); 4 × 4 in the context menu under "Rasteransicht" (grid view) |
+| 1, 2, 3, 4, 6, 8, 9 | Rasteransicht: so viele Seiten bzw. Dateien gleichzeitig (1 = eine); 4 × 4 im Kontextmenü unter „Rasteransicht“ | multi view: that many pages or files at once (1 = single); 4 × 4 in the context menu under "Rasteransicht" (grid view) |
 | → / ←, Leertaste am Ende, Wischen links/rechts | nächste / vorige Datei | next / previous file |
 | Strg+Rad, Spreizgeste, + / − | Zoom | zoom |
 | Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite | fit / 100% / fit width |
@@ -53,7 +53,7 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | Alt+Ziehen, rechte Maustaste ziehen, Titelleistensymbol ziehen | Datei hinausziehen (Explorer, Mail, Upload-Feld) | drag the file out (Explorer, mail, upload field) |
 | 3D: Ziehen, Rad, ↑/↓, Umschalt+←/→, Pos1 | drehen, zoomen, Ansicht zurücksetzen | rotate, zoom, reset view |
 | Mittlere Maustaste ziehen | verschieben | pan |
-| Esc | Markierung aufheben, sonst beenden (in der Mehrfachansicht: zurück zu einer Seite) | clear selection, else quit (in multi view: back to single view) |
+| Esc | Markierung aufheben, sonst beenden (in der Rasteransicht: zurück zu einer Seite) | clear selection, else quit (in multi view: back to single view) |
 
 ## Bauen / Build
 

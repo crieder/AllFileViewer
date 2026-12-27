@@ -64,6 +64,8 @@ const CMD_OCR_HINT: usize = 25;
 const CMD_CODE: usize = 26;
 /// Darstellung: `CMD_THEME + Wert` (0 dunkel, 1 hell, 2 wie Windows).
 const CMD_THEME: usize = 30;
+/// Sprache: `CMD_LANG + Wert` (0 wie Windows, 1 Deutsch, 2 Englisch).
+const CMD_LANG: usize = 40;
 /// Einstellung: Hinweis nach der Texterkennung ohne Rahmen (0 = aus).
 const OCR_HINT_SETTING: &str = "TexterkennungHinweis";
 /// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
@@ -108,8 +110,15 @@ fn code_structure() -> bool {
     crate::setup::setting_dword(crate::textdoc::STRUCTURE_SETTING) != Some(0)
 }
 
-fn key(cmd: usize) -> &'static str {
-    KEYS.iter().find(|k| k.0 == cmd).map_or("", |k| k.1)
+fn key(cmd: usize) -> String {
+    KEYS.iter().find(|k| k.0 == cmd).map(|k| keys::label(k.1)).unwrap_or_default()
+}
+
+/// Untermenü mit drei Werten einer Einstellung (0, 1, 2; ohne Eintrag gilt 0).
+fn choice(text: &str, setting: &str, default: u32, first: usize, values: [(u32, &str); 3]) -> crate::menu::Item {
+    use crate::menu::Item;
+    let cur = crate::setup::setting_dword(setting).filter(|v| *v <= 2).unwrap_or(default);
+    Item::sub(text, values.iter().map(|&(v, name)| Item::new(first + v as usize, name, "").checked(cur == v)).collect())
 }
 
 impl App {
@@ -161,7 +170,7 @@ impl App {
             crate::update::check(self.sink.clone(), false);
         }
         if std::mem::take(&mut self.usage_due) {
-            crate::usage::report(self.hwnd);
+            crate::usage::report();
         }
     }
 
@@ -189,13 +198,13 @@ impl App {
                 }
             }
             None if crate::update::installed() => {
-                self.toast("Suche nach Updates …");
+                self.toast(t("Suche nach Updates …", "Checking for updates…"));
                 self.update_manual = true;
                 crate::update::check(self.sink.clone(), true);
             }
             None => crate::update::inform(
                 self.hwnd,
-                "In Windows Portable gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren; danach kommen Updates von selbst.",
+                t("Windows Portable aktualisiert sich nicht automatisch. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren; danach kommen Updates von selbst.", "Windows Portable does not update automatically. You can install AllFileViewer for this user from the start window; after that, updates arrive on their own."),
                 false,
                 true,
             ),
@@ -204,11 +213,11 @@ impl App {
 
     /// Geladenes Update jetzt installieren (das Setup schließt die Fenster und startet neu).
     pub(super) fn install_now(&mut self, r: &afv_core::update::Release, exe: &Path) {
-        self.toast(format!("Version {} wird installiert …", r.version));
+        self.toast(tr!("Version {} wird installiert …", "Installing version {}…", r.version));
         // Die Stelle in der Datei sichern, bevor das Setup das Programm ersetzt und neu startet.
         self.save_state(true);
         if let Err(e) = crate::update::run_installer(exe, true) {
-            self.toast_error(format!("Update fehlgeschlagen: {e}"));
+            self.toast_error(tr!("Update fehlgeschlagen: {e}", "Update failed: {e}"));
         }
     }
 
@@ -260,7 +269,7 @@ impl App {
         if path.exists() {
             self.open(path, None);
         } else {
-            self.toast_error(format!("{file} fehlt im Programmordner."));
+            self.toast_error(tr!("{file} fehlt im Programmordner.", "{file} is missing in the program folder."));
         }
     }
 
@@ -279,21 +288,21 @@ impl App {
             return;
         };
         let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()) else {
-            self.toast("Für diesen Dateityp nicht möglich.");
+            self.toast(t("Für diesen Dateityp nicht möglich.", "Not possible for this file type."));
             return;
         };
         if let Err(e) = crate::setup::prepare_default(&ext) {
-            self.toast_error(format!("Registrierung fehlgeschlagen: {e}"));
+            self.toast_error(tr!("Registrierung fehlgeschlagen: {e}", "Registration failed: {e}"));
             return;
         }
         if crate::setup::is_default_for(&ext) {
-            self.toast(format!("{} ist schon Standard für .{ext}.", afv_core::PRODUCT_NAME));
+            self.toast(tr!("{} ist schon Standard für .{ext}.", "{} is already the default for .{ext}.", afv_core::PRODUCT_NAME));
             return;
         }
         actions::choose_default(self.hwnd, &p);
         self.dirty = true;
         if crate::setup::is_default_for(&ext) {
-            self.copied(format!("{} ist jetzt Standard für .{ext}.", afv_core::PRODUCT_NAME));
+            self.copied(tr!("{} ist jetzt Standard für .{ext}.", "{} is now the default for .{ext}.", afv_core::PRODUCT_NAME));
             return;
         }
         crate::setup::open_default_apps();
@@ -302,7 +311,7 @@ impl App {
             SetTimer(Some(self.hwnd), TIMER_DEFAULT, 1000, None);
         }
         self.show_toast(
-            format!("Bei .{ext} „{}“ wählen und „Standard festlegen“ – die Meldung kommt, sobald es geklappt hat.", afv_core::PRODUCT_NAME),
+            tr!("Bei .{ext} „{}“ wählen und „Standard festlegen“ – die Meldung kommt, sobald es geklappt hat.", "For .{ext} choose “{}” and “Set default” – a message appears as soon as it has worked.", afv_core::PRODUCT_NAME),
             false,
             30_000,
         );
@@ -315,7 +324,7 @@ impl App {
             Some((false, false)) => return,
             Some((true, _)) => {
                 let ext = self.default_wait.as_ref().map(|(e, _)| e.clone()).unwrap_or_default();
-                self.copied(format!("Geschafft: {} ist jetzt Standard für .{ext}.", afv_core::PRODUCT_NAME));
+                self.copied(tr!("Geschafft: {} ist jetzt Standard für .{ext}.", "Done: {} is now the default for .{ext}.", afv_core::PRODUCT_NAME));
                 unsafe {
                     let _ = SetForegroundWindow(self.hwnd);
                 }
@@ -340,9 +349,9 @@ impl App {
         // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
         self.close_previews();
         if actions::recycle(self.hwnd, &p) {
-            self.remove_current(&p, "In den Papierkorb verschoben".into());
+            self.remove_current(&p, t("In den Papierkorb verschoben", "Moved to the Recycle Bin").into());
         } else {
-            self.toast_error("Löschen fehlgeschlagen (Datei geöffnet oder schreibgeschützt?)");
+            self.toast_error(t("Löschen fehlgeschlagen (Datei geöffnet oder schreibgeschützt?)", "Deleting failed (file open or write-protected?)"));
         }
     }
 
@@ -361,20 +370,20 @@ impl App {
         self.close_previews();
         if actions::move_to(self.hwnd, &p, &target) {
             let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.remove_current(&p, format!("Verschoben nach „{name}“"));
+            self.remove_current(&p, tr!("Verschoben nach „{name}“", "Moved to “{name}”"));
         } else {
-            self.toast_error("Verschieben fehlgeschlagen (Ziel nicht erreichbar oder Datei geöffnet?)");
+            self.toast_error(t("Verschieben fehlgeschlagen (Ziel nicht erreichbar oder Datei geöffnet?)", "Moving failed (target not reachable or file open?)"));
         }
     }
 
     /// Umschalt+Ziffer: Zielordner festlegen.
     pub(super) fn choose_target(&mut self, slot: usize) -> Option<PathBuf> {
-        let title = format!("Zielordner für Taste {}", slot + 1);
+        let title = tr!("Zielordner für Taste {}", "Target folder for key {}", slot + 1);
         let dir = actions::pick_folder(self.hwnd, &title)?;
         self.targets[slot] = Some(dir.clone());
         save_targets(&self.targets);
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.toast(format!("Taste {}: „{name}“", slot + 1));
+        self.toast(tr!("Taste {}: „{name}“", "Key {}: “{name}”", slot + 1));
         Some(dir)
     }
 
@@ -456,7 +465,7 @@ impl App {
         // Texterkennung im Rahmen: der Text kommt als CopyText und wird dann kopiert.
         if ocr {
             if data.is_empty() {
-                self.toast_error("Texterkennung fehlgeschlagen");
+                self.toast_error(t("Texterkennung fehlgeschlagen", "Text recognition failed"));
             } else {
                 crate::ocr::spawn_copy(self.sink.clone(), doc, w, h, data);
             }
@@ -466,9 +475,9 @@ impl App {
         let file = (!cropped).then_some(p.as_path());
         let ok = !data.is_empty() && actions::copy_to_clipboard(self.hwnd, file, Some((w, h, &data)));
         if ok {
-            self.copied(if cropped { "Ausschnitt kopiert" } else { "Kopiert" });
+            self.copied(if cropped { t("Ausschnitt kopiert", "Section copied") } else { t("Kopiert", "Copied") });
         } else {
-            self.toast_error("Kopieren fehlgeschlagen");
+            self.toast_error(t("Kopieren fehlgeschlagen", "Copying failed"));
         }
     }
 
@@ -481,9 +490,13 @@ impl App {
         self.dirty = true;
         if actions::hint_dialog(
             self.hwnd,
-            "Ganzer Text kopiert",
-            "Es war kein Bereich markiert: Der gesamte Text der Seite ist jetzt in der Zwischenablage.\n\n\
-             Nur einen Teil erkennen: vorher mit der Maus einen Rahmen um den Bereich ziehen, dann Strg+Umschalt+T.",
+            t("Ganzer Text kopiert", "Whole text copied"),
+            t(
+                "Es war kein Bereich markiert: Der gesamte Text der Seite ist jetzt in der Zwischenablage.\n\n\
+                 Nur einen Teil erkennen: vorher mit der Maus einen Rahmen um den Bereich ziehen, dann Strg+Umschalt+T.",
+                "No area was selected: the whole text of the page is now in the clipboard.\n\n\
+                 To recognize only a part, first draw a frame around it with the mouse, then press Ctrl+Shift+T.",
+            ),
         ) {
             let _ = crate::setup::set_setting_dword(OCR_HINT_SETTING, 0);
         }
@@ -493,7 +506,7 @@ impl App {
     pub(super) fn new_window(&mut self) {
         if let Ok(exe) = std::env::current_exe() {
             if let Err(e) = std::process::Command::new(exe).spawn() {
-                self.toast_error(format!("Neues Fenster: {e}"));
+                self.toast_error(tr!("Neues Fenster: {e}", "New window: {e}"));
             }
         }
     }
@@ -501,7 +514,7 @@ impl App {
     pub(super) fn copy_path(&mut self) {
         if let Some(p) = self.cur_path() {
             actions::copy_text(self.hwnd, &p.to_string_lossy());
-            self.copied(format!("Dateipfad kopiert: {}", p.display()));
+            self.copied(tr!("Dateipfad kopiert: {}", "File path copied: {}", p.display()));
         }
     }
 
@@ -515,7 +528,7 @@ impl App {
             }
             self.dirty = true;
         } else {
-            self.toast("Suche gibt es nur in PDFs");
+            self.toast(t("Suche gibt es nur in PDFs", "Search is only available in PDFs"));
         }
     }
 
@@ -571,7 +584,7 @@ impl App {
             None => (page, -1),
         };
         s.busy = true;
-        s.status = "Suche …".into();
+        s.status = t("Suche …", "Searching…").into();
         self.pdf.push(id, DocJob::Find { query: s.text.clone(), page, index, forward });
         self.dirty = true;
     }
@@ -596,7 +609,7 @@ impl App {
                 }
                 self.view_changed();
             }
-            None => s.status = "Nicht gefunden".into(),
+            None => s.status = t("Nicht gefunden", "Not found").into(),
         }
         self.dirty = true;
     }
@@ -610,6 +623,7 @@ impl App {
         if self.start_screen() {
             return;
         }
+        self.press_settle();
         let has = self.cur().is_some();
         let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
         // Programme für „Öffnen in“ (wie „Öffnen mit“ im Explorer), erst beim Öffnen des Menüs gesucht.
@@ -618,7 +632,7 @@ impl App {
         if !with.is_empty() {
             with.push(Item::sep());
         }
-        with.push(Item::new(CMD_OPEN_WITH, "Andere App auswählen …", key(CMD_OPEN_WITH)));
+        with.push(Item::new(CMD_OPEN_WITH, t("Andere App auswählen …", "Choose another app…"), &key(CMD_OPEN_WITH)));
         let can_grid = self.cur().is_some_and(|d| d.kind.can_grid());
         let grid: Vec<Item> = GRID_MENU
             .iter()
@@ -629,54 +643,61 @@ impl App {
             })
             .collect();
         let zoom = vec![
-            Item::new(CMD_ZOOM_IN, "Vergrößern", key(CMD_ZOOM_IN)),
-            Item::new(CMD_ZOOM_OUT, "Verkleinern", key(CMD_ZOOM_OUT)),
-            Item::new(CMD_FIT, "Einpassen", key(CMD_FIT)),
-            Item::new(CMD_ACTUAL, "Originalgröße", key(CMD_ACTUAL)),
-            Item::new(CMD_WIDTH, "Seitenbreite", key(CMD_WIDTH)),
+            Item::new(CMD_ZOOM_IN, t("Vergrößern", "Zoom in"), &key(CMD_ZOOM_IN)),
+            Item::new(CMD_ZOOM_OUT, t("Verkleinern", "Zoom out"), &key(CMD_ZOOM_OUT)),
+            Item::new(CMD_FIT, t("Einpassen", "Fit"), &key(CMD_FIT)),
+            Item::new(CMD_ACTUAL, t("Originalgröße", "Actual size"), &key(CMD_ACTUAL)),
+            Item::new(CMD_WIDTH, t("Seitenbreite", "Page width"), &key(CMD_WIDTH)),
         ];
         let texty = self.cur().is_some_and(|d| super::select::texty(d.kind));
         // Gruppen: Öffnen, Ansicht, Datei, Standardviewer, Hilfe.
         let items = vec![
-            Item::new(CMD_NEW_WINDOW, "Neues Fenster", key(CMD_NEW_WINDOW)),
-            Item::new(CMD_EDIT, "Im Standardprogramm öffnen", key(CMD_EDIT)).enabled(has),
-            Item::sub("Öffnen in", with).enabled(has),
+            Item::new(CMD_NEW_WINDOW, t("Neues Fenster", "New window"), &key(CMD_NEW_WINDOW)),
+            Item::new(CMD_EDIT, t("Im Standardprogramm öffnen", "Open in default app"), &key(CMD_EDIT)).enabled(has),
+            Item::sub(t("Öffnen in", "Open in"), with).enabled(has),
             Item::sep(),
-            Item::sub("Rasteransicht", grid).enabled(has),
+            Item::sub(t("Rasteransicht", "Grid view"), grid).enabled(has),
             Item::sub("Zoom", zoom).enabled(self.view.is_some()),
-            Item::new(CMD_FULL, "Vollbild", key(CMD_FULL)).checked(self.fullscreen.is_some()),
-            Item::new(CMD_ROT_LEFT, "Links drehen", key(CMD_ROT_LEFT)).enabled(has),
-            Item::new(CMD_ROT_RIGHT, "Rechts drehen", key(CMD_ROT_RIGHT)).enabled(has),
+            Item::new(CMD_FULL, t("Vollbild", "Full screen"), &key(CMD_FULL)).checked(self.fullscreen.is_some()),
+            Item::new(CMD_ROT_LEFT, t("Links drehen", "Rotate left"), &key(CMD_ROT_LEFT)).enabled(has),
+            Item::new(CMD_ROT_RIGHT, t("Rechts drehen", "Rotate right"), &key(CMD_ROT_RIGHT)).enabled(has),
             Item::sep(),
-            Item::new(CMD_EXPLORER, "Im Explorer anzeigen", key(CMD_EXPLORER)).enabled(has),
-            Item::new(CMD_COPY_PATH, "Dateipfad kopieren", key(CMD_COPY_PATH)).enabled(has),
-            Item::new(CMD_PROPS, "Eigenschaften", key(CMD_PROPS)).enabled(has),
+            Item::new(CMD_EXPLORER, t("Im Explorer anzeigen", "Show in Explorer"), &key(CMD_EXPLORER)).enabled(has),
+            Item::new(CMD_COPY_PATH, t("Dateipfad kopieren", "Copy file path"), &key(CMD_COPY_PATH)).enabled(has),
+            Item::new(CMD_PROPS, t("Eigenschaften", "Properties"), &key(CMD_PROPS)).enabled(has),
             Item::sep(),
-            Item::new(CMD_COPY, "Kopieren", key(CMD_COPY)).enabled(has),
-            Item::new(CMD_EXTRACT, "Text erkennen und kopieren", key(CMD_EXTRACT)).enabled(texty),
-            Item::new(CMD_PASTE, "Aus Zwischenablage öffnen", key(CMD_PASTE)).enabled(crate::paste::available()),
-            Item::new(CMD_RECYCLE, "Löschen", key(CMD_RECYCLE)).enabled(has),
+            Item::new(CMD_COPY, t("Kopieren", "Copy"), &key(CMD_COPY)).enabled(has),
+            Item::new(CMD_EXTRACT, t("Text erkennen und kopieren", "Recognize and copy text"), &key(CMD_EXTRACT)).enabled(texty),
+            Item::new(CMD_PASTE, t("Aus Zwischenablage öffnen", "Open from clipboard"), &key(CMD_PASTE)).enabled(crate::paste::available()),
+            Item::new(CMD_RECYCLE, t("Löschen", "Delete"), &key(CMD_RECYCLE)).enabled(has),
             Item::sep(),
-            Item::new(CMD_DEFAULT, if ext.is_empty() { "Als Standard festlegen …".to_string() } else { format!("Für .{ext} als Standard festlegen …") }, key(CMD_DEFAULT)),
+            Item::new(CMD_DEFAULT, if ext.is_empty() { t("Als Standard festlegen …", "Set as default…").to_string() } else { tr!("Für .{ext} als Standard festlegen …", "Set as default for .{ext}…") }, &key(CMD_DEFAULT)),
             Item::sep(),
             Item::sub(
-                "Einstellungen",
+                t("Einstellungen", "Settings"),
                 vec![
-                    Item::new(CMD_INFO, "Dateiinformationen", key(CMD_INFO)).checked(self.show_info).enabled(has),
-                    Item::new(CMD_NAV, "Navigationszeile", key(CMD_NAV)).checked(self.show_nav),
-                    Item::new(CMD_STRIP, "Filmstreifen", key(CMD_STRIP)).checked(self.show_strip),
-                    Item::new(CMD_CODE, "Code gliedern", key(CMD_CODE)).checked(code_structure()),
+                    Item::new(CMD_INFO, t("Dateiinformationen", "File information"), &key(CMD_INFO)).checked(self.show_info).enabled(has),
+                    Item::new(CMD_NAV, t("Navigationszeile", "Navigation bar"), &key(CMD_NAV)).checked(self.show_nav),
+                    Item::new(CMD_STRIP, t("Filmstreifen", "Filmstrip"), &key(CMD_STRIP)).checked(self.show_strip),
+                    Item::new(CMD_CODE, t("Code gliedern", "Structure code"), &key(CMD_CODE)).checked(code_structure()),
                     Item::sep(),
-                    Item::sub("Darstellung", {
-                        let cur = crate::setup::setting_dword(crate::setup::THEME_SETTING).filter(|v| *v <= 2).unwrap_or(0);
-                        [(0, "Dunkel"), (1, "Hell"), (2, "Wie Windows")].iter().map(|&(v, t)| Item::new(CMD_THEME + v as usize, t, "").checked(cur == v)).collect()
-                    }),
+                    choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 2, CMD_THEME, [
+                        (2, t("Wie Windows", "Same as Windows")),
+                        (1, t("Hell", "Light")),
+                        (0, t("Dunkel", "Dark")),
+                    ]),
+                    // In beiden Sprachen lesbar, damit man aus der falschen zurückfindet.
+                    choice(t("Sprache (Language)", "Language (Sprache)"), crate::setup::LANG_SETTING, 0, CMD_LANG, [
+                        (0, t("Wie Windows", "Same as Windows")),
+                        (1, "Deutsch"),
+                        (2, "English"),
+                    ]),
                     Item::sep(),
-                    Item::new(CMD_OCR_HINT, "Hinweis bei Texterkennung ohne Rahmen", "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
+                    Item::new(CMD_OCR_HINT, t("Hinweis bei Texterkennung ohne Rahmen", "Hint when recognizing text without a frame"), "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
                 ],
             ),
-            Item::new(CMD_UPDATE, "Nach Updates suchen", key(CMD_UPDATE)),
-            Item::new(CMD_HELP, "Hilfe …", key(CMD_HELP)),
+            Item::new(CMD_UPDATE, t("Nach Updates suchen", "Check for updates"), &key(CMD_UPDATE)),
+            Item::new(CMD_HELP, t("Hilfe …", "Help…"), &key(CMD_HELP)),
         ];
         let d3d = self.gpu.as_ref().map(|g| g.d3d.clone());
         let Some(cmd) = crate::menu::popup(self.hwnd, d3d, items, at, keyboard) else {
@@ -695,7 +716,7 @@ impl App {
             c if (CMD_HANDLER..CMD_HANDLER + handlers.len()).contains(&c) => {
                 if let Some(p) = self.cur_path() {
                     if !actions::open_with_handler(&handlers[c - CMD_HANDLER].1, &p) {
-                        self.toast_error("Das Programm ließ sich nicht starten.");
+                        self.toast_error(t("Das Programm ließ sich nicht starten.", "The program could not be started."));
                     }
                 }
             }
@@ -718,6 +739,10 @@ impl App {
             c if (CMD_THEME..CMD_THEME + 3).contains(&c) => {
                 let _ = crate::setup::set_setting_dword(crate::setup::THEME_SETTING, (c - CMD_THEME) as u32);
                 self.apply_theme();
+            }
+            c if (CMD_LANG..CMD_LANG + 3).contains(&c) => {
+                let _ = crate::setup::set_setting_dword(crate::setup::LANG_SETTING, (c - CMD_LANG) as u32);
+                self.apply_language();
             }
             CMD_FULL => self.toggle_fullscreen(),
             CMD_ZOOM_IN => self.zoom_center(1.25),
@@ -767,16 +792,37 @@ impl App {
     pub(super) fn toggle_code(&mut self) {
         let on = !code_structure();
         let _ = crate::setup::set_setting_dword(crate::textdoc::STRUCTURE_SETTING, u32::from(on));
-        let msg = if on { "Code gegliedert" } else { "Code wie in der Datei" }.to_string();
+        let msg = if on { t("Code gegliedert", "Code structured") } else { t("Code wie in der Datei", "Code as in the file") }.to_string();
         let others: Vec<DocId> = self.docs.iter().filter(|d| d.kind == Kind::Text && Some(d.id) != self.current).map(|d| d.id).collect();
-        for id in others {
-            self.docs.retain(|d| d.id != id);
-            self.pdf.retain(|d, _| d != id);
-            self.pdf.push(id, DocJob::Close);
-        }
+        self.drop_docs(&others);
         match self.cur().filter(|d| d.kind == Kind::Text).map(|d| d.path.clone()) {
             Some(p) => self.show_changed(&p, p.clone(), msg),
             None => self.toast(msg),
+        }
+    }
+
+    /// Sprache nach der Einstellung setzen. Die Dateien werden neu geladen: ihre Angaben und Hinweise
+    /// stehen noch in der alten Sprache.
+    fn apply_language(&mut self) {
+        let before = afv_core::lang::english();
+        crate::setup::apply_language();
+        if afv_core::lang::english() == before {
+            return;
+        }
+        let others: Vec<DocId> = self.docs.iter().filter(|d| Some(d.id) != self.current).map(|d| d.id).collect();
+        self.drop_docs(&others);
+        if let Some(p) = self.cur_path() {
+            self.show_changed(&p, p.clone(), t("Sprache: Deutsch", "Language: English").into());
+        }
+    }
+
+    /// Vorgeladene Dokumente verwerfen.
+    fn drop_docs(&mut self, ids: &[DocId]) {
+        self.docs.retain(|d| !ids.contains(&d.id));
+        self.images.retain(|d, _| !ids.contains(&d));
+        self.pdf.retain(|d, _| !ids.contains(&d));
+        for &id in ids {
+            self.pdf.push(id, DocJob::Close);
         }
     }
 
@@ -810,6 +856,7 @@ impl App {
 
     /// Datei-Öffnen-Dialog (Strg+O, Startfenster).
     pub(super) fn pick_and_open(&mut self) {
+        self.press_settle();
         if let Some(p) = shell::pick_file() {
             self.open(p, None);
             self.dirty = true;
@@ -848,7 +895,7 @@ impl App {
         let Ok(exe) = std::env::current_exe() else { return };
         match std::process::Command::new(exe).arg("--install").spawn() {
             Ok(_) => self.quit = true,
-            Err(e) => self.toast_error(&format!("Installation nicht möglich: {e}")),
+            Err(e) => self.toast_error(&tr!("Installation nicht möglich: {e}", "Installation not possible: {e}")),
         }
     }
 
@@ -924,6 +971,15 @@ pub(super) fn parse_local(s: &str) -> Option<SystemTime> {
     }
     let ticks = ((ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64).checked_sub(116_444_736_000_000_000)?;
     Some(UNIX_EPOCH + Duration::from_nanos(ticks * 100))
+}
+
+/// Weltzeit als Ortszeit (Jahr, Monat, Tag, Stunde, Minute).
+pub(crate) fn utc_to_local(utc: [u16; 5]) -> Option<[u16; 5]> {
+    let [year, month, day, hour, minute] = utc;
+    let utc = SYSTEMTIME { wYear: year, wMonth: month, wDay: day, wHour: hour, wMinute: minute, ..Default::default() };
+    let mut l = SYSTEMTIME::default();
+    unsafe { SystemTimeToTzSpecificLocalTime(None, &utc, &mut l).ok()? };
+    Some([l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute])
 }
 
 /// FILETIME (UTC) als Ortszeit „TT.MM.JJJJ hh:mm“.

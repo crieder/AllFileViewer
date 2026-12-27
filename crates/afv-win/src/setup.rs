@@ -12,6 +12,8 @@
 //! Ein Leertasten-Dienst älterer Versionen wird bei Installation und Registrierung beendet und
 //! samt Autostart entfernt.
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::path::{Path, PathBuf};
 
 use afv_core::PRODUCT_NAME;
@@ -57,15 +59,7 @@ pub fn handle_args() -> Option<i32> {
     let arg = std::env::args_os().nth(1)?;
     let flag = |f: &str| std::env::args_os().skip(2).any(|a| a == f);
     let res = match arg.to_str()? {
-        // Das Setup zeigt den Hinweis zur Nutzungsstatistik auf seiner letzten Seite.
-        "--install" => install(!flag("--still")).inspect(|_| {
-            if flag("--statistik-hinweis") {
-                let _ = set_dword(APP_KEY, crate::usage::HINT, 1);
-            }
-        }),
-        // Nutzungsstatistik: Widerspruch (Art. 21 DSGVO) bzw. wieder an.
-        "--statistik-aus" => crate::usage::object(),
-        "--statistik-an" => crate::usage::resume(),
+        "--install" => install(!flag("--still")),
         // Update-Kanal und automatische Suche nach Updates (Werte unter Software\<Produkt>).
         "--kanal-rc" => set_str(APP_KEY, crate::update::CHANNEL_SETTING, "rc"),
         "--kanal-stable" => set_str(APP_KEY, crate::update::CHANNEL_SETTING, "stable"),
@@ -207,7 +201,7 @@ fn register_app(exe: &Path) -> Result<(), String> {
     let apps = format!(r"{CLASSES}\Applications\{}", afv_core::EXE_NAME);
     set_str(&format!(r"{apps}\shell\open\command"), "", &cmd)?;
     set_str(&format!(r"{APP_KEY}\Capabilities"), "ApplicationName", PRODUCT_NAME)?;
-    set_str(&format!(r"{APP_KEY}\Capabilities"), "ApplicationDescription", "Schneller Datei-Viewer")?;
+    set_str(&format!(r"{APP_KEY}\Capabilities"), "ApplicationDescription", t("Schneller Datei-Viewer", "Fast file viewer"))?;
     set_str(r"Software\RegisteredApplications", PRODUCT_NAME, &format!(r"{APP_KEY}\Capabilities"))
 }
 
@@ -219,7 +213,7 @@ fn register_ext(exe: &Path, ext: &str, icon: Option<PathBuf>) -> Result<(), Stri
         Some(p) => p.display().to_string(),
         None => format!("\"{}\",0", exe.display()),
     };
-    set_str(&prog, "", &format!("{}-Datei ({PRODUCT_NAME})", ext.to_ascii_uppercase()))?;
+    set_str(&prog, "", &tr!("{}-Datei ({PRODUCT_NAME})", "{} file ({PRODUCT_NAME})", ext.to_ascii_uppercase()))?;
     set_str(&format!(r"{prog}\DefaultIcon"), "", &icon)?;
     set_str(&format!(r"{prog}\shell\open\command"), "", &format!("\"{}\" \"%1\"", exe.display()))?;
     // Bilder und Videos: Windows zeigt die Miniaturansicht ohne aufgesetztes Programmsymbol.
@@ -400,14 +394,27 @@ pub(crate) fn setting_dword(name: &str) -> Option<u32> {
     (r == ERROR_SUCCESS).then_some(v)
 }
 
-/// Darstellung (Menü › Einstellungen): 0 = dunkel (Standard), 1 = hell, 2 = wie Windows.
+/// Darstellung (Menü › Einstellungen): 0 = dunkel, 1 = hell, 2 oder nichts = wie Windows (Standard).
 pub(crate) const THEME_SETTING: &str = "Darstellung";
+
+/// Sprache (Menü › Einstellungen): 0 = wie Windows (Standard), 1 = Deutsch, 2 = Englisch.
+pub(crate) const LANG_SETTING: &str = "Sprache";
+
+/// Sprache der Oberfläche nach der Einstellung setzen.
+pub(crate) fn apply_language() {
+    afv_core::lang::set_english(match setting_dword(LANG_SETTING) {
+        Some(1) => false,
+        Some(2) => true,
+        _ => !crate::dialog::german(),
+    });
+}
 
 /// Soll AllFileViewer hell erscheinen?
 pub(crate) fn light_theme() -> bool {
     match setting_dword(THEME_SETTING) {
+        Some(0) => false,
         Some(1) => true,
-        Some(2) => {
+        _ => {
             let (mut v, mut size) = (0u32, 4u32);
             let r = unsafe {
                 RegGetValueW(
@@ -420,9 +427,9 @@ pub(crate) fn light_theme() -> bool {
                     Some(&mut size),
                 )
             };
-            r == ERROR_SUCCESS && v == 1
+            // Ohne den Wert ist Windows hell.
+            r != ERROR_SUCCESS || v == 1
         }
-        _ => false,
     }
 }
 
@@ -490,7 +497,7 @@ fn create_link(target: &Path, link: &Path) -> windows::core::Result<()> {
         if let Some(dir) = target.parent() {
             sl.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
         }
-        sl.SetDescription(w!("Schneller Datei-Viewer"))?;
+        sl.SetDescription(&HSTRING::from(t("Schneller Datei-Viewer", "Fast file viewer")))?;
         let pf: IPersistFile = sl.cast()?;
         pf.Save(&HSTRING::from(link.as_os_str()), true)
     }

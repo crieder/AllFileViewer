@@ -54,6 +54,7 @@ pub mod ics;
 pub mod imgmeta;
 pub mod jxl;
 pub mod keys;
+pub mod lang;
 pub mod mesh;
 #[cfg(feature = "ifc")]
 mod mesh_ifc;

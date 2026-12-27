@@ -2,6 +2,8 @@
 //! Job mit Speichergrenze, der mit dem Viewer endet, dazu ein Zeitlimit. Stürzt das Hilfsprogramm
 //! bei einer fehlerhaften Datei ab, meldet der Viewer nur „nicht darstellbar“.
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::io::Read;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -24,7 +26,7 @@ pub fn load(path: &Path) -> Result<Mesh, String> {
     static N: AtomicU32 = AtomicU32::new(0);
     let exe = crate::shell::exe_dir().join(HELPER);
     if !exe.is_file() {
-        return Err(format!("{HELPER} fehlt im Programmordner"));
+        return Err(tr!("{HELPER} fehlt im Programmordner", "{HELPER} is missing in the program folder"));
     }
     let out = std::env::temp_dir().join(format!("afv-cad-{}-{}.bin", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let result = run(&exe, path, &out);
@@ -36,12 +38,13 @@ fn run(exe: &Path, path: &Path, out: &Path) -> Result<Mesh, String> {
     let mut child = Command::new(exe)
         .arg(path)
         .arg(out)
+        .env(afv_core::lang::ENV, if afv_core::lang::english() { "en" } else { "de" })
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
-        .map_err(|e| format!("{HELPER} startet nicht: {e}"))?;
+        .map_err(|e| tr!("{HELPER} startet nicht: {e}", "{HELPER} does not start: {e}"))?;
     let process = HANDLE(child.as_raw_handle());
     // Job: Speichergrenze, und der Prozess endet spätestens mit dem Job (auch wenn der Viewer endet).
     let job = unsafe { CreateJobObjectW(None, None) }.ok();
@@ -69,9 +72,9 @@ fn run(exe: &Path, path: &Path, out: &Path) -> Result<Mesh, String> {
         let _ = e.read_to_string(&mut msg);
     }
     match status {
-        _ if !finished => Err("Nicht darstellbar: Die Zerlegung dauert zu lange".into()),
+        _ if !finished => Err(t("Nicht darstellbar: Die Zerlegung dauert zu lange", "Cannot be displayed: tessellation takes too long").into()),
         Some(s) if s.success() => afv_core::mesh::read_tris(&std::fs::read(out).map_err(|e| e.to_string())?),
-        _ if !msg.trim().is_empty() => Err(format!("Nicht darstellbar: {}", msg.trim().trim_start_matches("Nicht darstellbar: "))),
-        _ => Err("Nicht darstellbar: Die Datei ließ sich nicht zerlegen".into()),
+        _ if !msg.trim().is_empty() => Err(tr!("Nicht darstellbar: {}", "Cannot be displayed: {}", msg.trim().trim_start_matches("Nicht darstellbar: "))),
+        _ => Err(t("Nicht darstellbar: Die Datei ließ sich nicht zerlegen", "Cannot be displayed: the file could not be tessellated").into()),
     }
 }

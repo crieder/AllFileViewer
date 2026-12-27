@@ -372,12 +372,14 @@ pub fn click_sound() {
     }
 }
 
+use afv_core::lang::t;
+
 /// Hinweisfenster mit „Nicht mehr anzeigen“. true = Haken gesetzt.
 pub fn hint_dialog(hwnd: HWND, main: &str, text: &str) -> bool {
     use windows::Win32::UI::Controls::*;
     let Ok(f) = crate::dialog::load() else { return false };
     let (title, main, text) = (HSTRING::from(afv_core::PRODUCT_NAME), HSTRING::from(main), HSTRING::from(text));
-    let check = w!("Diesen Hinweis nicht mehr anzeigen");
+    let check = HSTRING::from(t("Diesen Hinweis nicht mehr anzeigen", "Do not show this hint again"));
     let cfg = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: hwnd,
@@ -387,7 +389,7 @@ pub fn hint_dialog(hwnd: HWND, main: &str, text: &str) -> bool {
         Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
         pszMainInstruction: PCWSTR(main.as_ptr()),
         pszContent: PCWSTR(text.as_ptr()),
-        pszVerificationText: check,
+        pszVerificationText: PCWSTR(check.as_ptr()),
         ..Default::default()
     };
     let mut checked = BOOL(0);
@@ -400,8 +402,9 @@ pub fn ask_replace(hwnd: HWND, main: &str) -> Option<bool> {
     use windows::Win32::UI::Controls::*;
     let f = crate::dialog::load().ok()?;
     let (title, main) = (HSTRING::from(afv_core::PRODUCT_NAME), HSTRING::from(main));
-    let (copy, replace) = (w!("Als Kopie speichern\nDas Original bleibt unverändert."), w!("Original ersetzen\nDie bisherige Fassung geht verloren."));
-    let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: copy }, TASKDIALOG_BUTTON { nButtonID: 101, pszButtonText: replace }];
+    let copy = HSTRING::from(t("Als Kopie speichern\nDas Original bleibt unverändert.", "Save as a copy\nThe original stays unchanged."));
+    let replace = HSTRING::from(t("Original ersetzen\nDie bisherige Fassung geht verloren.", "Replace the original\nThe previous version is lost."));
+    let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: PCWSTR(copy.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: 101, pszButtonText: PCWSTR(replace.as_ptr()) }];
     let cfg = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: hwnd,

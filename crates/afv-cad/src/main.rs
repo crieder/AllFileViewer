@@ -3,11 +3,14 @@
 //! Rückgabewert 1. Ohne Fenster und ohne Konsole.
 #![windows_subsystem = "windows"]
 
+use afv_core::tr;
+
 fn main() {
+    afv_core::lang::set_english(std::env::var(afv_core::lang::ENV).is_ok_and(|v| v == "en"));
     // Ein Panic beendet das Programm geordnet mit Meldung, statt über abort einen Fehlerbericht
     // von Windows auszulösen.
     std::panic::set_hook(Box::new(|info| {
-        eprintln!("Nicht darstellbar: interner Fehler beim Zerlegen ({info})");
+        eprintln!("{}", tr!("interner Fehler beim Zerlegen ({info})", "internal error during tessellation ({info})"));
         std::process::exit(3);
     }));
     let args: Vec<_> = std::env::args_os().skip(1).collect();

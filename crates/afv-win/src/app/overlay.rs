@@ -3,6 +3,7 @@
 use afv_core::pdf::Hit;
 
 use afv_core::formats::human_size;
+use super::press::inside;
 use super::*;
 use crate::actions;
 use crate::gpu::{Font, hex};
@@ -47,7 +48,7 @@ impl App {
     }
 
     /// Liegt der Punkt auf dem Filmstreifen?
-    fn on_strip(&self, y: f32) -> bool {
+    pub(super) fn on_strip(&self, y: f32) -> bool {
         self.show_strip && y >= self.strip_top() && y < self.vh - self.status_h()
     }
 
@@ -71,7 +72,7 @@ impl App {
             gpu.fill(r, SURFACE(), 0.96);
             gpu.outline(r, ACCENT(), 1.5 * u);
             let status = if s.status.is_empty() { String::new() } else { format!("   {}", s.status) };
-            gpu.text_left(&format!("Suchen: {}▏{status}", s.text), rect(x + 10.0 * u, 24.0 * u, 344.0 * u, 24.0 * u), TEXT());
+            gpu.text_left(&tr!("Suchen: {}▏{status}", "Find: {}▏{status}", s.text), rect(x + 10.0 * u, 24.0 * u, 344.0 * u, 24.0 * u), TEXT());
         }
         // Im Startfenster gibt es keine Statuszeile: Hinweise unten in der Mitte.
         if let (true, Some((msg, error))) = (self.start_screen(), &self.toast) {
@@ -99,9 +100,10 @@ impl App {
         }
         let u = self.ui();
         let b = [self.vw / 2.0 - 150.0 * u, self.view_h() / 2.0 + 70.0 * u, 300.0 * u, 38.0 * u];
-        let r = rect(b[0], b[1], b[2], b[3]);
+        let (r, k) = (rect(b[0], b[1], b[2], b[3]), self.press.amount(&b));
         gpu.fill(r, ACCENT(), 1.0);
-        gpu.text("Erweiterung im Microsoft Store", r, ON_ACCENT());
+        gpu.press(r, 0.0, Face::Accent, k, u);
+        gpu.text(t("Erweiterung im Microsoft Store", "Extension in the Microsoft Store"), r, accent_ink(k));
         self.store_btn = Some(b);
     }
 
@@ -125,64 +127,94 @@ impl App {
         [self.vw - iw, y0, iw, y1 - y0]
     }
 
-    /// Zeilen der Dateiinformationen: Name, Wert, was ein Klick darauf tut.
-    fn info_rows(&mut self) -> Vec<(String, String, Option<InfoAct>)> {
-        let mut rows: Vec<(String, String, Option<InfoAct>)> = Vec::new();
-        let (sink, view_info) = (self.sink.clone(), self.view.as_ref().map(|v| (v.current_page(), v.page_count(), v.scale())));
+    /// Zeilen der Dateiinformationen, nach Gruppen geordnet.
+    fn info_rows(&mut self) -> Vec<InfoRow> {
+        let mut rows: Vec<InfoRow> = Vec::new();
+        let mut add = |group: InfoGroup, name: String, value: String, act: Option<InfoAct>| {
+            match rows.iter_mut().find(|r| r.name == name) {
+                None => rows.push(InfoRow { group, name, value, act }),
+                // Dieselbe Angabe aus zwei Quellen (Titel eines PDF): die änderbare Zeile gewinnt.
+                Some(r) if r.act.is_none() && matches!(act, Some(InfoAct::Prop(_))) => {
+                    let value = if value.is_empty() { std::mem::take(&mut r.value) } else { value };
+                    *r = InfoRow { group, name, value, act };
+                }
+                Some(_) => {}
+            }
+        };
+        let (sink, view_info) = (self.sink.clone(), self.view.as_ref().map(|v| (v.current_page(), v.page_count())));
         let Some(d) = self.current.and_then(|id| self.docs.iter_mut().find(|d| d.id == id)) else { return rows };
         let ext = d.path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         // Bild in einem Format, das Windows auch schreiben kann.
         let img = d.kind == Kind::Image && crate::imgedit::editable(&d.path);
         let on = |yes: bool, act: InfoAct| yes.then_some(act);
         let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        rows.push(("Datei".into(), name, Some(InfoAct::Rename)));
+        use InfoGroup::*;
+        add(File, t("Name", "Name").into(), name, Some(InfoAct::Rename));
         if !ext.is_empty() {
-            rows.push(("Dateityp".into(), format!(".{ext}"), on(img, InfoAct::Convert)));
+            add(File, t("Dateityp", "File type").into(), format!(".{ext}"), on(img, InfoAct::Convert));
         }
         if let Some(dir) = d.path.parent() {
-            rows.push(("Ordner".into(), dir.to_string_lossy().into_owned(), Some(InfoAct::Move)));
+            add(File, t("Ordner", "Folder").into(), dir.to_string_lossy().into_owned(), Some(InfoAct::Move));
         }
-        rows.push(("Größe".into(), human_size(d.file_size), on(img, InfoAct::Shrink)));
+        add(File, t("Größe", "Size").into(), human_size(d.file_size), on(img, InfoAct::Shrink));
         if !d.modified.is_empty() {
-            rows.push(("Geändert".into(), d.modified.clone(), None));
+            add(File, t("Geändert", "Modified").into(), d.modified.clone(), None);
         }
-        if let (Some((page, count, scale)), Some(sizes)) = (view_info, &d.sizes) {
+        if let (Some((page, count)), Some(sizes)) = (view_info, &d.sizes) {
             match d.kind {
-                Kind::Image => rows.push(("Abmessungen".into(), format!("{} × {} px", sizes[0].0, sizes[0].1), on(img, InfoAct::Resize))),
-                _ if count > 1 => rows.push(("Seiten".into(), format!("{} von {count}", page + 1), None)),
+                Kind::Image => add(Content, t("Abmessungen", "Dimensions").into(), format!("{} × {} px", sizes[0].0, sizes[0].1), on(img, InfoAct::Resize)),
+                _ if count > 1 => add(Content, t("Seiten", "Pages").into(), tr!("{} von {count}", "{} of {count}", page + 1), None),
                 _ => {}
             }
-            rows.push(("Zoom".into(), format!("{:.0} %", scale * 100.0), None));
         }
-        rows.extend(d.info.iter().map(|(k, v)| (k.clone(), v.clone(), None)));
+        for (k, v) in &d.info {
+            add(Content, k.clone(), v.clone(), None);
+        }
+        // Erst beim Öffnen der Dateiinformationen lesen (eigener Thread).
+        if d.props.is_none() || std::mem::take(&mut d.props_stale) {
+            d.props.get_or_insert_default();
+            crate::props::load(sink, d.id, d.path.clone());
+        }
         match &d.props {
-            // Erst beim Öffnen der Dateiinformationen lesen (eigener Thread).
-            None => {
-                d.props = Some(Vec::new());
-                crate::props::load(sink, d.id, d.path.clone());
-            }
+            None => {}
             Some(props) => {
                 let depth = img && !crate::imgedit::depths(&ext).is_empty();
                 for (i, p) in props.iter().enumerate() {
-                    let (label, act) = match p.canon.as_str() {
-                        "System.DateCreated" => (p.name.clone(), Some(InfoAct::Created)),
-                        "System.FileAttributes" => {
-                            rows.push((p.name.clone(), fileinfo::attr_text(d.attrs), Some(InfoAct::Attr)));
-                            continue;
+                    let edit = p.writable.then_some(InfoAct::Prop(i));
+                    match p.canon.as_str() {
+                        "System.DateCreated" => add(File, t("Erstellt", "Created").into(), p.value.clone(), Some(InfoAct::Created)),
+                        "System.FileAttributes" => add(File, t("Attribute", "Attributes").into(), fileinfo::attr_text(d.attrs), Some(InfoAct::Attr)),
+                        // In Bildern ist das Aufnahme- und Bearbeitungszeit; gleiche Namen erscheinen nur einmal.
+                        "System.Photo.DateTaken" | "System.Document.DateCreated" if d.kind == Kind::Image => add(Content, t("Aufgenommen", "Date taken").into(), p.value.clone(), edit),
+                        "System.Document.DateSaved" if d.kind == Kind::Image => add(Content, t("Bearbeitet", "Date edited").into(), p.value.clone(), edit),
+                        "System.Image.BitDepth" => add(Content, t("Farbtiefe", "Color depth").into(), tr!("{} Bit", "{}-bit", p.value), on(depth, InfoAct::Depth)),
+                        "System.Image.HorizontalResolution" => {
+                            let act = on(img && crate::imgedit::dpi_editable(&d.path), InfoAct::Dpi);
+                            add(Content, t("Auflösung", "Resolution").into(), p.value.clone(), act);
                         }
-                        "System.Image.BitDepth" => ("Farbtiefe".into(), on(depth, InfoAct::Depth)),
-                        "System.Image.HorizontalResolution" => ("Auflösung".into(), on(img && crate::imgedit::dpi_editable(&d.path), InfoAct::Dpi)),
-                        _ => (p.name.clone(), p.writable.then_some(InfoAct::Prop(i))),
-                    };
-                    if !rows.iter().any(|r| r.0 == label) {
-                        rows.push((label, p.value.clone(), act));
+                        c if crate::props::EDITABLE.contains(&c) => add(Description, p.name.clone(), p.value.clone(), edit),
+                        c if ["Image", "Photo", "Media", "Video", "Audio", "Music", "Document", "GPS"].iter().any(|k| c.strip_prefix("System.").is_some_and(|c| c.starts_with(k))) => {
+                            add(Content, p.name.clone(), p.value.clone(), edit)
+                        }
+                        _ => add(System, p.name.clone(), p.value.clone(), edit),
                     }
                 }
             }
         }
+        // Unter „Datei“ zuletzt: Erstellt, Geändert, Attribute (die Eigenschaften kommen erst nach dem Lesen dazu).
+        rows.sort_by_key(|r| {
+            let rank = match r.act {
+                Some(InfoAct::Created) => 1,
+                Some(InfoAct::Attr) => 3,
+                _ if r.group == File && r.name == t("Geändert", "Modified") => 2,
+                _ => 0,
+            };
+            (r.group, rank)
+        });
         rows
     }
 
+    /// Titel oben bleibt stehen, darunter rollen die Gruppen.
     fn draw_info(&mut self, gpu: &mut Gpu) {
         self.info_hits.clear();
         // Andere Datei angezeigt: offenes Eingabefeld speichern und schließen.
@@ -199,39 +231,79 @@ impl App {
         let p = 16.0 * u;
         gpu.fill(rect(x, y, w, h), SURFACE(), 0.94);
         gpu.fill(rect(x, y, 1.0 * u, h), LINE(), 1.0);
-        gpu.clip(rect(x, y, w, h));
         let inner = w - 2.0 * p;
+        gpu.label(t("Dateiinformationen", "File information"), rect(x + p, y + p, inner, 20.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
         let (head, body) = (Font::new(12.0 * u), Font::new(13.0 * u).wrap());
-        let mut cy = y + p - self.info_scroll;
-        gpu.label("Dateiinformationen", rect(x + p, cy, inner, 20.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
-        cy += 32.0 * u;
-        for (k, v, idx) in &rows {
-            gpu.label(k, rect(x + p, cy, inner, 18.0 * u), MUTED(), 1.0, head);
-            cy += 18.0 * u;
-            let vh = gpu.measure(v, body, inner - 20.0 * u).1.max(18.0 * u);
-            let r = [x + p - 6.0 * u, cy - 2.0 * u, inner + 12.0 * u, vh + 4.0 * u];
-            if let Some(i) = idx {
-                let hot = self.info_hot == Some(*i);
+        // Erst messen und den Bildlauf begrenzen, dann zeichnen: sonst steht am Ende ein leerer Rand.
+        let (top, view) = (y + p + 28.0 * u, (h - p - 28.0 * u).max(0.0));
+        let (mut cy, mut group) = (0.0, None);
+        let mut placed = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let mut title = None;
+            if group != Some(r.group) {
+                cy += if group.is_some() { 12.0 * u } else { 0.0 };
+                title = Some(cy);
+                cy += 26.0 * u;
+                group = Some(r.group);
+            }
+            let vh = gpu.measure(&r.value, body, inner - 20.0 * u).1.max(18.0 * u);
+            placed.push((r, title, cy, vh));
+            cy += 18.0 * u + vh + 10.0 * u;
+        }
+        let max = (cy + 6.0 * u - view).max(0.0);
+        self.info_scroll = self.info_scroll.clamp(0.0, max);
+        let image = self.cur().is_some_and(|d| matches!(d.kind, Kind::Image | Kind::Jxl));
+        gpu.clip(rect(x, top, w, view));
+        for (r, title, at, vh) in placed {
+            if let Some(ty) = title {
+                gpu.label(r.group.title(image), rect(x + p, top + ty - self.info_scroll, inner, 18.0 * u), ACCENT(), 1.0, head.bold());
+            }
+            let cy = top + at - self.info_scroll;
+            gpu.label(&r.name, rect(x + p, cy, inner, 18.0 * u), MUTED(), 1.0, head);
+            let cy = cy + 18.0 * u;
+            let b = [x + p - 6.0 * u, cy - 2.0 * u, inner + 12.0 * u, vh + 4.0 * u];
+            if let Some(i) = r.act {
+                // Bei offenem Eingabefeld ist nur dessen Wert hervorgehoben.
+                let editing = self.info_edit.as_ref().map(|e| e.act);
+                let hot = editing.or(self.info_hot) == Some(i);
                 // Stift: Wert lässt sich eingeben; Pfeil: Menü oder Dialog.
                 let icon = if i.edits() { "\u{E70F}" } else { "\u{E76C}" };
+                let br = rect(b[0], b[1], b[2], b[3]);
                 if hot {
-                    gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER(), 1.0);
+                    gpu.round(br, 4.0 * u, HOVER(), 1.0);
                 }
-                gpu.label(icon, rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT() } else { MUTED() }, if hot { 1.0 } else { 0.5 }, Font::new(11.0 * u).icons());
-                self.info_hits.push((*i, r));
+                gpu.press(br, 4.0 * u, Face::Row, self.press.amount(&b), u);
+                gpu.label(icon, rect(x + w - p - 14.0 * u, cy, 14.0 * u, 18.0 * u), if hot { ACCENT() } else { MUTED() }, 1.0, Font::new(11.0 * u).icons());
+                // Nur der sichtbare Teil der Zeile nimmt Klicks an.
+                if cy + vh > top && cy < top + view {
+                    self.info_hits.push((i, b));
+                }
             }
             // Leeres Feld, das sich ausfüllen lässt (Titel, Markierungen …).
-            let (shown, color) = if v.is_empty() { ("Hinzufügen …", MUTED()) } else { (v.as_str(), TEXT()) };
+            let (shown, color) = if r.value.is_empty() { (t("Hinzufügen …", "Add…"), MUTED()) } else { (r.value.as_str(), TEXT()) };
             gpu.label(shown, rect(x + p, cy, inner - 20.0 * u, vh + 2.0 * u), color, 1.0, body);
-            cy += vh + 10.0 * u;
         }
-        let total = cy + self.info_scroll - y + p;
-        self.info_scroll = self.info_scroll.clamp(0.0, (total - h).max(0.0));
         gpu.unclip();
+        if let Some(e) = &self.info_edit {
+            gpu.fill(rect(e.rect[0], e.rect[1], e.rect[2], e.rect[3]), HOVER(), 1.0);
+            gpu.outline(rect(e.rect[0] - 0.5, e.rect[1] - 0.5, e.rect[2] + 1.0, e.rect[3] + 1.0), ACCENT(), 1.0);
+        }
+        if max > 0.0 {
+            // Oben und unten 12 px ausblenden, dazu ein schmaler Rollbalken.
+            let (fx, fw) = (x + 1.0 * u, w - 1.0 * u);
+            if self.info_scroll > 0.5 {
+                gpu.vgradient(rect(fx, top, fw, 12.0 * u), &[(0.0, SURFACE(), 1.0), (1.0, SURFACE(), 0.0)]);
+            }
+            if self.info_scroll < max - 0.5 {
+                gpu.vgradient(rect(fx, top + view - 12.0 * u, fw, 12.0 * u), &[(0.0, SURFACE(), 0.0), (1.0, SURFACE(), 1.0)]);
+            }
+            let thumb = (view * view / (view + max)).max(24.0 * u);
+            gpu.round(rect(x + w - 7.0 * u, top + (view - thumb) * self.info_scroll / max, 3.0 * u, thumb), 1.5 * u, MUTED(), 0.6);
+        }
     }
 
-    fn over_info(&self, x: f32, y: f32) -> bool {
-        self.show_info && inside(&self.info_rect(), x, y)
+    pub(super) fn over_info(&self, x: f32, y: f32) -> bool {
+        self.show_info && self.help.is_none() && inside(&self.info_rect(), x, y)
     }
 
     /// Maus über den Dateiinformationen: neu zeichnen, wenn ein anderer Wert darunter liegt.
@@ -259,7 +331,16 @@ impl App {
         if !self.over_info(x, y) {
             return false;
         }
-        if let Some(&(act, r)) = self.info_hits.iter().find(|(_, r)| inside(r, x, y)) {
+        // Klick auf den Rand des offenen Eingabefelds: weiter eingeben.
+        if let Some(e) = self.info_edit.as_ref().filter(|e| inside(&e.rect, x, y)) {
+            let _ = unsafe { SetFocus(Some(e.hwnd)) };
+            return true;
+        }
+        if let Some(&(act, mut r)) = self.info_hits.iter().find(|(_, r)| inside(r, x, y)) {
+            // Feld mindestens so hoch wie seine Schrift braucht, auf ganzen Pixeln.
+            r = r.map(f32::round);
+            r[1] += self.ui().round();
+            r[3] = r[3].max((23.0 * self.ui()).round());
             if act.edits() {
                 self.info_begin_edit(act, r);
             } else {
@@ -280,8 +361,9 @@ impl App {
             _ => None,
         };
         let u = self.ui();
-        if let Some((hwnd, font)) = edit_box(self.hwnd, &text, r, (13.0 * u) as i32, sel) {
-            self.info_edit = Some(InfoEdit { hwnd, font, act, doc, start: text });
+        if let Some((hwnd, font)) = edit_box(self.hwnd, &text, r, (6.0 * u).round() as i32, (13.0 * u) as i32, sel) {
+            self.info_edit = Some(InfoEdit { rect: r, hwnd, font, act, doc, start: text });
+            self.dirty = true;
         }
     }
 
@@ -317,10 +399,10 @@ impl App {
         let path = d.path.clone();
         match crate::props::write(&path, &p, &text) {
             Ok(()) => {
-                d.props = None;
-                self.toast(format!("{} gespeichert", p.name));
+                d.props_stale = true;
+                self.toast(tr!("{} gespeichert", "{} saved", p.name));
             }
-            Err(err) => self.toast_error(format!("{} ließ sich nicht speichern: {err}", p.name)),
+            Err(err) => self.toast_error(tr!("{} ließ sich nicht speichern: {err}", "{} could not be saved: {err}", p.name)),
         }
         self.dirty = true;
     }
@@ -344,6 +426,7 @@ impl App {
             let x = x0 + k as f32 * (cw + gap);
             let cell = [x, y0 + gap, cw, ch];
             self.strip_hits.push((i, cell));
+            gpu.press(rect(cell[0] - 4.0 * u, cell[1] - 4.0 * u, cw + 8.0 * u, ch + 8.0 * u), 4.0 * u, Face::Row, self.press.amount(&cell), u);
             let path = &self.files[i];
             match self.thumbs.get(path) {
                 Some(Some((bmp, w, h))) => {
@@ -392,10 +475,12 @@ impl App {
             let r = rect(self.vw - (i as f32 + 1.0) * bw, 0.0, bw, bh);
             let hot = crate::frame::hover() == code;
             if hot {
+                let down = crate::frame::pressed() == code;
                 if code == HTCLOSE {
-                    gpu.fill(r, hex(0xc42b1c), 1.0);
+                    gpu.fill(r, hex(if down { 0xa52315 } else { 0xc42b1c }), 1.0);
                 } else {
                     gpu.fill(r, EDGE(), 0.08);
+                    gpu.press(r, 0.0, Face::Plain, if down { 1.0 } else { 0.0 }, u);
                 }
             }
             gpu.label(glyph, r, if hot && code == HTCLOSE { Rgb(1.0, 1.0, 1.0) } else { TEXT() }, 1.0, icons);
@@ -423,18 +508,18 @@ impl App {
         // Für die Endung der zuletzt angesehenen Datei (sonst allgemein).
         let last_ext = if last { self.store.current().and_then(|c| c.path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())) } else { None };
         let default_label = match last_ext {
-            Some(ext) => format!("Als Standard-App für .{ext} festlegen …"),
-            None => "Als Standard-App festlegen …".to_string(),
+            Some(ext) => tr!("Als Standard-App für .{ext} festlegen …", "Set as default app for .{ext}…"),
+            None => t("Als Standard-App festlegen …", "Set as default app…").to_string(),
         };
         let setup = if installed {
             (StartAction::DefaultApps, "\u{E734}", default_label.as_str(), "Strg+D")
         } else {
-            (StartAction::Install, "\u{E896}", "Installieren (für diesen Benutzer)", "")
+            (StartAction::Install, "\u{E896}", t("Installieren (für diesen Benutzer)", "Install (for this user)"), "")
         };
-        let buttons: Vec<(StartAction, &str, &str, &str)> = [
-            Some((StartAction::Open, "\u{E8E5}", "Datei öffnen …", "Strg+O")),
+        let buttons: Vec<(StartAction, &str, &str, &'static str)> = [
+            Some((StartAction::Open, "\u{E8E5}", t("Datei öffnen …", "Open file…"), "Strg+O")),
             last.then_some((StartAction::Last, "\u{E81C}", "", "Strg+L")),
-            crate::paste::available().then_some((StartAction::Paste, "\u{E77F}", "Aus der Zwischenablage", "Strg+V")),
+            crate::paste::available().then_some((StartAction::Paste, "\u{E77F}", t("Aus der Zwischenablage", "From the clipboard"), "Strg+V")),
             Some(setup),
         ]
         .into_iter()
@@ -448,10 +533,19 @@ impl App {
         let left = if w >= cw + 176.0 * u { 88.0 * u } else { (w - cw) / 2.0 };
         let (cx, cy) = (left, ((h - ch) / 2.0).max(8.0 * u));
         let card = rect(cx, cy, cw, ch);
-        // Weicher Schatten (0 30 80): gestufte, nach außen schwächer werdende Flächen statt Blur.
-        for i in (1..=10).rev() {
-            let e = i as f32 * 4.0 * u;
-            gpu.round(rect(cx - e, cy + 18.0 * u - e, cw + 2.0 * e, ch + 2.0 * e), 16.0 * u + e, Rgb(0.0, 0.0, 0.0), 0.05);
+        // Weicher Schatten aus gestuften Flächen statt Blur: dunkel 0 18 40 schwarz, hell 0 8 32 #141a33
+        // mit 14 %. Hell dunkelt jede Stufe um einen Farbwert ab, die Abstände folgen der Glockenkurve.
+        let shadow = |e: f32, dy: f32, color: Rgb, alpha: f32| {
+            gpu.round(rect(cx - e, cy + dy * u - e, cw + 2.0 * e, ch + 2.0 * e), 16.0 * u + e, color, alpha);
+        };
+        if crate::gpu::theme::is_light() {
+            for e in [34.5, 26.8, 22.7, 19.7, 17.2, 15.2, 13.3, 11.6, 10.0, 8.5, 7.1, 5.8, 4.4, 3.2, 1.9, 0.6] {
+                shadow(e * u, 8.0, hex(0x141a33), 0.14 / 32.0);
+            }
+        } else {
+            for i in (1..=10).rev() {
+                shadow(i as f32 * 4.0 * u, 18.0, Rgb(0.0, 0.0, 0.0), 0.05);
+            }
         }
         gpu.round(card, 16.0 * u, SURFACE(), 0.92);
         gpu.round_line(card, 16.0 * u, EDGE(), 0.12, 1.0 * u);
@@ -474,24 +568,28 @@ impl App {
             let r = [px, py, inner, bh];
             let rr = rect(r[0], r[1], r[2], r[3]);
             let primary = i == 0;
-            let hot = self.start_hover == Some(act);
+            let (hot, k) = (self.start_hover == Some(act), self.press.amount(&r));
             if primary {
                 gpu.round(rr, 6.0 * u, ACCENT(), if hot { 0.88 } else { 1.0 });
+                gpu.press(rr, 6.0 * u, Face::Accent, k, u);
             } else {
                 gpu.round(rr, 6.0 * u, if hot { HOVER() } else { EDGE() }, if hot { 1.0 } else { 0.06 });
+                gpu.press(rr, 6.0 * u, Face::Card, k, u);
                 gpu.round_line(rr, 6.0 * u, EDGE(), 0.08, 1.0 * u);
             }
-            let ink = if primary { ON_ACCENT() } else { TEXT() };
-            let soft = if primary { ON_ACCENT() } else { MUTED() };
-            gpu.label(glyph, rect(px + 14.0 * u, py, 18.0 * u, bh), if primary { ON_ACCENT() } else { MUTED() }, 1.0, Font::new(16.0 * u).icons().center());
-            let kw = if short.is_empty() { 0.0 } else { gpu.measure(short, key, 0.0).0 + 12.0 * u };
+            // Gedrückt sind auch Symbol und Kürzel in Textfarbe, gedämpft wären sie auf der Fläche zu schwach.
+            let ink = if primary { accent_ink(k) } else { TEXT() };
+            let soft = if primary { ink } else { mix(MUTED(), TEXT(), k) };
+            gpu.label(glyph, rect(px + 14.0 * u, py, 18.0 * u, bh), soft, 1.0, Font::new(16.0 * u).icons().center());
+            let short = afv_core::keys::label(short);
+            let kw = if short.is_empty() { 0.0 } else { gpu.measure(&short, key, 0.0).0 + 12.0 * u };
             let tx = px + 44.0 * u;
             let tw = (inner - 44.0 * u - kw - 12.0 * u).max(0.0);
             if act == StartAction::Last {
                 // „Zuletzt:“ gedämpft, davor ein Punkt, dann der Dateiname halbfett.
-                let pre = "Zuletzt:";
+                let pre = t("Zuletzt:", "Last:");
                 let pw = gpu.measure(pre, label, 0.0).0;
-                gpu.label(pre, rect(tx, py, pw + 2.0 * u, bh), MUTED(), 1.0, label);
+                gpu.label(pre, rect(tx, py, pw + 2.0 * u, bh), soft, 1.0, label);
                 let dx = tx + pw + 6.0 * u;
                 gpu.round(rect(dx, py + bh / 2.0 - 4.0 * u, 8.0 * u, 8.0 * u), 2.0 * u, hex(0xff9a3c), 1.0);
                 gpu.label(&last_name, rect(dx + 16.0 * u, py, (tw - pw - 22.0 * u).max(0.0), bh), TEXT(), 1.0, label.bold());
@@ -499,13 +597,17 @@ impl App {
                 gpu.label(text, rect(tx, py, tw, bh), ink, 1.0, if primary { label.bold() } else { label });
             }
             if !short.is_empty() {
-                gpu.label(short, rect(px + inner - kw, py, kw - 12.0 * u, bh), soft, if primary { 0.7 } else { 1.0 }, key);
+                gpu.label(&short, rect(px + inner - kw, py, kw - 12.0 * u, bh), soft, 1.0, key);
+            }
+            // Tastaturfokus: Rahmen mit 2 px Abstand um den Knopf.
+            if self.start_focus == Some(act) {
+                gpu.round_line(rect(px - 3.0 * u, py - 3.0 * u, inner + 6.0 * u, bh + 6.0 * u), 9.0 * u, TEXT(), 1.0, 2.0 * u);
             }
             self.start_btns.push((act, r));
             py += bh;
         }
         py += 18.0 * u;
-        gpu.label("oder eine Datei ins Fenster ziehen", rect(cx, py, cw, 18.0 * u), MUTED(), 0.8, Font::new(12.0 * u).center());
+        gpu.label(t("oder eine Datei ins Fenster ziehen", "or drag a file into the window"), rect(cx, py, cw, 18.0 * u), MUTED(), 0.8, Font::new(12.0 * u).center());
         self.draw_caption(gpu);
     }
 
@@ -518,11 +620,41 @@ impl App {
         }
     }
 
-    /// Klick: Store-Knopf oder Filmstreifen. true = verbraucht.
-    pub(super) fn click(&mut self, x: i32, y: i32) -> bool {
-        // Ein früher gedrückter, außerhalb losgelassener Startknopf gilt nicht mehr.
-        self.start_pressed = None;
-        let (x, y) = (x as f32, y as f32);
+    fn start_run(&mut self, act: StartAction) {
+        match act {
+            StartAction::Open => self.pick_and_open(),
+            StartAction::Last => self.open_last(),
+            StartAction::Paste => self.paste(),
+            StartAction::DefaultApps => self.make_default(),
+            StartAction::Install => self.install_self(),
+        }
+    }
+
+    /// Startfenster mit der Tastatur: Tab und Umschalt+Tab wählen einen Knopf, Enter oder Leertaste
+    /// lösen ihn aus. true = verbraucht.
+    pub(super) fn start_key(&mut self, vk: VIRTUAL_KEY, shift: bool) -> bool {
+        if !self.start_screen() || key_down(VK_MENU) {
+            return false;
+        }
+        let (n, at) = (self.start_btns.len(), self.start_btns.iter().position(|b| Some(b.0) == self.start_focus));
+        match (vk, at) {
+            (VK_TAB, _) if n > 0 => {
+                let next = match at {
+                    Some(i) => (i + if shift { n - 1 } else { 1 }) % n,
+                    None if shift => n - 1,
+                    None => 0,
+                };
+                self.start_focus = Some(self.start_btns[next].0);
+                self.dirty = true;
+            }
+            (VK_RETURN | VK_SPACE, Some(i)) => self.start_run(self.start_btns[i].0),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Klick: Store-Knopf, Anhänge, Mehrfachansicht, Startfenster oder Filmstreifen. true = verbraucht.
+    pub(super) fn click(&mut self, x: f32, y: f32) -> bool {
         let inside = |r: &[f32; 4]| inside(r, x, y);
         if self.store_btn.as_ref().is_some_and(inside) {
             self.open_store();
@@ -535,7 +667,8 @@ impl App {
             return true;
         }
         if let Some(&(act, _)) = self.start_btns.iter().find(|(_, r)| inside(r)) {
-            self.start_pressed = Some(act);
+            self.start_focus = None;
+            self.start_run(act);
             return true;
         }
         if let Some(&(i, _)) = self.strip_hits.iter().find(|(_, r)| inside(r)) {
@@ -550,24 +683,6 @@ impl App {
     }
 }
 
-impl App {
-    /// Maustaste los: Knopf des Startfensters nur auslösen, wenn er auch gedrückt wurde.
-    pub(super) fn release(&mut self, x: i32, y: i32) {
-        let Some(act) = self.start_pressed.take() else { return };
-        let (x, y) = (x as f32, y as f32);
-        if !self.start_btns.iter().any(|(a, r)| *a == act && inside(r, x, y)) {
-            return;
-        }
-        match act {
-            StartAction::Open => self.pick_and_open(),
-            StartAction::Last => self.open_last(),
-            StartAction::Paste => self.paste(),
-            StartAction::DefaultApps => self.make_default(),
-            StartAction::Install => self.install_self(),
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StartAction {
     Open,
@@ -575,10 +690,6 @@ pub(crate) enum StartAction {
     Paste,
     DefaultApps,
     Install,
-}
-
-fn inside(r: &[f32; 4], x: f32, y: f32) -> bool {
-    x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
 }
 
 /// Fundstelle der PDF-Suche markieren (nur ungedreht).
@@ -593,8 +704,39 @@ pub fn highlight(gpu: &Gpu, v: &View, hit: &Hit, k: f32) {
     }
 }
 
+/// Gruppen der Dateiinformationen in ihrer Reihenfolge.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum InfoGroup {
+    File,
+    Content,
+    Description,
+    System,
+}
+
+impl InfoGroup {
+    fn title(self, image: bool) -> &'static str {
+        match self {
+            InfoGroup::File => t("Datei", "File"),
+            InfoGroup::Content if image => t("Bild", "Image"),
+            InfoGroup::Content => t("Inhalt", "Content"),
+            InfoGroup::Description => t("Beschreibung", "Description"),
+            InfoGroup::System => "System",
+        }
+    }
+}
+
+struct InfoRow {
+    group: InfoGroup,
+    name: String,
+    value: String,
+    /// Was ein Klick auf den Wert tut.
+    act: Option<InfoAct>,
+}
+
 /// Offenes Eingabefeld der Dateiinformationen.
 pub(crate) struct InfoEdit {
+    /// Lage im Fenster (für den Rahmen).
+    rect: [f32; 4],
     hwnd: HWND,
     font: windows::Win32::Graphics::Gdi::HFONT,
     act: InfoAct,
@@ -606,21 +748,23 @@ pub(crate) struct InfoEdit {
 /// Nachricht des Eingabefelds an das Hauptfenster: wParam 1 = speichern, 0 = abbrechen.
 pub const WM_INFO_EDIT: u32 = WM_APP + 41;
 
-/// Einzeiliges Eingabefeld (Windows-Steuerelement) über `r`, Text markiert, mit Fokus.
-fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32, sel: Option<isize>) -> Option<(HWND, windows::Win32::Graphics::Gdi::HFONT)> {
+/// Einzeiliges Eingabefeld (Windows-Steuerelement) in `r`, seitlich um `pad` eingerückt und in der
+/// Höhe mittig (der Wert bleibt so an seiner Stelle), Text markiert, mit Fokus.
+fn edit_box(parent: HWND, text: &str, r: [f32; 4], pad: i32, px: i32, sel: Option<isize>) -> Option<(HWND, windows::Win32::Graphics::Gdi::HFONT)> {
     use windows::Win32::Graphics::Gdi::{CreateFontW, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FW_NORMAL};
     use windows::Win32::UI::Shell::SetWindowSubclass;
     use windows::core::w;
+    let h = (px * 4 / 3 + 1).min(r[3] as i32);
     unsafe {
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("EDIT"),
             &HSTRING::from(text),
             WS_CHILD | WS_VISIBLE | WINDOW_STYLE(0x0080), // ES_AUTOHSCROLL
-            r[0] as i32,
-            r[1] as i32,
-            r[2] as i32,
-            (r[3] as i32).max(px + 10),
+            r[0] as i32 + pad,
+            r[1] as i32 + (r[3] as i32 - h) / 2,
+            r[2] as i32 - 2 * pad,
+            h,
             Some(parent),
             None,
             None,
@@ -629,6 +773,7 @@ fn edit_box(parent: HWND, text: &str, r: [f32; 4], px: i32, sel: Option<isize>) 
         .ok()?;
         let font = CreateFontW(-px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
         SendMessageW(hwnd, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
+        SendMessageW(hwnd, 0x00D3, Some(WPARAM(3)), Some(LPARAM(0))); // EM_SETMARGINS: keine Ränder
         let _ = SetWindowSubclass(hwnd, Some(edit_proc), 1, 0);
         SendMessageW(hwnd, 0x00B1, Some(WPARAM(0)), Some(LPARAM(sel.unwrap_or(-1)))); // EM_SETSEL: alles oder bis `sel` markieren
         let _ = SetFocus(Some(hwnd));
@@ -667,6 +812,17 @@ unsafe extern "system" fn edit_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         // Enter und Esc nicht als Zeichen (sonst piept das Feld).
         WM_CHAR if wp.0 == 13 || wp.0 == 27 => return LRESULT(0),
+        // Schreibmarke 2 Pixel breit, damit sie auf der dunklen Fläche auffällt.
+        WM_SETFOCUS => unsafe {
+            let r = DefSubclassProc(hwnd, msg, wp, lp);
+            let mut c = RECT::default();
+            let _ = GetClientRect(hwnd, &mut c);
+            let k = GetDpiForWindow(hwnd).max(96) as i32;
+            if CreateCaret(hwnd, None, 2 * k / 96, (18 * k / 96).min(c.bottom)).is_ok() {
+                let _ = ShowCaret(Some(hwnd));
+            }
+            return r;
+        },
         WM_KILLFOCUS => unsafe {
             let _ = PostMessageW(Some(parent), WM_INFO_EDIT, WPARAM(1), LPARAM(hwnd.0 as isize));
         },

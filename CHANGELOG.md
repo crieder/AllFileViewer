@@ -1,10 +1,42 @@
 # Changelog
 
+## [1.9.3] – 2026-12-27
+
+### Deutsch
+- Englische Oberfläche: Menü, Hilfe, Meldungen und Dateiinformationen gibt es auf Deutsch und Englisch. Die Sprache folgt Windows; Menü › Einstellungen › Sprache legt sie fest.
+- Hell oder dunkel: Ohne eigene Wahl folgt die Darstellung jetzt Windows, bisher war sie dunkel. Wer schon gewählt hat, behält seine Wahl. Dunkel stellt man unter Menü › Einstellungen › Darstellung ein.
+- Text markieren in PDFs und gescannten Seiten: Ziehen in der Nähe von Text markiert zeichengenau, auch wenn die Texterkennung noch läuft. Ein Dreifachklick markiert den Absatz, Umschalt+Klick markiert ab der letzten Klickstelle. Einen Rahmen zieht man weiter weg vom Text oder mit Strg.
+- Die Markierung in erkanntem Text sitzt genau auf den Buchstaben.
+- Gedrückte Knöpfe sind überall sichtbar gedrückt und lösen erst beim Loslassen aus; wer die Maus vorher wegzieht, bricht ab. Im Menü und im Update-Fenster gilt das auch für Eingabe- und Leertaste.
+- Dateiinformationen: nach Datei, Bild, Beschreibung und System gegliedert, ohne doppelte Angaben. Der Titel bleibt beim Rollen stehen, ein schmaler Rollbalken zeigt die Stelle, das offene Eingabefeld ist umrandet. Komprimierte und verschlüsselte Dateien sind als solche erkennbar.
+- Kontextmenü auf niedrigen Bildschirmen: Was nicht hineinpasst, erreicht man mit dem Mausrad oder den Pfeiltasten.
+- Filmstreifen: Kein Vorschaubild bleibt mehr leer, wenn Windows es im ersten Anlauf nicht liefert.
+- Lässt sich eine Ton- oder Videodatei nicht abspielen, steht eine kurze Meldung statt des Windows-Fehlertextes da; fehlt ein Audiogerät, wird das genannt.
+- Nutzungsstatistik: Der Hinweis im Setup und beim ersten Start sowie die zugehörigen Befehle entfallen.
+- Startfenster mit der Tastatur: Tab wählt einen Knopf, Enter oder Leertaste löst ihn aus.
+- Kalenderdateien zeigen Zeiten in Weltzeit (UTC) als Ortszeit.
+- Neue Fassung des Logos.
+
+### English
+- English user interface: menu, help, messages and file information are available in German and English. The language follows Windows; Menu › Settings › Language sets it.
+- Light or dark: without a choice of your own, the appearance now follows Windows; it used to be dark. If you have already chosen, your choice stays. Set Dark under Menu › Settings › Appearance.
+- Selecting text in PDFs and scanned pages: dragging near text selects it character by character, even while text recognition is still running. A triple click selects the paragraph, Shift+click selects from the last clicked position. Draw a frame further away from the text or with Ctrl.
+- The selection in recognized text sits exactly on the letters.
+- Pressed buttons look pressed everywhere and act on release; moving the mouse away first cancels. In the menu and the update window this also applies to Enter and Space.
+- File information: grouped into File, Image, Description and System, without duplicate entries. The title stays in place while scrolling, a slim scroll bar shows the position, the open input field has a frame. Compressed and encrypted files are recognizable as such.
+- Context menu on low screens: use the mouse wheel or the arrow keys to reach what does not fit.
+- Filmstrip: no thumbnail stays empty any more when Windows fails to deliver it at the first attempt.
+- If an audio or video file cannot be played, a short message appears instead of the Windows error text; a missing audio device is named.
+- Usage statistics: the notice in the setup and at first start and the related commands are gone.
+- Start window by keyboard: Tab selects a button, Enter or Space presses it.
+- Calendar files show times in universal time (UTC) as local time.
+- New version of the logo.
+
 ## [1.9.2] – 2026-12-23
 
 ### Deutsch
 - Neues Update-Fenster: dunkel mit Logo, installierte und neue Version nebeneinander, Versionshinweise gegliedert in Neu, Verbessert und Behoben (auch für übersprungene Versionen). Ohne Wahl startet die Installation nach 60 Sekunden von selbst; ein Balken und die Sekunden im Knopf zeigen den Countdown, „Später“ bricht ab.
-- Nutzungsstatistik beim Start und danach höchstens alle drei Stunden, solange AllFileViewer läuft (bisher höchstens einmal am Tag); Daten und Widerspruch unverändert.
+- Nutzungsstatistik beim Start und danach höchstens alle drei Stunden, solange AllFileViewer läuft (bisher höchstens einmal am Tag).
 - Nach einem Update zeigt AllFileViewer beim ersten Start einmal „Update installiert“ mit allen Neuerungen seit der vorherigen Version.
 - Kontextmenü neu geordnet: „Öffnen in“ statt „Öffnen mit“, „Löschen“ statt „In den Papierkorb“ (die Datei landet weiter im Papierkorb), „Eigenschaften“ bei den Dateiaktionen, „Links drehen“ vor „Rechts drehen“; Dateiinformationen, Navigationszeile und Filmstreifen stehen unter „Einstellungen“ (Tasten I, N, F bleiben).
 - „Öffnen in“ listet die Programme von A bis Z; gleichnamige Programme zeigen ihre Version.
@@ -14,18 +46,18 @@
 
 ### English
 - New update window: dark with the logo, installed and new version side by side, release notes grouped into New, Improved and Fixed (also for skipped versions). Without a choice, installation starts on its own after 60 seconds; a bar and the seconds in the button show the countdown, “Später” (Later) cancels it.
-- Usage statistics at startup and then at most every three hours while it is running (previously at most once a day); data and objection unchanged.
+- Usage statistics at startup and then at most every three hours while it is running (previously at most once a day).
 - After an update, AllFileViewer shows “Update installed” once on first start, with everything new since the previous version.
 - Context menu reordered: “Öffnen in” instead of “Öffnen mit”, “Löschen” instead of “In den Papierkorb” (the file still goes to the Recycle Bin), “Eigenschaften” among the file actions, rotate left before rotate right; file information, navigation bar and filmstrip are under “Einstellungen” (keys I, N, F stay).
 - “Öffnen in” lists the apps from A to Z; apps with the same name show their version.
 - Light appearance: Menu › Einstellungen › Darstellung with Dunkel (dark, default), Hell (light) and Wie Windows (follow Windows).
 - Office files and e-mails open instantly when you go back: the last three Windows previews stay loaded.
-- Code is also recognised and coloured in .txt, .log or .cfg files (JSON, XML, HTML, SQL, scripts with `#!`); JSON and compressed XML are indented. **G** (or Menu › Einstellungen › Code gliedern) shows the text as it is in the file.
+- Code is also recognized and colored in .txt, .log or .cfg files (JSON, XML, HTML, SQL, scripts with `#!`); JSON and compressed XML are indented. **G** (or Menu › Einstellungen › Code gliedern) shows the text as it is in the file.
 
 ## [1.9.1] – 2026-12-22
 
 ### Deutsch
-- Nutzungsstatistik: AllFileViewer sendet höchstens einmal am Tag die Programmversion, die Art der Installation (Setup oder Portable), das Datum, die gerundete Laufzeit und eine zufällige Kennung dieser Installation an software.solutions.foryou.at, ohne Dateinamen oder Inhalte. Davor erscheint einmal ein Hinweis (im Setup auf der letzten Seite, sonst als Fenster); Einzelheiten stehen in der Hilfe (F1) unter „Über“. Widerspruch mit `allfileviewer.exe --statistik-aus`; AllFileViewer lässt sich danach weiter verwenden. Die Deinstallation lässt die Daten dieser Installation auf dem Server löschen.
+- Nutzungsstatistik: AllFileViewer sendet höchstens einmal am Tag die Programmversion, die Art der Installation (Setup oder Portable), das Datum, die gerundete Laufzeit und eine zufällige Kennung dieser Installation an software.solutions.foryou.at, ohne Dateinamen oder Inhalte. Davor erscheint einmal ein Hinweis (im Setup auf der letzten Seite, sonst als Fenster); Einzelheiten stehen in der Hilfe (F1) unter „Über“. Die Deinstallation lässt die Daten dieser Installation auf dem Server löschen.
 - Umbenennen nur in Groß- und Kleinschreibung klappt auch mit Umlauten („über.jpg“ → „Über.jpg“).
 - Protokolle mit einem einzelnen NUL-Zeichen oder farbiger Ausgabe erscheinen als Text, nicht als Hexansicht.
 - Kalenderdateien: Termine ohne Abschlusszeile werden gezeigt; ein unlesbarer Beginn gilt nicht mehr als ganztägig.
@@ -34,11 +66,11 @@
 - Vorladen fragt die Dateigrößen nicht mehr einzeln ab.
 
 ### English
-- Usage statistics: AllFileViewer sends the program version, the installation type (setup or portable), the date, the rounded run time and a random ID for this installation to software.solutions.foryou.at at most once a day, without file names or contents. A notice appears once beforehand (on the last setup page, otherwise as a window); details are in the help (F1) under “Über”. Object with `allfileviewer.exe --statistik-aus`; AllFileViewer can still be used afterwards. Uninstalling has the data for this installation deleted on the server.
+- Usage statistics: AllFileViewer sends the program version, the installation type (setup or portable), the date, the rounded run time and a random ID for this installation to software.solutions.foryou.at at most once a day, without file names or contents. A notice appears once beforehand (on the last setup page, otherwise as a window); details are in the help (F1) under “Über”. Uninstalling has the data for this installation deleted on the server.
 - Renaming that only changes upper and lower case also works with umlauts (“über.jpg” → “Über.jpg”).
-- Logs with a single NUL character or coloured output are shown as text, not as a hex view.
+- Logs with a single NUL character or colored output are shown as text, not as a hex view.
 - Calendar files: events without a closing line are shown; an unreadable start no longer counts as all-day.
-- Changing the file type to GIF converts the colours to a 256-colour palette of their own.
+- Changing the file type to GIF converts the colors to a 256-color palette of their own.
 - afv-cad.exe carries the app icon.
 - Preloading no longer queries file sizes one by one.
 
@@ -57,7 +89,7 @@
 - Setup: Hinweis zum Anheften an die Taskleiste.
 
 ### English
-- File information with actions: rename and move the file, change image size, file size (target size), file type, colour depth and resolution (replace the original or save a copy), toggle attributes, change the creation date; copyright, camera and company are editable. Owner and computer are gone. For small images the panel is taller than the image.
+- File information with actions: rename and move the file, change image size, file size (target size), file type, color depth and resolution (replace the original or save a copy), toggle attributes, change the creation date; copyright, camera and company are editable. Owner and computer are gone. For small images the panel is taller than the image.
 - Video and audio: playback bar with play/pause, a seek bar to click and drag, and speed from 0.5× to 2×.
 - Text recognition (Ctrl+Shift+T) copies right away; with a frame only the text inside it. Without a frame a hint (can be turned off under Menu › Settings) says so.
 - Ctrl+D and “Set as default app for .jpg” open the Windows “How do you want to open …?” dialog; if needed, a guide leads through Settings and reports success.
@@ -204,7 +236,7 @@
 - OBJ-Modelle in der 3D-Ansicht.
 
 ### English
-- DWG and DXF drawings (DWG from R12 to 2018): the model space is drawn with layer colours, blocks, dimensions, text and solid hatches; lines stay fine at every zoom. Hidden and frozen layers stay invisible.
+- DWG and DXF drawings (DWG from R12 to 2018): the model space is drawn with layer colors, blocks, dimensions, text and solid hatches; lines stay fine at every zoom. Hidden and frozen layers stay invisible.
 - Embedded preview images for DWG (when the drawing cannot be read), SketchUp (.skp), Fusion (.f3d, .f3z) and DWF/DWFx; the info bar then shows "Vorschaubild".
 - OBJ models in the 3D view.
 

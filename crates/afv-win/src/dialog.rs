@@ -18,10 +18,15 @@ pub fn load() -> Result<TaskDialogIndirect, String> {
 
 /// Deutsche Windows-Oberfläche? Sonst Englisch.
 pub fn german() -> bool {
+    windows_language() == 0x07
+}
+
+/// Primärsprache der Windows-Oberfläche: 0x07 = Deutsch, 0x09 = Englisch.
+pub fn windows_language() -> u16 {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetUserDefaultUILanguage() -> u16;
     }
-    // Primärsprache in den unteren 10 Bit; 0x07 = Deutsch.
-    (unsafe { GetUserDefaultUILanguage() } & 0x3ff) == 0x07
+    // Primärsprache in den unteren 10 Bit.
+    (unsafe { GetUserDefaultUILanguage() }) & 0x3ff
 }

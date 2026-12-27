@@ -290,7 +290,7 @@ pub fn load(path: &std::path::Path, markdown: bool) -> std::result::Result<TextD
         afv_core::text::hexdump(&bytes, total)
     } else {
         let text = afv_core::text::decode(&bytes);
-        let calendar = matches!(ext.as_str(), "ics" | "ical" | "ifb").then(|| afv_core::ics::render(&text)).flatten();
+        let calendar = matches!(ext.as_str(), "ics" | "ical" | "ifb").then(|| afv_core::ics::render(&text, crate::app::utc_to_local)).flatten();
         match calendar {
             Some(c) => c,
             None if markdown => afv_core::text::markdown(&text),

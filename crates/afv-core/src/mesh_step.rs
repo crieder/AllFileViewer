@@ -2,6 +2,7 @@
 //! Baugruppen mit ihren Lagen. truck kann bei fehlerhaften Dateien abstürzen; der Viewer ruft das
 //! deshalb in einem eigenen Prozess auf (siehe `mesh::load_isolated`).
 
+use crate::lang::t;
 use truck_assembly::assy::*;
 use truck_meshalgo::prelude::*;
 use truck_stepio::r#in::{convert::*, *};
@@ -10,7 +11,7 @@ use crate::mesh::{Tri, MAX_TRIS};
 
 pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let table = Table::from_step(&text).ok_or("STEP nicht lesbar")?;
+    let table = Table::from_step(&text).ok_or(t("STEP nicht lesbar", "STEP not readable"))?;
     let mut tris = match table.step_assy() {
         Ok(assy) => from_assembly(&assy)?,
         Err(_) => Vec::new(),
@@ -23,7 +24,7 @@ pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
         }
     }
     if tris.is_empty() {
-        return Err("Die STEP-Datei enthält keine darstellbaren Körper".into());
+        return Err(t("Die STEP-Datei enthält keine darstellbaren Körper", "The STEP file contains no solids that can be displayed").into());
     }
     Ok(tris)
 }
@@ -41,7 +42,7 @@ fn add(tris: &mut Vec<Tri>, poly: &PolygonMesh, m: &Matrix4) -> Result<(), Strin
     let pos = poly.positions();
     for t in poly.faces().triangle_iter() {
         if tris.len() >= MAX_TRIS {
-            return Err("Modell zu groß".into());
+            return Err(crate::lang::t("Modell zu groß", "Model too large").into());
         }
         let q = |i: usize| {
             let v = m.transform_point(pos[t[i].pos]);

@@ -12,6 +12,8 @@
 //! Nur eine installierte Fassung sucht Updates (nicht die Portable aus dem Build-Ordner und nicht bei
 //! Messläufen). Einstellungen unter `Software\<Produkt>`: `UpdateKanal` (stable/rc), `Updates` (0 = aus).
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -118,13 +120,13 @@ pub fn check(sink: Sink, manual: bool) {
                 return Ok(None);
             }
             if manual {
-                notice(format!("Version {} wird geladen …", r.version), false);
+                notice(tr!("Version {} wird geladen …", "Downloading version {}…", r.version), false);
             }
             prepare(&r, &json).map(|exe| Some((r, exe)))
         });
         match res {
             Ok(Some((r, exe))) => sink.send(Output::UpdateReady(r, exe)),
-            Ok(None) if manual => notice(format!("{} {} ist die neueste Version.", afv_core::PRODUCT_NAME, afv_core::VERSION), false),
+            Ok(None) if manual => notice(tr!("{} {} ist die neueste Version.", "{} {} is the latest version.", afv_core::PRODUCT_NAME, afv_core::VERSION), false),
             Err(e) if manual => notice(format!("Update: {e}"), true),
             _ => {}
         }
@@ -153,7 +155,7 @@ fn ask_plain(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<boo
     const ID_NOW: i32 = 100;
     const ID_LATER: i32 = 101;
     let f = crate::dialog::load().ok()?;
-    let de = crate::dialog::german();
+    let de = !afv_core::lang::english();
     let name = afv_core::PRODUCT_NAME;
     let t = |a: &str, b: &str| HSTRING::from(if de { a } else { b });
     let title = HSTRING::from(name);
@@ -195,7 +197,7 @@ fn ask_plain(owner: windows::Win32::Foundation::HWND, r: &Release) -> Option<boo
 pub fn inform(owner: windows::Win32::Foundation::HWND, text: &str, error: bool, portable: bool) {
     use windows::Win32::UI::Controls::*;
     let Ok(f) = crate::dialog::load() else { return };
-    let de = crate::dialog::german();
+    let de = !afv_core::lang::english();
     let title = HSTRING::from(afv_core::PRODUCT_NAME);
     let main = HSTRING::from(match (error, de) {
         _ if portable => "Windows Portable",
@@ -259,7 +261,7 @@ pub fn prepared() -> Option<(Release, PathBuf)> {
 
 /// Paket laden, prüfen und entpacken; liefert die neue Exe.
 fn prepare(r: &Release, json: &str) -> Result<PathBuf, String> {
-    let key = public_key().ok_or("kein Release-Schlüssel")?;
+    let key = public_key().ok_or(t("kein Release-Schlüssel", "no release key"))?;
     let dir = work_dir().join("paket");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -268,15 +270,15 @@ fn prepare(r: &Release, json: &str) -> Result<PathBuf, String> {
     let data = std::fs::read(&zip).map_err(|e| e.to_string())?;
     let digest = sha256(&data)?;
     if hex(&digest) != r.sha256 {
-        return Err("Prüfsumme stimmt nicht".into());
+        return Err(t("Prüfsumme stimmt nicht", "checksum mismatch").into());
     }
-    let sig = decode_signature(&r.signature).ok_or("Signatur unlesbar")?;
+    let sig = decode_signature(&r.signature).ok_or(t("Signatur unlesbar", "signature not readable"))?;
     if !verify(&key, &sha256(r.signed_message().as_bytes())?, &sig) {
-        return Err("Signatur ungültig".into());
+        return Err(t("Signatur ungültig", "invalid signature").into());
     }
     let files = afv_core::archive::extract_all(&zip, &dir.join("neu"))?;
     let _ = std::fs::remove_file(&zip);
-    let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(afv_core::EXE_NAME))).ok_or("Programm fehlt im Paket")?.clone();
+    let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(afv_core::EXE_NAME))).ok_or(t("Programm fehlt im Paket", "program missing in the package"))?.clone();
     // Erst zuletzt: nur ein vollständig entpacktes Paket gilt als geladen.
     std::fs::write(dir.join("release.json"), json).map_err(|e| e.to_string())?;
     Ok(exe)
@@ -287,7 +289,7 @@ fn download(url: &str, to: &Path) -> Result<(), String> {
     type DownloadFn = unsafe extern "system" fn(*mut c_void, PCWSTR, PCWSTR, u32, *mut c_void) -> HRESULT;
     let f: DownloadFn = unsafe {
         let lib = LoadLibraryExW(w!("urlmon.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|e| e.message().to_string())?;
-        std::mem::transmute(GetProcAddress(lib, s!("URLDownloadToFileW")).ok_or("urlmon.dll ohne Download")?)
+        std::mem::transmute(GetProcAddress(lib, s!("URLDownloadToFileW")).ok_or(t("urlmon.dll ohne Download", "urlmon.dll without download"))?)
     };
     let (u, t) = (HSTRING::from(url), HSTRING::from(to.as_os_str()));
     unsafe { f(std::ptr::null_mut(), PCWSTR(u.as_ptr()), PCWSTR(t.as_ptr()), 0, std::ptr::null_mut()) }

@@ -10,6 +10,9 @@
 //! dazu `changes` (unsigniert, aus docs/AENDERUNGEN.json): die letzten Versionen gegliedert in `new`,
 //! `improved` und `fixed`, je Punkt `{"de": ["Stichwort", "Nachsatz"], "en": [...]}`.
 
+use crate::lang::t;
+use crate::tr;
+
 /// Basis der Update-Adresse; der letzte Teil ist der Dateiname des Produkts.
 pub const UPDATE_BASE: &str = concat!("https://software.solutions.foryou.at/", crate::product_file!());
 
@@ -74,8 +77,8 @@ pub struct Changes {
 impl Release {
     /// `latest.json` lesen.
     pub fn parse(json: &str) -> Result<Release, String> {
-        let doc = Json::parse(json).ok_or("latest.json: kein gültiges JSON")?;
-        let get = |k: &str| doc.get(k).and_then(Json::str).map(str::to_string).ok_or_else(|| format!("latest.json: „{k}“ fehlt"));
+        let doc = Json::parse(json).ok_or(t("latest.json: kein gültiges JSON", "latest.json: not valid JSON"))?;
+        let get = |k: &str| doc.get(k).and_then(Json::str).map(str::to_string).ok_or_else(|| tr!("latest.json: „{k}“ fehlt", "latest.json: “{k}” is missing"));
         let r = Release {
             version: get("version")?,
             url: get("url")?,
@@ -88,11 +91,11 @@ impl Release {
         // Die Version wird Teil eines Ordnernamens: nur Ziffern, Buchstaben, Punkt und Bindestrich.
         let plain = r.version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') && !r.version.contains("..");
         if !plain || parse_version(&r.version).is_none() {
-            return Err(format!("latest.json: ungültige Version „{}“", r.version));
+            return Err(tr!("latest.json: ungültige Version „{}“", "latest.json: invalid version “{}”", r.version));
         }
         // Nur von der eigenen Adresse laden.
         if !r.url.starts_with(&format!("{UPDATE_BASE}/")) {
-            return Err("latest.json: fremde Download-Adresse".into());
+            return Err(t("latest.json: fremde Download-Adresse", "latest.json: unknown download address").into());
         }
         Ok(r)
     }

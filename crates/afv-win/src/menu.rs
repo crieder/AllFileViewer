@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 use crate::gpu::theme::*;
-use crate::gpu::{Font, Gpu, rect};
+use crate::gpu::{Face, Font, Gpu, rect};
 
 const ROW_H: f32 = 30.0;
 const SEP_H: f32 = 9.0;
@@ -104,6 +104,9 @@ struct Level {
     keys: Vec<f32>,
     /// Zeile der Ebene darüber, zu der dieses Untermenü gehört.
     parent_row: Option<usize>,
+    /// Niedriger Bildschirm: Bildlauf und seine größte Weite in Pixeln.
+    scroll: f32,
+    max: f32,
 }
 
 /// Oberkante der Zeile `i` im Menü.
@@ -117,12 +120,27 @@ impl Level {
         if !self.contains(sx, sy) {
             return None;
         }
-        let y = (sy - self.y) as f32;
+        let y = (sy - self.y) as f32 + self.scroll;
         (0..self.items.len()).find(|&i| {
             let top = row_top(&self.items, i, u);
             let h = if self.items[i].is_sep() { SEP_H } else { ROW_H } * u;
             y >= top && y < top + h
         })
+    }
+
+    fn scroll_to(&mut self, y: f32) {
+        self.scroll = y.clamp(0.0, self.max);
+    }
+
+    /// Gewählte Zeile in den sichtbaren Teil rollen.
+    fn reveal(&mut self, u: f32) {
+        let Some(i) = self.sel else { return };
+        let (top, h) = (row_top(&self.items, i, u), self.h as f32);
+        if top - PAD * u < self.scroll {
+            self.scroll_to(top - PAD * u);
+        } else if top + (ROW_H + PAD) * u > self.scroll + h {
+            self.scroll_to(top + (ROW_H + PAD) * u - h);
+        }
     }
 
     fn contains(&self, sx: i32, sy: i32) -> bool {
@@ -180,6 +198,9 @@ struct Menu {
     levels: Vec<Level>,
     /// Zuletzt über die Tastatur bedient: Fokusrahmen zeigen.
     keyboard: bool,
+    /// Maustaste bzw. Eingabe- oder Leertaste gehalten: die gewählte Zeile erscheint gedrückt.
+    down: bool,
+    key: Option<VIRTUAL_KEY>,
     /// Wartet auf das Öffnen dieses Untermenüs (Ebene, Zeile).
     pending: Option<(usize, usize)>,
 }
@@ -228,8 +249,10 @@ impl Menu {
         }
         let wf = (CHECK_W * u + row_w + RIGHT * u).clamp(MIN_W * u, MAX_W * u);
         let hf = 2.0 * PAD * u + items.iter().map(|i| if i.is_sep() { SEP_H } else { ROW_H }).sum::<f32>() * u;
-        let (w, h) = (wf.ceil() as i32, hf.ceil() as i32);
         let work = work_area(x, y);
+        // Mehr Zeilen als der Bildschirm hoch ist: Menü auf dessen Höhe, der Rest rollt.
+        let (w, full) = (wf.ceil() as i32, hf.ceil() as i32);
+        let h = full.min(work.bottom - work.top);
         let mut x = if anchor_above { x - w } else { x };
         let mut y = if anchor_above { y - h } else { y };
         // Rechts kein Platz: Untermenü links neben die Zeile, Menü am Zeiger links davon.
@@ -254,7 +277,7 @@ impl Menu {
         if let Some(g) = gpu.as_mut() {
             let _ = g.resize(w as u32, h as u32);
         }
-        self.levels.push(Level { items, hwnd, gpu, x, y, w, h, sel: None, key_w, keys, parent_row: None });
+        self.levels.push(Level { items, hwnd, gpu, x, y, w, h, sel: None, key_w, keys, parent_row: None, scroll: 0.0, max: (full - h) as f32 });
     }
 
     /// Untermenü der Zeile `row` in Ebene `lv` öffnen (tiefere Ebenen schließen).
@@ -266,7 +289,7 @@ impl Menu {
             return;
         }
         let items = it.sub.clone();
-        let top = l.y + row_top(&l.items, row, self.u) as i32 - (PAD * self.u) as i32;
+        let top = l.y + (row_top(&l.items, row, self.u) - l.scroll) as i32 - (PAD * self.u) as i32;
         let (x, w) = (l.x + l.w - (4.0 * self.u) as i32, l.w - (8.0 * self.u) as i32);
         let before = self.levels.len();
         self.open(items, x, top, w, false);
@@ -292,7 +315,7 @@ impl Menu {
     }
 
     fn render(&mut self) {
-        let (u, keyboard) = (self.u, self.keyboard);
+        let (u, keyboard, down) = (self.u, self.keyboard, self.down || self.key.is_some());
         let n = self.levels.len();
         for (lv, l) in self.levels.iter_mut().enumerate() {
             let Some(g) = l.gpu.as_mut() else { continue };
@@ -301,7 +324,7 @@ impl Menu {
             g.outline(rect(0.5, 0.5, w - 1.0, h - 1.0), LINE(), 1.0);
             let label = Font::new(13.0 * u);
             for (i, it) in l.items.iter().enumerate() {
-                let top = row_top(&l.items, i, u);
+                let top = row_top(&l.items, i, u) - l.scroll;
                 if it.is_sep() {
                     g.fill(rect(12.0 * u, top + 4.0 * u, w - 24.0 * u, 1.0 * u), HOVER(), 1.0);
                     continue;
@@ -311,6 +334,7 @@ impl Menu {
                 if l.sel == Some(i) && it.enabled {
                     let r = rect(4.0 * u, top, w - 8.0 * u, ROW_H * u);
                     g.round(r, 4.0 * u, HOVER(), 1.0);
+                    g.press(r, 4.0 * u, Face::Row, if down && lv + 1 == n { 1.0 } else { 0.0 }, u);
                     if keyboard && lv + 1 == n {
                         g.round_line(r, 4.0 * u, ACCENT(), 1.0, 1.0 * u);
                     }
@@ -328,12 +352,17 @@ impl Menu {
                     g.label(&it.key, rect(right - l.key_w, top, l.key_w, ROW_H * u), MUTED(), alpha, label.right());
                 }
             }
+            if l.max > 0.0 {
+                let thumb = (h * h / (h + l.max)).max(24.0 * u);
+                g.round(rect(w - 5.0 * u, (h - thumb) * l.scroll / l.max, 3.0 * u, thumb), 1.5 * u, MUTED(), 0.6);
+            }
             let _ = g.end();
         }
     }
 
     /// Nächste benutzbare Zeile in Richtung `dir` (mit Umlauf).
     fn step(&mut self, dir: isize) {
+        let u = self.u;
         let Some(l) = self.levels.last_mut() else { return };
         let n = l.items.len() as isize;
         let mut i = l.sel.map_or(if dir > 0 { -1 } else { n }, |s| s as isize);
@@ -341,6 +370,7 @@ impl Menu {
             i = (i + dir).rem_euclid(n);
             if l.items[i as usize].usable() {
                 l.sel = Some(i as usize);
+                l.reveal(u);
                 return;
             }
         }
@@ -429,16 +459,30 @@ impl Menu {
                     }
                 }
             }
-            VK_RETURN | VK_SPACE => {
-                if let Some(r) = self.levels[lv].sel {
-                    if let Some(id) = self.activate(lv, r) {
-                        return Some(Some(id));
-                    }
-                }
-            }
+            // Ausgelöst wird beim Loslassen (`key_up`), bis dahin erscheint die Zeile gedrückt.
+            VK_RETURN | VK_SPACE => self.key = Some(vk),
             _ => {}
         }
         None
+    }
+
+    /// Taste losgelassen: Eingabe- und Leertaste wählen die Zeile.
+    fn key_up(&mut self, vk: VIRTUAL_KEY) -> Option<usize> {
+        self.key.take_if(|k| *k == vk)?;
+        let lv = self.levels.len() - 1;
+        self.activate(lv, self.levels[lv].sel?)
+    }
+
+    /// Mausrad: ein zu hohes Menü rollen.
+    fn wheel(&mut self, x: i32, y: i32, delta: f32) {
+        let u = self.u;
+        let Some((lv, _)) = self.hit(x, y) else { return };
+        if self.levels[lv].max > 0.0 {
+            self.close_from(lv + 1);
+            let l = &mut self.levels[lv];
+            l.scroll_to(l.scroll - delta / 120.0 * 3.0 * ROW_H * u);
+            self.mouse_move(x, y);
+        }
     }
 }
 
@@ -447,7 +491,7 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
     register();
     CANCEL.with(|c| c.set(false));
     let u = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
-    let mut m = Menu { owner, d3d, u, levels: Vec::new(), keyboard, pending: None };
+    let mut m = Menu { owner, d3d, u, levels: Vec::new(), keyboard, down: false, key: None, pending: None };
     match at {
         Anchor::Point(x, y) => m.open(items, x, y, 0, false),
         Anchor::Above { right, bottom } => m.open(items, right, bottom, 0, true),
@@ -476,6 +520,7 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
             match msg.message {
                 WM_MOUSEMOVE => m.mouse_move(sx, sy),
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_NCLBUTTONDOWN | WM_NCRBUTTONDOWN => {
+                    m.down = msg.message != WM_MBUTTONDOWN;
                     match m.hit(sx, sy) {
                         None => break None,
                         Some((lv, Some(r))) if !m.levels[lv].items[r].sub.is_empty() => {
@@ -486,6 +531,7 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
                 }
                 // Loslassen löst nur Befehle aus; Untermenüs öffnen beim Drücken.
                 WM_LBUTTONUP | WM_RBUTTONUP => {
+                    m.down = false;
                     if let Some((lv, Some(r))) = m.hit(sx, sy) {
                         if m.levels[lv].items[r].sub.is_empty() {
                             if let Some(id) = m.activate(lv, r) {
@@ -499,7 +545,14 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
                         break r;
                     }
                 }
-                WM_CHAR | WM_SYSCHAR | WM_KEYUP | WM_SYSKEYUP | WM_MOUSEWHEEL => {}
+                WM_KEYUP => {
+                    if let Some(id) = m.key_up(VIRTUAL_KEY(msg.wParam.0 as u16)) {
+                        break Some(id);
+                    }
+                }
+                WM_MOUSEWHEEL => m.wheel(sx, sy, ((msg.wParam.0 >> 16) & 0xffff) as i16 as f32),
+                WM_SYSKEYUP => m.key = None,
+                WM_CHAR | WM_SYSCHAR => {}
                 WM_TIMER if msg.hwnd == root && msg.wParam.0 == TIMER_SUB => m.sub_timer(),
                 WM_TIMER if msg.hwnd == root && msg.wParam.0 == TIMER_FOCUS => {
                     let fg = GetForegroundWindow();

@@ -118,6 +118,76 @@ impl TextLayer {
         (a, e)
     }
 
+    /// Zeichen am Punkt oder knapp daneben (zwischen zwei Zeilen, in einer Wortlücke), für Doppelklicks.
+    pub fn index_near(&self, x: f32, y: f32) -> Option<usize> {
+        self.index_at(x, y).or_else(|| {
+            let i = self.within(x, y, 0.6).then(|| self.caret(x, y))?;
+            // Rechts vom letzten Zeichen einer Zeile steht die Marke dahinter.
+            if self.boxes.get(i).is_some_and(placed) { Some(i) } else { i.checked_sub(1) }
+        })
+    }
+
+    /// Steht der Punkt so nahe an Text, dass Ziehen dort Text meint? Höchstens drei Zeilenhöhen entfernt.
+    pub fn near(&self, x: f32, y: f32) -> bool {
+        self.within(x, y, 3.0)
+    }
+
+    /// Höchstens `lines` Zeilenhöhen von einem Zeichen entfernt?
+    fn within(&self, x: f32, y: f32, lines: f32) -> bool {
+        self.boxes.iter().filter(|b| placed(b)).any(|b| {
+            let dx = (b[0] - x).max(x - b[0] - b[2]);
+            let dy = (b[1] - y).max(y - b[1] - b[3]);
+            dx.max(dy) <= lines * b[3]
+        })
+    }
+
+    /// Kasten um die Zeichen `a..e`.
+    fn bounds(&self, a: usize, e: usize) -> Option<[f32; 4]> {
+        self.boxes[a..e].iter().filter(|b| placed(b)).copied().reduce(|p, q| {
+            let (x, y) = (p[0].min(q[0]), p[1].min(q[1]));
+            [x, y, (p[0] + p[2]).max(q[0] + q[2]) - x, (p[1] + p[3]).max(q[1] + q[3]) - y]
+        })
+    }
+
+    /// Absatz um Zeichen `i`. `flow`: umbrochener Text (Textdateien, Markdown), dort endet er am
+    /// Zeilenwechsel. Sonst (PDF, Scans) gehören Zeilen mit engem Abstand und ähnlicher Höhe zusammen.
+    pub fn paragraph(&self, i: usize, flow: bool) -> (usize, usize) {
+        let n = self.len();
+        if n == 0 {
+            return (0, 0);
+        }
+        if flow {
+            let i = i.min(n - 1);
+            let brk = |c: &char| matches!(c, '\n' | '\r');
+            let a = self.chars[..i].iter().rposition(brk).map_or(0, |k| k + 1);
+            return (a, self.chars[i..].iter().position(brk).map_or(n, |k| i + k));
+        }
+        let (mut a, mut e) = self.line(i);
+        let Some(first) = self.bounds(a, e) else { return (a, e) };
+        let joined = |up: &[f32; 4], low: &[f32; 4]| {
+            let (small, big) = (up[3].min(low[3]), up[3].max(low[3]));
+            let gap = low[1] - up[1] - up[3];
+            gap <= 0.8 * small && gap > -small && big <= 1.6 * small && up[0] < low[0] + low[2] && low[0] < up[0] + up[2]
+        };
+        let mut edge = first;
+        while let Some(k) = self.boxes[..a].iter().rposition(placed) {
+            let (b, end) = self.line(k);
+            match self.bounds(b, end) {
+                Some(r) if b < a && joined(&r, &edge) => (a, edge) = (b, r),
+                _ => break,
+            }
+        }
+        edge = first;
+        while let Some(k) = self.boxes[e..].iter().position(placed) {
+            let (b, end) = self.line(e + k);
+            match self.bounds(b, end) {
+                Some(r) if end > e && joined(&edge, &r) => (e, edge) = (end, r),
+                _ => break,
+            }
+        }
+        (a, e)
+    }
+
     /// Markierung `a..e` als Rechtecke, je Zeile eines.
     pub fn rects(&self, a: usize, e: usize) -> Vec<[f32; 4]> {
         let mut out: Vec<[f32; 4]> = Vec::new();
@@ -200,6 +270,26 @@ mod tests {
         assert_eq!(l.line(7), (6, 8));
         assert_eq!(l.text(3, 8), "cd\nef");
         assert_eq!(clipboard_text("a\nb\r\nc"), "a\r\nb\r\nc");
+    }
+
+    #[test]
+    fn near_and_paragraph() {
+        let mut l = sample();
+        assert!(l.near(60.0, 30.0));
+        assert!(!l.near(200.0, 5.0));
+        // Knapp rechts neben „d“: noch dieses Zeichen; weiter weg keines.
+        assert_eq!(l.index_near(54.0, 5.0), Some(4));
+        assert_eq!(l.index_near(80.0, 5.0), None);
+        // Dritte Zeile mit großem Abstand: eigener Absatz.
+        l.push('\n', [0.0; 4]);
+        for (i, c) in "gh".chars().enumerate() {
+            l.push(c, [i as f32 * 10.0, 60.0, 10.0, 12.0]);
+        }
+        assert_eq!(l.paragraph(1, false), (0, 8));
+        assert_eq!(l.paragraph(7, false), (0, 8));
+        assert_eq!(l.paragraph(9, false), (9, 11));
+        assert_eq!(l.paragraph(1, true), (0, 5));
+        assert_eq!(l.paragraph(9, true), (9, 11));
     }
 
     #[test]

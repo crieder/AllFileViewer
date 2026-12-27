@@ -2,7 +2,7 @@
 
 > Entwurf. AllFileViewer steht für den Produktnamen, der noch festgelegt wird (im Programm: `afv_core::PRODUCT_NAME`);
 > allfileviewer steht für den Dateinamen in Kleinbuchstaben (`product_file!`). Beim Namensentscheid beide Platzhalter
-> ersetzen; Bildschirmfotos folgen mit dem endgültigen Logo.
+> ersetzen. Das Logo ist endgültig (`assets/logo.svg`), Bildschirmfotos folgen.
 
 AllFileViewer zeigt Dateien sofort an: Fotos, PDFs, Text, Office-Dokumente, 3D-Modelle, Videos und Musik, ohne
 das jeweilige Programm zu öffnen. Es startet in Sekundenbruchteilen, blättert flüssig durch ganze Ordner und
@@ -52,6 +52,12 @@ bzw. nächsten Datei, daneben steht die Position im Ordner („12 / 348“); rec
 und **Menü** öffnen Hilfe und Kontextmenü. **N** blendet die Zeile aus und wieder ein. Im Vollbild und ausgeblendet
 erscheint sie, wenn die Maus an den unteren Rand kommt oder eine Meldung eintrifft.
 
+**Sprache:** Die Oberfläche ist deutsch auf einem deutschen Windows, sonst englisch. *Menü → Einstellungen → Sprache
+(Language)* legt Deutsch oder English fest, unabhängig von Windows.
+
+**Hell oder dunkel:** Ohne eigene Wahl folgt die Darstellung Windows. *Menü → Einstellungen → Darstellung* legt Hell
+oder Dunkel fest.
+
 **Hilfe (F1):** eine eigene Seite im Fenster mit den Tabs **Tasten**, **Maus** und **Über** (Version, Updates,
 Lizenz, Impressum und Datenschutz). F1, Esc oder ✕ schließen sie; das Dokument darunter bleibt geladen.
 
@@ -65,20 +71,20 @@ Upload-Feld einer Webseite („Dateien hierher ziehen“).
 |---|---|
 | → / ←, Wischen nach links/rechts | nächste / vorige Datei im Ordner (Reihenfolge wie im Explorer-Fenster) |
 | Bild ↓ / Bild ↑, Leertaste, Umschalt+Leertaste | in der Datei blättern; am Ende weiter zur nächsten Datei |
-| 1, 2, 3, 4, 6, 8, 9 | Mehrfachansicht, 1 zurück zu einer Seite (siehe unten); 4 × 4 im Kontextmenü |
+| 1, 2, 3, 4, 6, 8, 9 | Rasteransicht, 1 zurück zu einer Seite (siehe unten); 4 × 4 im Kontextmenü |
 | Strg+Mausrad, Spreizgeste, + / − | Zoom |
 | Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite |
 | Pos1 / Ende | Anfang / Ende der Datei |
 | F11 | Vollbild |
 | Strg+L | zurück zur letzten Stelle der vorigen Sitzung |
-| Esc | Aus einem angeklickten Office-Dokument zurück zum Viewer; Markierung aufheben; in der Mehrfachansicht zurück zu einer Seite; sonst zeigt das erste Esc einen Hinweis und ein zweites beendet (die Stelle wird gespeichert) |
+| Esc | Aus einem angeklickten Office-Dokument zurück zum Viewer; Markierung aufheben; in der Rasteransicht zurück zu einer Seite; sonst zeigt das erste Esc einen Hinweis und ein zweites beendet (die Stelle wird gespeichert) |
 | Ziehen mit der mittleren Maustaste | verschieben (immer); ein vergrößertes Foto auch durch Ziehen |
 
 Die zwei vorigen und die zwei nächsten Dateien werden im Hintergrund vorgeladen (außer Dateien über 64 MB), damit
 das Blättern sofort geht; PDFs erscheinen erst grob, gleich danach scharf. Kleine Bilder werden auf die
 Fenstergröße vergrößert, große eingepasst.
 
-**Mehrfachansicht:** Die Tasten 2, 3, 4, 6, 8 und 9 zeigen so viele Seiten gleichzeitig (2 und 3 nebeneinander,
+**Rasteransicht:** Die Tasten 2, 3, 4, 6, 8 und 9 zeigen so viele Seiten gleichzeitig (2 und 3 nebeneinander,
 4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Im Kontextmenü stehen sie unter **Rasteransicht** als Zeilen × Spalten
 (1, 1 × 2, 1 × 3, 2 × 2, 2 × 3, 3 × 3), dazu 4 × 4 mit 16 Seiten; die aktive Ansicht ist abgehakt. Bei mehrseitigen Dokumenten sind es die Seiten der Datei, bei Fotos
 und einseitigen Dokumenten die nächsten Dateien vom gleichen Typ, jeweils mit Namen. Leertaste, Bild ↓ / ↑,
@@ -106,7 +112,7 @@ mit Umschalt+Leertaste zur vorigen.
 | Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
-| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern, Darstellung Dunkel/Hell/Wie Windows), Hilfe |
+| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern, Darstellung Wie Windows/Hell/Dunkel, Sprache), Hilfe |
 | R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
 | Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
@@ -119,8 +125,9 @@ mit Umschalt+Leertaste zur vorigen.
 
 **Markieren wie in der Vorschau am Mac:** In PDFs, Text, Quellcode, Markdown und ZIP-Inhaltslisten wird der
 Mauszeiger über Text zum I-Balken. Ziehen markiert Text, auch über mehrere Seiten; ein Doppelklick markiert ein
-Wort, ein Dreifachklick die Zeile, Umschalt+Klick erweitert die Markierung. Neben Text und in Bildern, SVG,
-CAD-Zeichnungen und Bildern im ZIP zieht man einen Rahmen auf (bei Rasterbildern mit der Größe in Pixeln). Strg+C
+Wort, ein Dreifachklick den Absatz, Umschalt+Klick erweitert die Markierung. In PDFs genügt es, in der Nähe des
+Texts zu beginnen. Weiter weg vom Text und in Bildern, SVG, CAD-Zeichnungen und Bildern im ZIP zieht man einen
+Rahmen auf (bei Rasterbildern mit der Größe in Pixeln); mit gedrückter Strg-Taste immer, auch über Text. Strg+C
 kopiert den markierten Text bzw. den Ausschnitt in voller Auflösung.
 
 **Text in Bildern (Texterkennung):** Steht die Maus über einem Foto, einem Bildschirmfoto oder einer gescannten
@@ -131,7 +138,7 @@ Sprachen, die in Windows installiert sind. **Strg+Umschalt+T** (oder *Text erken
 sofort: Ist ein Rahmen gezogen, nur den Text darin, sonst den Text des ganzen Bildes bzw. der Seite; im zweiten Fall
 erinnert ein Hinweis daran, dass ein Rahmen den Bereich eingrenzt. Der Hinweis lässt sich dort oder im Menü unter
 *Einstellungen* abschalten. Ein vergrößertes Foto verschiebt man weiter durch
-Ziehen, einen Rahmen zieht man dort mit Umschalt. Ein Klick daneben oder Esc hebt die Markierung auf. Office-Dateien
+Ziehen, einen Rahmen zieht man dort mit Umschalt oder Strg. Ein Klick daneben oder Esc hebt die Markierung auf. Office-Dateien
 und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, entscheidet dieser.
 
 ## 5. Was AllFileViewer anzeigt
@@ -174,13 +181,13 @@ Temp-Ordner und werden beim Beenden gelöscht. Erkannt wird die Datei am Inhalt,
 öffnet AllFileViewer nicht.
 
 **I** blendet die Dateiinformationen ein: rechts neben dem Bild und so hoch wie es, mit allen Angaben, die Windows
-zur Datei kennt (Ordner, Größe, Datum, EXIF, Kamera, Autor, Titel, Markierungen, PDF-Angaben, Dauer …). Bei
+zur Datei kennt, geordnet in Datei, Bild bzw. Inhalt, Beschreibung (Titel, Autor, Markierungen …) und System. Bei
 kleinen Bildern ist die Leiste höher als das Bild. Werte mit Stift lassen sich eingeben (Enter speichert, Esc bricht
 ab), Werte mit Pfeil öffnen eine Auswahl:
 
 | Wert | Änderung |
 |---|---|
-| Datei | umbenennen (markiert ist der Name ohne Endung) |
+| Name | umbenennen (markiert ist der Name ohne Endung) |
 | Ordner | Datei in einen anderen Ordner verschieben |
 | Dateityp | Bild als JPEG, PNG, TIFF, BMP, GIF oder JPEG XR speichern (neue Datei daneben) |
 | Größe | Ziel eingeben, z. B. „500 KB“: JPEG über die Qualität, sonst über kleinere Abmessungen |
@@ -188,7 +195,7 @@ ab), Werte mit Pfeil öffnen eine Auswahl:
 | Farbtiefe | Graustufen, Farbe, Farbe mit Transparenz |
 | Auflösung | dpi; bei JPEG und PNG ohne Neuberechnung des Bildes |
 | Attribute | schreibgeschützt, versteckt, Archiv umschalten |
-| Erstelldatum | als TT.MM.JJJJ hh:mm |
+| Erstellt | als TT.MM.JJJJ hh:mm |
 | Titel, Betreff, Markierungen, Kommentar, Autoren, Copyright, Kamera, Firma | in die Datei schreiben |
 
 Vor Änderungen am Bild fragt AllFileViewer, ob das Original ersetzt oder eine Kopie daneben gespeichert wird.
@@ -215,7 +222,6 @@ nach Updates.
 | `allfileviewer.exe --updates-aus` / `--updates-an` | Suche nach Updates aus- bzw. einschalten |
 | `allfileviewer.exe --kanal-rc` | auch Vorabversionen (Release Candidates) anbieten |
 | `allfileviewer.exe --kanal-stable` | nur stabile Versionen (Standard) |
-| `allfileviewer.exe --statistik-aus` / `--statistik-an` | Widerspruch gegen die Nutzungsstatistik bzw. wieder an (Abschnitt 7) |
 
 Übertragen wird dabei nur die Anfrage nach der Datei `latest.json`.
 
@@ -225,7 +231,7 @@ nach Updates.
 - Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllFileViewer`;
   dort liegen auch die Dateisymbole.
 - Einstellungen und die Kennung der Nutzungsstatistik stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
-- Beim Start und danach höchstens alle drei Stunden, solange AllFileViewer läuft, sendet AllFileViewer eine Nutzungsstatistik: Programmversion, Art der Installation (Setup oder Portable), Datum, gerundete Laufzeit und eine zufällige Kennung dieser Installation, keine Dateinamen oder Inhalte. Sie lässt sich nicht in den Einstellungen abschalten; widersprechen können Sie mit `allfileviewer.exe --statistik-aus` (wieder an: `--statistik-an`).
+- Was AllFileViewer an unseren Server sendet, steht in der Hilfe (F1) unter „Über“ › „Impressum und Datenschutz“.
 
 ## 8. Hilfe bei Problemen
 

@@ -1,11 +1,32 @@
 [
   {
+    "version": "1.9.3",
+    "new": [
+      { "de": ["Englische Oberfläche", "folgt Windows, wählbar in den Einstellungen"],
+        "en": ["English interface", "follows Windows, can be set in the settings"] }
+    ],
+    "improved": [
+      { "de": ["Text markieren", "zeichengenau in PDFs und Scans, Dreifachklick für den Absatz"],
+        "en": ["Selecting text", "by character in PDFs and scans, triple click for the paragraph"] },
+      { "de": ["Dateiinformationen", "in Gruppen, ohne doppelte Angaben"],
+        "en": ["File information", "in groups, without duplicate entries"] },
+      { "de": ["Knöpfe", "sichtbar gedrückt, lösen beim Loslassen aus"],
+        "en": ["Buttons", "visibly pressed, act on release"] },
+      { "de": ["Darstellung", "folgt Windows; Dunkel unter Einstellungen › Darstellung"],
+        "en": ["Appearance", "follows Windows; set Dark in Settings › Appearance"] }
+    ],
+    "fixed": [
+      { "de": ["Kontextmenü", "rollt auf niedrigen Bildschirmen"],
+        "en": ["Context menu", "scrolls on low screens"] }
+    ]
+  },
+  {
     "version": "1.9.2",
     "new": [
       { "de": ["Update-Fenster", "neu gestaltet, nach dem Update einmal alle Neuerungen"],
         "en": ["Update window", "redesigned, shows all news once after updating"] },
       { "de": ["Code gliedern", "auch in .txt erkannt und gefärbt, G schaltet um"],
-        "en": ["Code structure", "also recognised and coloured in .txt, G toggles"] },
+        "en": ["Code structure", "also recognized and colored in .txt, G toggles"] },
       { "de": ["Helle Darstellung", "Dunkel, Hell oder wie Windows in den Einstellungen"],
         "en": ["Light appearance", "dark, light or like Windows in the settings"] }
     ],
@@ -28,13 +49,13 @@
       { "de": ["Vorladen", "fragt Dateigrößen nicht mehr einzeln ab"],
         "en": ["Preloading", "no longer queries file sizes one by one"] },
       { "de": ["GIF speichern", "mit eigener Palette aus 256 Farben"],
-        "en": ["Saving as GIF", "with a palette of 256 colours of its own"] }
+        "en": ["Saving as GIF", "with a palette of 256 colors of its own"] }
     ],
     "fixed": [
       { "de": ["Umbenennen", "auch nur Groß- und Kleinschreibung mit Umlauten"],
         "en": ["Renaming", "case-only changes also work with umlauts"] },
       { "de": ["Protokolle", "mit NUL-Zeichen oder Farben erscheinen als Text"],
-        "en": ["Logs", "with NUL characters or colours shown as text"] },
+        "en": ["Logs", "with NUL characters or colors shown as text"] },
       { "de": ["Kalenderdateien", "zeigen auch Termine ohne Abschlusszeile"],
         "en": ["Calendar files", "also show events without a closing line"] }
     ]
@@ -85,7 +106,7 @@
     "version": "1.7.0",
     "new": [
       { "de": ["Neues Logo", "die farbige Blende mit Stern, groß im Startfenster"],
-        "en": ["New logo", "the coloured aperture with a star, large in the start window"] },
+        "en": ["New logo", "the colored aperture with a star, large in the start window"] },
       { "de": ["Statuszeile", "Hinweise, Seite, Zoom, Blättern und Position im Ordner"],
         "en": ["Status bar", "hints, page, zoom, browsing and the position in the folder"] },
       { "de": ["Hilfe (F1)", "eigene Seite mit Tasten, Maus, Version und Impressum"],
@@ -192,7 +213,7 @@
     "version": "1.1.0",
     "new": [
       { "de": ["DWG und DXF", "Zeichnungen mit Layerfarben, Blöcken, Bemaßungen und Texten"],
-        "en": ["DWG and DXF", "drawings with layer colours, blocks, dimensions and text"] },
+        "en": ["DWG and DXF", "drawings with layer colors, blocks, dimensions and text"] },
       { "de": ["Vorschaubilder", "für SketchUp, Fusion, DWF und nicht lesbare DWG"],
         "en": ["Preview images", "for SketchUp, Fusion, DWF and unreadable DWG"] },
       { "de": ["OBJ-Modelle", "in der 3D-Ansicht"],

@@ -4,6 +4,8 @@
 //! Jedes Dokument liefert Seitengrößen in Punkt und rendert eine Seite in beliebiger
 //! Pixelgröße. So teilen sich alle Formate Vorladen, „grob, dann scharf“ und Zoom.
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -115,8 +117,8 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
                     Ok(m) => {
                         let [x, y, z] = m.size;
                         let lines = vec![
-                            ("Dreiecke".to_string(), m.triangles.to_string()),
-                            ("Abmessungen".into(), format!("{x:.1} × {y:.1} × {z:.1} (Einheit der Datei, meist mm)").replace('.', ",")),
+                            (t("Dreiecke", "Triangles").to_string(), m.triangles.to_string()),
+                            (t("Abmessungen", "Dimensions").into(), afv_core::lang::decimal(tr!("{x:.1} × {y:.1} × {z:.1} (Einheit der Datei, meist mm)", "{x:.1} × {y:.1} × {z:.1} (file units, usually mm)"))),
                         ];
                         sink.send(Output::Info { doc, lines });
                         sink.send(Output::Model { doc, verts: m.verts });
@@ -200,7 +202,7 @@ fn open<'a>(
             let lib = pdfium.get_or_init(|| Pdfium::load(dll_dir)).as_ref().map_err(|e| e.clone())?;
             let d = lib.open(path)?;
             let mut info = Vec::new();
-            for (tag, label) in [("Title", "Titel"), ("Author", "Autor"), ("Creator", "Erstellt mit"), ("Producer", "PDF erzeugt mit")] {
+            for (tag, label) in [("Title", t("Titel", "Title")), ("Author", t("Autor", "Author")), ("Creator", t("Erstellt mit", "Created with")), ("Producer", t("PDF erzeugt mit", "PDF producer"))] {
                 if let Some(v) = d.meta(tag) {
                     info.push((label.to_string(), v));
                 }
@@ -211,13 +213,13 @@ fn open<'a>(
         Kind::Svg => {
             let s = Svg::open(path)?;
             let (w, h) = s.size();
-            let info = vec![("Abmessungen".into(), format!("{w:.0} × {h:.0} px (Vektor)"))];
+            let info = vec![(t("Abmessungen", "Dimensions").into(), tr!("{w:.0} × {h:.0} px (Vektor)", "{w:.0} × {h:.0} px (vector)"))];
             (Paged::Svg(s), vec![(w * PT_PER_PX, h * PT_PER_PX)], info)
         }
         Kind::Jxl => {
             let j = Jxl::open(path)?;
             let (w, h) = j.size();
-            let info = vec![("Abmessungen".into(), format!("{w} × {h} px"))];
+            let info = vec![(t("Abmessungen", "Dimensions").into(), format!("{w} × {h} px"))];
             (Paged::Jxl(Raster { jxl: j, full: OnceCell::new() }), vec![px(w, h)], info)
         }
         Kind::Archive => {
@@ -226,10 +228,10 @@ fn open<'a>(
                 // Kein Bild darin: Inhaltsliste als Text.
                 let t = TextDoc::new(afv_core::text::listing(&a.entries())).map_err(err)?;
                 let sizes = t.sizes();
-                let info = vec![("Einträge".into(), t.lines().saturating_sub(1).to_string())];
+                let info = vec![(afv_core::lang::t("Einträge", "Entries").into(), t.lines().saturating_sub(1).to_string())];
                 return Ok((Paged::Text(t), sizes, info));
             }
-            let f = wic.ok_or("WIC nicht verfügbar")?;
+            let f = wic.ok_or(t("WIC nicht verfügbar", "WIC not available"))?;
             let mut dims = Vec::with_capacity(a.pages.len());
             for p in 0..a.pages.len() {
                 let head = a.read(p, 64 << 10).unwrap_or_default();
@@ -245,17 +247,17 @@ fn open<'a>(
                 dims.push(d.unwrap_or((800, 1200)));
             }
             let sizes = dims.iter().map(|&(w, h)| px(w, h)).collect();
-            let info = vec![("Bilder".into(), a.pages.len().to_string())];
+            let info = vec![(t("Bilder", "Images").into(), a.pages.len().to_string())];
             (Paged::Archive(a), sizes, info)
         }
         Kind::Text | Kind::Markdown => {
             let t = textdoc::load(path, kind == Kind::Markdown)?;
             let sizes = t.sizes();
-            let info = vec![("Zeilen".into(), t.lines().to_string())];
+            let info = vec![(afv_core::lang::t("Zeilen", "Lines").into(), t.lines().to_string())];
             (Paged::Text(t), sizes, info)
         }
         Kind::Video => {
-            let f = wic.ok_or("WIC nicht verfügbar")?;
+            let f = wic.ok_or(t("WIC nicht verfügbar", "WIC not available"))?;
             let (w, h, data, info) = media::first_frame(path)?;
             let bmp = unsafe { f.CreateBitmapFromMemory(w, h, &GUID_WICPixelFormat32bppPBGRA, w * 4, &data).map_err(err)? };
             (Paged::Frame(bmp), vec![px(w, h)], info)
@@ -270,24 +272,24 @@ fn open<'a>(
                     let mut info = vec![("Format".into(), format!("{} {}", ext.to_uppercase(), c.version)), ("Layer".into(), c.layers.to_string())];
                     if c.page_count() > 1 {
                         // Seite 1 ist der Modellbereich, dann je Layout eine Seite (Bild ↓ blättert).
-                        info.push(("Seiten".into(), c.page_names().join(", ")));
+                        info.push(("Layouts".into(), c.page_names().join(", ")));
                     }
                     (Paged::Cad(c), sizes, info)
                 }
                 drawn => {
-                    let f = wic.ok_or("WIC nicht verfügbar")?;
+                    let f = wic.ok_or(t("WIC nicht verfügbar", "WIC not available"))?;
                     let data = std::fs::read(path).map_err(|e| e.to_string())?;
                     let Some(img) = afv_core::thumb::extract(&ext, &data) else {
                         return Err(match drawn {
                             Some(Err(e)) => e,
-                            _ => "Kein Vorschaubild in der Datei".into(),
+                            _ => t("Kein Vorschaubild in der Datei", "No preview image in the file").into(),
                         });
                     };
                     let src = decode_bytes(f, &img, "vorschau")?;
                     // Eigene Kopie der Pixel, damit `img` gehen darf.
                     let bmp = unsafe { f.CreateBitmapFromSource(&src, WICBitmapCacheOnLoad).map_err(err)? };
                     let (w, h) = source_dims(&bmp.cast().map_err(err)?).map_err(err)?;
-                    (Paged::Frame(bmp), vec![px(w, h)], vec![("Ansicht".into(), "Vorschaubild".into())])
+                    (Paged::Frame(bmp), vec![px(w, h)], vec![(t("Ansicht", "View").into(), t("Vorschaubild", "Preview image").into())])
                 }
             }
         }
@@ -295,13 +297,13 @@ fn open<'a>(
             let a = Audio::start(path, doc, sink.clone())?;
             (Paged::Audio(a), vec![px(WAVE_PX.0, WAVE_PX.1)], Vec::new())
         }
-        Kind::Image | Kind::Preview | Kind::Mail | Kind::Model => return Err("Kein seitenweises Format".into()),
+        Kind::Image | Kind::Preview | Kind::Mail | Kind::Model => return Err(t("Kein seitenweises Format", "Not a paged format").into()),
     })
 }
 
 /// Seite rendern; Rasterseiten höchstens in Originalgröße (Vergrößern macht die GPU).
 fn render(p: &mut Paged<'_>, page: usize, w: u32, h: u32, wic: Option<&IWICImagingFactory>) -> Res<(u32, u32, Vec<u8>)> {
-    let f = || wic.ok_or_else(|| "WIC nicht verfügbar".to_string());
+    let f = || wic.ok_or_else(|| t("WIC nicht verfügbar", "WIC not available").to_string());
     match p {
         Paged::Pdf(d) => d.render(page, w, h).map(|data| (w, h, data)),
         Paged::Svg(s) => s.render(w, h).map(|data| (w, h, data)),
@@ -313,7 +315,7 @@ fn render(p: &mut Paged<'_>, page: usize, w: u32, h: u32, wic: Option<&IWICImagi
                 let (fw, fh, data) = r.jxl.pixels().ok()?;
                 unsafe { f.CreateBitmapFromMemory(fw, fh, &GUID_WICPixelFormat32bppPBGRA, fw * 4, &data).ok() }
             });
-            let src: IWICBitmapSource = full.as_ref().ok_or("JPEG XL nicht dekodierbar")?.cast().map_err(err)?;
+            let src: IWICBitmapSource = full.as_ref().ok_or(t("JPEG XL nicht dekodierbar", "JPEG XL cannot be decoded"))?.cast().map_err(err)?;
             scaled(f, &src, w, h).map_err(err)
         }
         Paged::Archive(a) => {

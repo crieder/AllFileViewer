@@ -2,12 +2,16 @@
 //! Die E-Mail-Adresse steht nicht im Text; der Link in der Hilfe legt sie erst beim Klick in die
 //! Zwischenablage.
 
+use afv_core::lang::t;
+
 pub const EMAIL: &str = "office@software.solutions.foryou.at";
 
 /// Platzhalter im Impressum: dort zeichnet die Hilfe den Link „E-Mail-Adresse kopieren“.
 pub const EMAIL_LINK: char = '\u{1}';
 /// Text des Links.
-pub const EMAIL_TEXT: &str = "E-Mail-Adresse kopieren";
+pub fn email_text() -> &'static str {
+    t("E-Mail-Adresse kopieren", "Copy email address")
+}
 
 /// Texte (docs/UEBER.md, Markdown): erst Deutsch, nach `---` Englisch.
 const UEBER: &str = include_str!("../../../docs/UEBER.md");
@@ -47,20 +51,30 @@ fn plain(s: &str) -> String {
     s.replace(NOBREAK, "")
 }
 
-/// Abschnitte (Überschrift, Text) der deutschen Fassung ohne den Titel: Markdown in Klartext
+/// Abschnitte in der Sprache der Oberfläche.
+pub fn sections() -> Vec<(String, String)> {
+    sections_in(afv_core::lang::english())
+}
+
+/// Abschnitte (Überschrift, Text) der deutschen oder englischen Fassung ohne den Titel: Markdown in Klartext
 /// (`**` und `` ` `` weg, Absätze zu einer Zeile, `\` am Zeilenende als Umbruch). Lizenztext und
 /// Drittlizenzen haben in der Hilfe eigene Links.
-pub fn sections() -> Vec<(String, String)> {
+fn sections_in(en: bool) -> Vec<(String, String)> {
     // Checkout unter Windows kann CRLF liefern.
     let md = UEBER.replace('\r', "");
-    let de = md.split("\n---\n").next().unwrap_or(&md);
-    let de = de
+    let (de, english) = md.split_once("\n---\n").unwrap_or((&md, ""));
+    let (part, license, third) = if en {
+        (english, "“Show license text” shows the license.", "See “Third-party licenses”.")
+    } else {
+        (de, "Den Lizenztext zeigt „Lizenztext anzeigen“.", "Siehe „Lizenzen Dritter“.")
+    };
+    let part = part
         .replace("{VERSION}", afv_core::VERSION)
-        .replace("{EMAIL_KOPIEREN}", &EMAIL_LINK.to_string())
-        .replace("{LICENSE}", "Den Lizenztext zeigt „Lizenztext anzeigen“ unten.")
-        .replace("{THIRD_PARTY}", "Siehe „Lizenzen Dritter“ unten.");
+        .replace(if en { "{EMAIL_COPY}" } else { "{EMAIL_KOPIEREN}" }, &EMAIL_LINK.to_string())
+        .replace("{LICENSE}", license)
+        .replace("{THIRD_PARTY}", third);
     let mut out: Vec<(String, String)> = Vec::new();
-    for block in de.split("\n## ").skip(1) {
+    for block in part.split("\n## ").skip(1) {
         let (head, body) = block.split_once('\n').unwrap_or((block, ""));
         let mut text = String::new();
         for para in body.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
@@ -96,6 +110,16 @@ mod tests {
         assert!(!t.contains('`'));
         assert_eq!(plain(&t), "unter %LOCALAPPDATA%\\AllFileViewer und mehr");
         assert!(!plain(&t).contains(NOBREAK));
+    }
+
+    #[test]
+    fn both_languages_complete() {
+        for en in [false, true] {
+            let s = sections_in(en);
+            assert_eq!(s.len(), 4);
+            assert!(s[0].1.contains(EMAIL_LINK));
+            assert!(s.iter().all(|(_, t)| !t.contains('{')), "Platzhalter übrig");
+        }
     }
 
     #[test]

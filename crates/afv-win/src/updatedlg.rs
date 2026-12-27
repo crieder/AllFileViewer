@@ -18,14 +18,14 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, w};
 
 use crate::gpu::theme::*;
-use crate::gpu::{Font, Gpu, Rgb, hex, rect};
+use crate::gpu::{Face, Font, Gpu, Rgb, accent_ink, hex, mix, rect};
 
 const W: f32 = 520.0;
 const HEAD: f32 = 104.0;
 const SIDE: f32 = 24.0;
 const LIST_MAX: f32 = 264.0;
 const FOOT: f32 = 64.0;
-/// Ohne Wahl wird nach so vielen Sekunden installiert (Owner 2026.12.22).
+/// Ohne Wahl wird nach so vielen Sekunden installiert.
 const COUNTDOWN: u64 = 60;
 const TIMER_TICK: usize = 1;
 /// Fläche der Versions-Chips.
@@ -217,6 +217,9 @@ struct Dlg {
     scroll: f32,
     hot: Option<Hot>,
     focus: Hot,
+    /// Gedrückt gehaltener Knopf (Maus; ausgelöst wird beim Loslassen) bzw. per Eingabe- oder Leertaste.
+    down: Option<Hot>,
+    key: Option<VIRTUAL_KEY>,
     h: f32,
     deadline: std::time::Instant,
     /// Update bereit (Countdown, zwei Knöpfe) oder Hinweis nach dem Update (ein Knopf).
@@ -224,6 +227,11 @@ struct Dlg {
 }
 
 impl Dlg {
+    fn held(&self, b: Hot) -> f32 {
+        let mouse = self.down == Some(b) && self.hot == Some(b);
+        if mouse || self.key.is_some() && self.focus == b { 1.0 } else { 0.0 }
+    }
+
     /// Verbleibende Sekunden bis zur automatischen Installation.
     fn left(&self) -> u64 {
         self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64
@@ -317,10 +325,12 @@ impl Dlg {
         g.label(self.t.title, rect(96.0 * u, 27.0 * u, ww - 150.0 * u, 28.0 * u), hex(0xeef1ff), 1.0, Font::new(20.0 * u).bold());
         g.label(self.t.sub, rect(96.0 * u, 57.0 * u, ww - 120.0 * u, 20.0 * u), hex(0xa9b0d6), 1.0, Font::new(14.0 * u));
         let (cx, cy, cs) = self.close_rect();
+        let close = self.held(Hot::Close);
         let g = &mut self.gpu;
         if self.hot == Some(Hot::Close) {
             g.round(rect(cx, cy, cs, cs), 4.0 * u, hex(0x2a2f4a), 1.0);
         }
+        g.press(rect(cx, cy, cs, cs), 4.0 * u, Face::Plain, close, u);
         g.label("\u{E8BB}", rect(cx, cy, cs, cs), hex(0xa9b0d6), 1.0, Font::new(10.0 * u).icons().center());
         // Versions-Chips.
         let top = (HEAD + 20.0) * u;
@@ -387,20 +397,21 @@ impl Dlg {
             let frac = (self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / COUNTDOWN as f32).clamp(0.0, 1.0);
             g.fill(rect(0.0, ft, ww * frac, 3.0 * u), ACCENT(), 1.0);
         }
-        let buttons = self.buttons();
+        let buttons: Vec<_> = self.buttons().into_iter().map(|(b, r)| (b, r, self.held(b))).collect();
         let g = &mut self.gpu;
-        for (which, b) in buttons {
+        for (which, b, k) in buttons {
             let r = b;
             let hot = self.hot == Some(which);
             if which == Hot::Now {
-                let c = if hot { Rgb(ACCENT().0 + (1.0 - ACCENT().0) * 0.08, ACCENT().1 + (1.0 - ACCENT().1) * 0.08, ACCENT().2 + (1.0 - ACCENT().2) * 0.08) } else { ACCENT() };
-                g.round(r, 4.0 * u, c, 1.0);
+                g.round(r, 4.0 * u, if hot { mix(ACCENT(), Rgb(1.0, 1.0, 1.0), 0.08) } else { ACCENT() }, 1.0);
+                g.press(r, 4.0 * u, Face::Accent, k, u);
                 let label = if self.countdown { format!("{} ({left})", self.t.now) } else { self.t.now.to_string() };
-                g.label(&label, r, ON_ACCENT(), 1.0, Font::new(14.0 * u).bold().center());
+                g.label(&label, r, accent_ink(k), 1.0, Font::new(14.0 * u).bold().center());
             } else {
                 if hot {
                     g.round(r, 4.0 * u, HOVER(), 1.0);
                 }
+                g.press(r, 4.0 * u, Face::Neutral, k, u);
                 g.round_line(rect(b.left + 0.5 * u, b.top + 0.5 * u, b.right - b.left - u, b.bottom - b.top - u), 4.0 * u, LINE(), 1.0, u);
                 g.label(self.t.later, r, TEXT(), 1.0, Font::new(14.0 * u).center());
             }
@@ -416,7 +427,7 @@ impl Dlg {
 /// Dialog zeigen und warten. Some(true) = jetzt installieren; None = Fenster ging nicht (dann den
 /// einfachen Dialog nehmen).
 pub fn show(owner: HWND, r: &Release) -> Option<bool> {
-    let de = crate::dialog::german();
+    let de = !afv_core::lang::english();
     run(owner, if de { &DE } else { &EN }, afv_core::VERSION.to_string(), r.version.clone(), rows(r, de), true)
 }
 
@@ -427,7 +438,7 @@ const CHANGES: &str = include_str!("../../../docs/AENDERUNGEN.json");
 /// Vorversion unbekannt (bis 1.9.1 wurde sie nicht gemerkt): dann nur die laufende Version.
 pub fn show_installed(owner: HWND, from: &str) {
     use afv_core::update::is_newer;
-    let de = crate::dialog::german();
+    let de = !afv_core::lang::english();
     let all = afv_core::update::parse_changes(CHANGES);
     let shown: Vec<&Changes> = all
         .iter()
@@ -486,6 +497,8 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
         scroll: 0.0,
         hot: None,
         focus: Hot::Now,
+        down: None,
+        key: None,
         h: 0.0,
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN),
         countdown,
@@ -526,7 +539,6 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
             let _ = SetTimer(Some(hwnd), TIMER_TICK, 250, None);
         }
         d.render();
-        let mut pressed: Option<Hot> = None;
         let mut msg = MSG::default();
         let result = loop {
             if CLOSED.with(|c| c.replace(false)) {
@@ -552,21 +564,24 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
                     DispatchMessageW(&msg);
                 }
                 WM_LBUTTONDOWN if mine => {
-                    pressed = d.hit(mx, my);
+                    d.down = d.hit(mx, my);
+                    d.hot = d.down;
                     let _ = SetCapture(hwnd);
-                    changed = false;
                 }
                 WM_LBUTTONUP if mine => {
                     let _ = ReleaseCapture();
                     let at = d.hit(mx, my);
-                    if at.is_some() && at == pressed {
+                    if at.is_some() && at == d.down {
                         break at == Some(Hot::Now);
                     }
-                    pressed = None;
-                    changed = false;
+                    d.down = None;
                 }
                 // Viermal je Sekunde: Balken und Sekunden nachführen.
                 WM_TIMER if mine && msg.wParam.0 == TIMER_TICK => {
+                    // Fenster gewechselt: das Loslassen der Taste kommt hier nicht mehr an.
+                    if GetForegroundWindow() != hwnd {
+                        d.key = None;
+                    }
                     if d.countdown && d.left() == 0 {
                         break true;
                     }
@@ -580,8 +595,9 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
                 WM_KEYDOWN => match VIRTUAL_KEY(msg.wParam.0 as u16) {
                     VK_ESCAPE | VK_RETURN | VK_SPACE if msg.lParam.0 & (1 << 30) != 0 => changed = false,
                     VK_ESCAPE => break false,
-                    VK_RETURN | VK_SPACE => break d.focus == Hot::Now,
-                    VK_TAB | VK_LEFT | VK_RIGHT if d.countdown => d.focus = if d.focus == Hot::Now { Hot::Later } else { Hot::Now },
+                    // Ausgelöst wird beim Loslassen, bis dahin ist der Knopf sichtbar gedrückt.
+                    k @ (VK_RETURN | VK_SPACE) => d.key = Some(k),
+                    VK_TAB | VK_LEFT | VK_RIGHT if d.countdown && d.key.is_none() => d.focus = if d.focus == Hot::Now { Hot::Later } else { Hot::Now },
                     VK_UP => d.scroll_by(-20.0 * u),
                     VK_DOWN => d.scroll_by(20.0 * u),
                     VK_PRIOR => d.scroll_by(-d.view),
@@ -594,6 +610,8 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
                         changed = false;
                     }
                 },
+                WM_SYSKEYUP => d.key = None,
+                WM_KEYUP if d.key.is_some_and(|k| k.0 as usize == msg.wParam.0) => break d.focus == Hot::Now,
                 _ => {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);

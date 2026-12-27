@@ -199,7 +199,7 @@ jobs:
           sftp_b ls.txt > list.txt
           sed -n 's#.*/##p' list.txt | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' > versions.txt || true
           # Rückfall: die nächstältere Stable-Version unter der ältesten behaltenen, semantisch sortiert
-          # (1.10.0 nach 1.9.0); Vorabversionen zählen nicht als Rückfall.
+          # (1.9.10 nach 1.9.9); Vorabversionen zählen nicht als Rückfall.
           FALLBACK=$(KEEP="$KEEP" python3 - <<'PY'
           import os
           def key(v):

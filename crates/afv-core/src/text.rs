@@ -1,6 +1,8 @@
 //! Text als Absätze mit Farb- und Schriftläufen: Quellcode (syntect), Markdown
 //! (pulldown-cmark), JSON/XML eingerückt. Plattformneutral; das Zeichnen macht die Oberfläche.
 
+use crate::lang::t;
+use crate::tr;
 use std::sync::OnceLock;
 
 use syntect::easy::HighlightLines;
@@ -174,9 +176,9 @@ pub fn hexdump(bytes: &[u8], total: u64) -> RichText {
     let mut paras = Vec::with_capacity(shown.len() / 16 + 2);
     let mut head = Para::new(Font::Mono, CODE_SIZE);
     head.text = if (shown.len() as u64) < total {
-        format!("Binärdatei – Hexansicht der ersten {} von {} Bytes", shown.len(), total)
+        tr!("Binärdatei – Hexansicht der ersten {} von {} Bytes", "Binary file – hex view of the first {} of {} bytes", shown.len(), total)
     } else {
-        format!("Binärdatei – Hexansicht ({total} Bytes)")
+        tr!("Binärdatei – Hexansicht ({total} Bytes)", "Binary file – hex view ({total} bytes)")
     };
     head.spans.push(Span { start: 0, end: head.text.len(), color: INK, bold: true, italic: false, mono: true });
     paras.push(head);
@@ -660,7 +662,7 @@ pub fn markdown(text: &str) -> RichText {
             Event::End(TagEnd::Strong) => md.bold = md.bold.saturating_sub(1),
             Event::Start(Tag::Link { .. }) => md.link += 1,
             Event::End(TagEnd::Link) => md.link = md.link.saturating_sub(1),
-            Event::Start(Tag::Image { .. }) => md.push("[Bild: ", false),
+            Event::Start(Tag::Image { .. }) => md.push(t("[Bild: ", "[Image: "), false),
             Event::End(TagEnd::Image) => md.push("]", false),
             Event::Start(Tag::TableHead | Tag::TableRow) => {
                 md.flush();
@@ -700,7 +702,7 @@ pub fn markdown(text: &str) -> RichText {
 pub fn listing(entries: &[(String, u64)]) -> RichText {
     let mut paras = Vec::with_capacity(entries.len() + 1);
     let mut head = Para::new(Font::Mono, CODE_SIZE);
-    head.text = format!("{} Einträge", entries.len());
+    head.text = tr!("{} Einträge", "{} entries", entries.len());
     head.spans.push(Span { start: 0, end: head.text.len(), color: INK, bold: true, italic: false, mono: true });
     paras.push(head);
     for (name, size) in entries {

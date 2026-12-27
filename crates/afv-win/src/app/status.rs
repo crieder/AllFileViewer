@@ -71,10 +71,13 @@ impl App {
         let (bh, by) = (24.0 * u, y + 2.0 * u);
         let small = Font::new(12.0 * u);
         let glyph = Font::new(12.0 * u).icons().center();
+        let press = self.press;
         let btn = |gpu: &mut Gpu, hover: bool, r: [f32; 4]| {
+            let rr = rect(r[0], r[1], r[2], r[3]);
             if hover {
-                gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, HOVER(), 1.0);
+                gpu.round(rr, 4.0 * u, HOVER(), 1.0);
             }
+            gpu.press(rr, 4.0 * u, Face::Plain, press.amount(&r), u);
         };
         // ‹ ›: an Anfang und Ende des Ordners blass.
         let n = self.files.len();
@@ -91,7 +94,7 @@ impl App {
         // Rechts: Menü, davor Hilfe (unter 560 px nur die Symbole).
         let words = self.vw >= 560.0 * u;
         let mut right = self.vw - 4.0 * u;
-        for (b, g, word, key) in [(StatusBtn::Menu, "\u{E700}", "Menü", ""), (StatusBtn::Help, "\u{E897}", "Hilfe", "F1")] {
+        for (b, g, word, key) in [(StatusBtn::Menu, "\u{E700}", t("Menü", "Menu"), ""), (StatusBtn::Help, "\u{E897}", t("Hilfe", "Help"), "F1")] {
             let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
             let kw = if words && !key.is_empty() { gpu.measure(key, small.bold(), 0.0).0 + 6.0 * u } else { 0.0 };
             let w = 8.0 * u + 12.0 * u + if words { 6.0 * u + tw } else { 0.0 } + kw + 8.0 * u;
@@ -111,12 +114,14 @@ impl App {
         }
         // Kalenderdatei: „In Kalender übernehmen“ (öffnet das Standardprogramm, z. B. Outlook).
         if self.is_calendar() && self.vw >= 400.0 * u {
-            let word = "In Kalender übernehmen";
+            let word = t("In Kalender übernehmen", "Add to calendar");
             let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
             let w = 8.0 * u + 12.0 * u + if words { 6.0 * u + tw } else { 0.0 } + 8.0 * u;
             let r = [right - w, by, w, bh];
-            gpu.round(rect(r[0], r[1], r[2], r[3]), 4.0 * u, if self.status.hover == Some(StatusBtn::Calendar) { ACCENT() } else { HOVER() }, 1.0);
-            let ink = if self.status.hover == Some(StatusBtn::Calendar) { ON_ACCENT() } else { TEXT() };
+            let (rr, hot, k) = (rect(r[0], r[1], r[2], r[3]), self.status.hover == Some(StatusBtn::Calendar), self.press.amount(&r));
+            gpu.round(rr, 4.0 * u, if hot { ACCENT() } else { HOVER() }, 1.0);
+            gpu.press(rr, 4.0 * u, if hot { Face::Accent } else { Face::Neutral }, k, u);
+            let ink = if hot { accent_ink(k) } else { TEXT() };
             gpu.label("\u{E787}", rect(r[0] + 8.0 * u, by, 12.0 * u, bh), ink, 1.0, glyph);
             if words {
                 gpu.label(word, rect(r[0] + 26.0 * u, by, tw + 2.0 * u, bh), ink, 1.0, small);
@@ -137,7 +142,7 @@ impl App {
             right -= 4.0 * u;
         }
         // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
-        let failed = self.cur().is_some_and(|d| d.error.is_some()).then(|| ("Datei nicht darstellbar".to_string(), true));
+        let failed = self.cur().is_some_and(|d| d.error.is_some()).then(|| (t("Datei nicht darstellbar", "File cannot be displayed").to_string(), true));
         let idle = self.idle_text();
         // Zähler (unter 400 px weg) und Trenner, dieser nur, wenn dahinter etwas steht.
         let more = self.toast.is_some() || failed.is_some() || matches!(self.status.hover, Some(StatusBtn::Prev | StatusBtn::Next | StatusBtn::ZoomIn | StatusBtn::ZoomOut)) || !idle.is_empty();
@@ -157,11 +162,11 @@ impl App {
         // Meldung bzw. Ruhetext; über ‹ › dessen Bedeutung.
         let w = (right - x - 8.0 * u).max(0.0);
         let hint = match self.status.hover {
-            Some(StatusBtn::Prev) => Some("Vorige Datei (←)"),
-            Some(StatusBtn::Next) => Some("Nächste Datei (→)"),
-            Some(StatusBtn::ZoomIn) => Some("Vergrößern (+)"),
-            Some(StatusBtn::ZoomOut) => Some("Verkleinern (−)"),
-            Some(StatusBtn::Calendar) => Some("Mit dem Kalenderprogramm öffnen (Enter)"),
+            Some(StatusBtn::Prev) => Some(t("Vorige Datei (←)", "Previous file (←)")),
+            Some(StatusBtn::Next) => Some(t("Nächste Datei (→)", "Next file (→)")),
+            Some(StatusBtn::ZoomIn) => Some(t("Vergrößern (+)", "Zoom in (+)")),
+            Some(StatusBtn::ZoomOut) => Some(t("Verkleinern (−)", "Zoom out (−)")),
+            Some(StatusBtn::Calendar) => Some(t("Mit dem Kalenderprogramm öffnen (Enter)", "Open in the calendar app (Enter)")),
             _ => None,
         };
         match (self.toast.as_ref().or(failed.as_ref()), hint) {
@@ -190,11 +195,11 @@ impl App {
     /// Ruhetext: Seite und Zoom.
     fn idle_text(&self) -> String {
         if self.grid_mode().is_some() {
-            return "Mehrfachansicht · 1 zurück zu einer Seite".into();
+            return t("Rasteransicht · 1 zurück zu einer Seite", "Grid view · 1 back to a single page").into();
         }
         let Some(v) = &self.view else { return String::new() };
         let zoom = format!("{:.0} %", v.scale() * 100.0);
-        if v.page_count() > 1 { format!("Seite {} von {} · {zoom}", v.current_page() + 1, v.page_count()) } else { zoom }
+        if v.page_count() > 1 { tr!("Seite {} von {} · {zoom}", "Page {} of {} · {zoom}", v.current_page() + 1, v.page_count()) } else { zoom }
     }
 
     fn status_hit(&self, x: f32, y: f32) -> Option<StatusBtn> {
@@ -257,7 +262,7 @@ impl App {
         }
     }
 
-    /// Klick auf die Statuszeile. true = verbraucht (auch neben den Knöpfen).
+    /// Klick (losgelassen) auf die Statuszeile. true = verbraucht (auch neben den Knöpfen).
     pub(super) fn status_click(&mut self, x: f32, y: f32) -> bool {
         if !self.on_status(y) {
             return false;

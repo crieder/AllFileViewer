@@ -1,12 +1,11 @@
-//! Nutzungsstatistik (Owner über CEO `2026.12.22`; Format wie KLAAS v1 mit Produktfeld, Pfad
-//! `/afv/ping/v1` von Webdesign; Texte und Widerspruch nach Recht `recht-afv-nutzungsstatistik.md`).
+//! Nutzungsstatistik (Pfad `/afv/ping/v1`; Beschreibung in `docs/UEBER.md`).
 //!
 //! - Eigene Zufallskennung (UUID v4, 32 Hex-Zeichen, Kleinbuchstaben), nur dafür erzeugt und nur lokal
 //!   gespeichert; nie in einer Adresse oder einem Protokoll.
 //! - Gesendet werden nur Produkt, Kennung, Version, Art (Setup oder Portable) und die vollen Minuten Laufzeit seit der letzten
-//!   angenommenen Meldung (höchstens [`MAX_MIN`] je Meldung), höchstens einmal je Kalendertag.
-//! - Antworten: 204 angenommen (gemeldete Minuten abziehen), 429 heute schon gemeldet (Minuten bleiben),
-//!   sonst morgen wieder.
+//!   angenommenen Meldung (höchstens [`MAX_MIN`] je Meldung), höchstens alle drei Stunden.
+//! - Antworten: 204 angenommen (gemeldete Minuten abziehen), 410 mit `widersprochen` nie wieder senden,
+//!   sonst später wieder (Minuten bleiben).
 //!
 //! Hier steht nur die Logik ohne Windows; Senden und Speichern macht `afv-win`.
 
@@ -62,13 +61,19 @@ pub fn delete_body(id: &str) -> String {
     format!(r#"{{"produkt":"afv","installation":"{id}"}}"#)
 }
 
+/// Der Server kennt einen Widerspruch zu dieser Kennung? Nur 410 zusammen mit `{"status":"widersprochen"}`
+/// zählt; eine andere 410 (etwa eine Fehlerseite) gilt als fehlgeschlagene Meldung.
+pub fn objected(status: u16, body: &str) -> bool {
+    status == 410 && body.split_whitespace().collect::<String>().contains(r#""status":"widersprochen""#)
+}
+
 /// Abstand zwischen zwei Meldungen (beim Start und während AllFileViewer läuft).
 pub const INTERVAL_SECS: u64 = 3 * 3600;
 
-/// Wieder melden? `last`: Zeitpunkt der letzten Meldung (Unix-Sekunden), `now` jetzt. Eine Uhr, die
+/// Wieder melden? Nach einem Widerspruch (`off`) nie. `last`: Zeitpunkt der letzten Meldung (Unix-Sekunden), `now` jetzt. Eine Uhr, die
 /// zurückgestellt wurde (`last` in der Zukunft), blockiert nicht.
-pub fn due_again(last: Option<u64>, now: u64) -> bool {
-    last.is_none_or(|t| t > now || now - t >= INTERVAL_SECS)
+pub fn due_again(off: bool, last: Option<u64>, now: u64) -> bool {
+    !off && last.is_none_or(|t| t > now || now - t >= INTERVAL_SECS)
 }
 
 #[cfg(test)]
@@ -103,10 +108,24 @@ mod tests {
     }
 
     #[test]
+    fn objection_needs_status_and_body() {
+        assert!(objected(410, r#"{"status":"widersprochen"}"#));
+        assert!(objected(410, "{ \"status\": \"widersprochen\" }\n"));
+        assert!(!objected(410, "<html>Gone</html>"));
+        assert!(!objected(200, r#"{"status":"widersprochen"}"#));
+    }
+
+    #[test]
     fn interval() {
-        assert!(due_again(None, 100));
-        assert!(!due_again(Some(1000), 1000 + INTERVAL_SECS - 1));
-        assert!(due_again(Some(1000), 1000 + INTERVAL_SECS));
-        assert!(due_again(Some(5000), 1000));
+        assert!(due_again(false, None, 100));
+        assert!(!due_again(false, Some(1000), 1000 + INTERVAL_SECS - 1));
+        assert!(due_again(false, Some(1000), 1000 + INTERVAL_SECS));
+        assert!(due_again(false, Some(5000), 1000));
+    }
+
+    #[test]
+    fn never_due_after_objection() {
+        assert!(!due_again(true, None, 100));
+        assert!(!due_again(true, Some(1000), 1000 + INTERVAL_SECS));
     }
 }

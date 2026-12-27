@@ -1,5 +1,7 @@
 //! SVG über resvg: Größe beim Öffnen, Rendern in beliebiger Pixelgröße (scharf bei jedem Zoom).
 
+use crate::lang::t;
+use crate::tr;
 use std::path::Path;
 
 use resvg::tiny_skia::{Color, Pixmap, Transform};
@@ -25,7 +27,7 @@ impl Svg {
         let opt = Options { resources_dir: dir.map(Path::to_path_buf), ..Options::default() };
         let tree = FONTS
             .with(|fonts| Tree::from_data(data, &opt, &Resolvers { font: fonts, ..Resolvers::default() }))
-            .map_err(|e| format!("SVG nicht lesbar: {e}"))?;
+            .map_err(|e| tr!("SVG nicht lesbar: {e}", "SVG not readable: {e}"))?;
         Ok(Svg { tree })
     }
 
@@ -37,7 +39,7 @@ impl Svg {
 
     /// BGRA (vormultipliziert) auf weißem Grund.
     pub fn render(&self, w: u32, h: u32) -> Result<Vec<u8>, String> {
-        let mut pm = Pixmap::new(w.max(1), h.max(1)).ok_or("Zu groß")?;
+        let mut pm = Pixmap::new(w.max(1), h.max(1)).ok_or(t("Zu groß", "Too large"))?;
         pm.fill(Color::WHITE);
         let (sw, sh) = self.size();
         resvg::render(&self.tree, Transform::from_scale(w as f32 / sw, h as f32 / sh), &mut pm.as_mut());

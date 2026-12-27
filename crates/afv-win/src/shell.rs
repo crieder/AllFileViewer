@@ -98,9 +98,11 @@ pub fn pick_file() -> Option<PathBuf> {
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let spec: String = afv_core::formats::all_extensions().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
         let spec = windows::core::HSTRING::from(spec);
+        let all = windows::core::HSTRING::from(afv_core::lang::t("Alle anzeigbaren Dateien", "All supported files"));
+        let any = windows::core::HSTRING::from(afv_core::lang::t("Alle Dateien", "All files"));
         let filters = [
-            COMDLG_FILTERSPEC { pszName: w!("Alle anzeigbaren Dateien"), pszSpec: PCWSTR(spec.as_ptr()) },
-            COMDLG_FILTERSPEC { pszName: w!("Alle Dateien"), pszSpec: w!("*.*") },
+            COMDLG_FILTERSPEC { pszName: PCWSTR(all.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) },
+            COMDLG_FILTERSPEC { pszName: PCWSTR(any.as_ptr()), pszSpec: w!("*.*") },
         ];
         let _ = dlg.SetFileTypes(&filters);
         dlg.Show(None).ok()?;

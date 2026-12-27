@@ -51,7 +51,7 @@ impl App {
     pub(super) fn set_grid(&mut self, key: u32) {
         let new = grid::layout(key);
         if new.is_some() && !self.cur().is_some_and(|d| d.kind.can_grid()) {
-            self.toast("Mehrfachansicht gibt es für Dokumente und Fotos.");
+            self.toast(t("Die Rasteransicht gibt es für Dokumente und Fotos.", "Grid view is available for documents and photos."));
             return;
         }
         if new == self.grid {
@@ -328,7 +328,7 @@ impl App {
                         }
                         Some((d, None)) if d.error.is_some() => {
                             gpu.fill(rect(area.x, area.y, area.w, area.h), SURFACE(), 0.6);
-                            gpu.text("Nicht lesbar", rect(area.x, area.y, area.w, area.h), TEXT());
+                            gpu.text(t("Nicht lesbar", "Not readable"), rect(area.x, area.y, area.w, area.h), TEXT());
                         }
                         _ => all = false,
                     }
@@ -345,7 +345,9 @@ impl App {
         // Dezenter Rahmen um die Kachel unter dem Zeiger: ein Klick zeigt sie einzeln.
         if let Some((x, y)) = self.grid_hover {
             if let Some((_, r)) = hits.iter().find(|(_, r)| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
-                gpu.outline(rect(r.x + 0.5 * u, r.y + 0.5 * u, r.w - u, r.h - u), ACCENT(), u);
+                let k = self.press.amount(&[r.x, r.y, r.w, r.h]);
+                gpu.fill(rect(r.x, r.y, r.w, r.h), PRESS(), 0.45 * k);
+                gpu.outline(rect(r.x + 0.5 * u, r.y + 0.5 * u, r.w - u, r.h - u), mix(ACCENT(), ACCENT_PRESS(), k), u * (1.0 + k));
             }
         }
         self.grid_hits = hits;

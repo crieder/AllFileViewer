@@ -122,6 +122,11 @@ pub mod theme {
         ACCENT = 0x9a86ff, 0x5b45d6;
         ON_ACCENT = 0x0d1430, 0xffffff;
         WARN = 0xffb547, 0x9a5b00;
+        /// Gedrückte Knöpfe: neutral und Hauptknopf (dessen Schrift wird weiß).
+        PRESS = 0x48506f, 0xd5d6da;
+        /// Gedrückt auf der Startkarte: dort ist die Ruhefläche schon grau.
+        CARD_PRESS = 0x48506f, 0xc1c3cd;
+        ACCENT_PRESS = 0x5a3fe0, 0x3a288f;
         /// Fläche hinter Seiten und Bildern; hell grau wie bei Apple Vorschau, damit weiße Seiten abheben.
         CANVAS = 0x080d22, 0xe9ebf2;
         /// Feine Kanten und Flächen mit wenig Deckkraft (hell auf dunkel, dunkel auf hell).
@@ -137,6 +142,31 @@ pub mod theme {
     pub fn line_colorref() -> u32 {
         if is_light() { 0x00ea_dcd9 } else { 0x005c_3f3a }
     }
+}
+
+/// Art eines Knopfs, bestimmt sein Aussehen beim Drücken.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Face {
+    /// Neutraler Knopf mit Fläche.
+    Neutral,
+    /// Neutraler Knopf auf der Startkarte.
+    Card,
+    /// Hauptknopf in der Akzentfarbe.
+    Accent,
+    /// Ohne eigene Fläche: Symbole, Text- und Linkknöpfe.
+    Plain,
+    /// Große Fläche, Listen- und Menüzeile: nur Farbe, kein Schatten.
+    Row,
+}
+
+/// Farbe zwischen `a` und `b` (`k` = 0 … 1).
+pub fn mix(a: Rgb, b: Rgb, k: f32) -> Rgb {
+    Rgb(a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
+}
+
+/// Schrift eines Hauptknopfs: gedrückt weiß.
+pub fn accent_ink(k: f32) -> Rgb {
+    mix(theme::ON_ACCENT(), Rgb(1.0, 1.0, 1.0), k)
 }
 
 pub struct Gpu {
@@ -331,6 +361,38 @@ impl Gpu {
         unsafe {
             self.brush.SetColor(&color.d2d(alpha));
             self.dc.DrawRoundedRectangle(&rr, &self.brush, width, None);
+        }
+    }
+
+    /// Gedrückten Zustand (`k` = 0 … 1) über die Ruhefläche eines Knopfs legen; `u` = Skalierung.
+    pub fn press(&self, r: D2D_RECT_F, radius: f32, face: Face, k: f32, u: f32) {
+        if k <= 0.0 {
+            return;
+        }
+        match face {
+            Face::Neutral | Face::Row => self.round(r, radius, theme::PRESS(), k),
+            Face::Card => self.round(r, radius, theme::CARD_PRESS(), k),
+            Face::Accent => self.round(r, radius, theme::ACCENT_PRESS(), k),
+            Face::Plain => self.round(r, radius, hex(0x7f7f7f), 0.22 * k),
+        }
+        if matches!(face, Face::Neutral | Face::Card | Face::Accent) {
+            self.inset(r, radius, if theme::is_light() { 0.35 } else { 0.5 } * k, u);
+        }
+    }
+
+    /// Innenschatten 0 2px 4px: oben kräftig, an den Seiten schwach, der Rundung folgend.
+    fn inset(&self, r: D2D_RECT_F, radius: f32, alpha: f32, u: f32) {
+        let black = Rgb(0.0, 0.0, 0.0);
+        for (i, a) in [0.80, 0.52, 0.28, 0.10].into_iter().enumerate() {
+            // Einzug der Zeile durch die runde Ecke.
+            let d = (radius - (i as f32 + 0.5) * u).max(0.0);
+            let x = radius - (radius * radius - d * d).max(0.0).sqrt();
+            self.fill(rect(r.left + x, r.top + i as f32 * u, r.right - r.left - 2.0 * x, u), black, alpha * a);
+        }
+        let (top, h) = (r.top + radius.max(4.0 * u), r.bottom - r.top - radius.max(4.0 * u) - radius);
+        for (i, a) in [0.30, 0.10].into_iter().enumerate().filter(|_| h > 0.0) {
+            self.fill(rect(r.left + i as f32 * u, top, u, h), black, alpha * a);
+            self.fill(rect(r.right - (i as f32 + 1.0) * u, top, u, h), black, alpha * a);
         }
     }
 

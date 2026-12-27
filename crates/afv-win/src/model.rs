@@ -4,6 +4,7 @@
 //! Die Shader übersetzt `d3dcompiler_47.dll` (Teil von Windows) erst beim ersten Modell;
 //! sie wird dynamisch geladen, damit der Start ohne Modell nichts davon merkt.
 
+use afv_core::lang::t;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
@@ -85,8 +86,8 @@ fn shaders() -> Result<&'static (Vec<u8>, Vec<u8>), String> {
     static S: OnceLock<Result<(Vec<u8>, Vec<u8>), String>> = OnceLock::new();
     S.get_or_init(|| {
         let f: D3DCompileFn = unsafe {
-            let lib: HMODULE = LoadLibraryExW(w!("d3dcompiler_47.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|_| "d3dcompiler_47.dll fehlt")?;
-            std::mem::transmute(GetProcAddress(lib, s!("D3DCompile")).ok_or("D3DCompile fehlt")?)
+            let lib: HMODULE = LoadLibraryExW(w!("d3dcompiler_47.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).map_err(|_| t("d3dcompiler_47.dll fehlt", "d3dcompiler_47.dll is missing"))?;
+            std::mem::transmute(GetProcAddress(lib, s!("D3DCompile")).ok_or(t("D3DCompile fehlt", "D3DCompile is missing"))?)
         };
         Ok((compile(f, s!("vs"), s!("vs_4_0"))?, compile(f, s!("ps"), s!("ps_4_0"))?))
     })
@@ -114,7 +115,7 @@ pub struct ModelGpu {
 
 fn res<T>(r: windows::core::Result<()>, v: Option<T>) -> Result<T, String> {
     r.map_err(|e| e.message().to_string())?;
-    v.ok_or_else(|| "Direct3D: kein Objekt".into())
+    v.ok_or_else(|| t("Direct3D: kein Objekt", "Direct3D: no object").into())
 }
 
 impl ModelGpu {
@@ -176,7 +177,7 @@ impl ModelGpu {
             self.target = None;
             self.target = Some(make_target(gpu, w, h)?);
         }
-        let t = self.target.as_ref().ok_or("Direct3D: kein Ziel")?;
+        let t = self.target.as_ref().ok_or(t("Direct3D: kein Ziel", "Direct3D: no target"))?;
         let consts = matrices(pose, w as f32 / h as f32);
         unsafe {
             let ctx = gpu.d3d.GetImmediateContext().map_err(|e| e.message().to_string())?;

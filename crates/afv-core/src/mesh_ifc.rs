@@ -1,6 +1,7 @@
 //! IFC (IFC2X3, IFC4, IFC4X3) über ifc-lite: alle Bauteile mit Geometrie, Öffnungen abgezogen.
 //! Räume (IfcSpace) und Öffnungskörper selbst werden nicht gezeichnet.
 
+use crate::lang::t;
 use ifc_lite_core::{has_geometry_by_name, EntityDecoder, EntityScanner};
 use ifc_lite_geometry::GeometryRouter;
 use rustc_hash::FxHashMap;
@@ -37,7 +38,7 @@ pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
         };
         for f in mesh.indices.chunks_exact(3) {
             if tris.len() >= MAX_TRIS {
-                return Err("Modell zu groß".into());
+                return Err(crate::lang::t("Modell zu groß", "Model too large").into());
             }
             if let (Some(a), Some(b), Some(c)) = (at(f[0]), at(f[1]), at(f[2])) {
                 tris.push([a, b, c]);
@@ -45,7 +46,7 @@ pub fn load(path: &std::path::Path) -> Result<Vec<Tri>, String> {
         }
     }
     if tris.is_empty() {
-        return Err("Die IFC-Datei enthält keine darstellbaren Bauteile".into());
+        return Err(t("Die IFC-Datei enthält keine darstellbaren Bauteile", "The IFC file contains no components that can be displayed").into());
     }
     Ok(tris)
 }

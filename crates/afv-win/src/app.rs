@@ -7,6 +7,8 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use afv_core::formats::{Kind, codec_hint, detect, kind_of};
+use afv_core::lang::t;
+use afv_core::tr;
 use afv_core::state::{Position, StateStore, Zoom};
 use afv_core::view::{Edge, View};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -20,7 +22,7 @@ use windows::core::HSTRING;
 
 use crate::decode::{DocId, ImageJob, JobQueue, Output, Sink};
 use crate::paged::DocJob;
-use crate::gpu::{Bitmap, Gpu, Rgb, rect};
+use crate::gpu::{Bitmap, Face, Gpu, Rgb, accent_ink, mix, rect};
 use crate::model::{ModelGpu, Pose};
 use crate::shell;
 
@@ -28,12 +30,14 @@ use crate::shell;
 pub(crate) const WM_PREVIEW: u32 = crate::decode::WM_RESULTS + 1;
 
 mod features;
+pub(crate) use features::utc_to_local;
 mod fileinfo;
 use fileinfo::InfoAct;
 mod grid;
 mod help;
 mod mail;
 mod overlay;
+mod press;
 pub(crate) use overlay::edit_colors;
 mod select;
 mod status;
@@ -84,6 +88,8 @@ struct Doc {
     info: Vec<(String, String)>,
     /// Windows-Eigenschaften (erst geladen, wenn die Dateiinformationen offen sind).
     props: Option<Vec<crate::props::Prop>>,
+    /// Eigenschaften geändert: neu lesen, bis dahin bleiben die alten Zeilen stehen.
+    props_stale: bool,
     /// Dateiattribute, gelesen zusammen mit `props` (nicht bei jedem Zeichnen).
     attrs: u32,
     /// 3D-Modell in der GPU und seine Lage.
@@ -190,9 +196,9 @@ pub struct App {
     last_output: Instant,
     /// Beim Beenden: Update installieren (main startet die Installation nach dem Abbau).
     pub install_on_exit: Option<PathBuf>,
-    /// Gedrückter Knopf des Startfensters: ausgelöst wird erst beim Loslassen auf demselben Knopf
-    /// (kein Auslösen durch Doppelklick-Reste aus dem Dateidialog oder durchgezogene Klicks).
-    start_pressed: Option<overlay::StartAction>,
+    /// Gedrückter Knopf: ausgelöst wird erst beim Loslassen auf demselben Knopf (kein Auslösen durch
+    /// Doppelklick-Reste aus dem Dateidialog oder durchgezogene Klicks).
+    press: press::Press,
     /// Knöpfe des Startfensters (ohne Datei).
     start_btns: Vec<(overlay::StartAction, [f32; 4])>,
     /// Datei, bei der der Store-Hinweis erschienen ist (höchstens eine je Sitzung).
@@ -209,6 +215,8 @@ pub struct App {
     help: Option<help::Help>,
     /// Knopf des Startfensters unter der Maus.
     start_hover: Option<overlay::StartAction>,
+    /// Mit der Tabulatortaste gewählter Knopf im Startfenster
+    start_focus: Option<overlay::StartAction>,
     /// Wiedergabeleiste: Klickflächen (beim Zeichnen gesetzt) und Ziehen am Fortschrittsbalken.
     media_hits: std::cell::Cell<Option<MediaHits>>,
     media_drag: bool,
@@ -282,6 +290,7 @@ impl App {
             status: status::Status::default(),
             help: None,
             start_hover: None,
+            start_focus: None,
             start_installed: None,
             start_last: None,
             update: None,
@@ -298,7 +307,7 @@ impl App {
             grid_wheel_acc: 0.0,
             grid_click_at: None,
             grid_hover: None,
-            start_pressed: None,
+            press: Default::default(),
             preview: None,
             preview_pending: false,
             preview_cache: Vec::new(),
@@ -447,6 +456,7 @@ impl App {
             tiles_requested: false,
             preview_ready: false,
             props: None,
+            props_stale: false,
             attrs: 0,
             model: None,
             pose: Pose::default(),
@@ -678,7 +688,7 @@ impl App {
                 self.dirty |= self.is_shown(doc);
                 if let Some(e) = self.playing_doc(doc).and_then(|p| p.error()) {
                     self.player = Some((doc, Err(())));
-                    self.toast_error(format!("Wiedergabe nicht möglich: {e}"));
+                    self.toast_error(e);
                 }
             }
             Output::UpdateReady(r, exe) => {
@@ -689,7 +699,7 @@ impl App {
                         self.install_now(&r, &exe);
                     }
                 } else if self.update.as_ref().is_none_or(|(u, _)| u.version != r.version) {
-                    self.toast(format!("Update {} ist geladen – es wird beim Beenden installiert (Strg+U: jetzt).", r.version));
+                    self.toast(tr!("Update {} ist geladen – es wird beim Beenden installiert (Strg+U: jetzt).", "Update {} is ready – it will be installed on exit (Ctrl+U: now).", r.version));
                 }
                 self.update = Some((r, exe));
             }
@@ -799,6 +809,7 @@ impl App {
     pub fn needs_frame(&self) -> bool {
         self.dirty
             || self.flash.is_some()
+            || self.press.is_fading()
             || self.view.as_ref().is_some_and(|v| v.is_animating())
             || self.cur_player().is_some_and(|p| p.playing())
     }
@@ -833,7 +844,8 @@ impl App {
             Ok(p) => self.player = Some((id, Ok(p))),
             Err(e) => {
                 self.player = Some((id, Err(())));
-                self.toast_error(format!("Wiedergabe nicht möglich: {e}"));
+                crate::timing::event(&format!("wiedergabe {e}"));
+                self.toast_error(crate::media::failed());
             }
         }
         self.dirty = true;
@@ -858,6 +870,7 @@ impl App {
         self.dirty |= self.cur_player().is_some_and(|p| p.playing());
         // Aufblitzen nach dem Kopieren: bis es abgeklungen ist, jedes Bild zeichnen.
         self.dirty |= self.flash.is_some();
+        self.dirty |= self.press.fading();
         if !self.dirty {
             return;
         }
@@ -985,7 +998,7 @@ impl App {
                 (Some(v), _) => {
                     draw_doc(&mut gpu, doc, v, video.as_ref());
                     if let Some(p) = self.cur_player() {
-                        draw_media(&mut gpu, doc, v, p, self.dpi / 96.0, &self.media_hits);
+                        draw_media(&mut gpu, doc, v, p, self.dpi / 96.0, &self.media_hits, &self.press);
                     }
                     if let Some(hit) = self.search.as_ref().and_then(|s| s.hit.as_ref()) {
                         overlay::highlight(&gpu, v, hit, self.dpi / 72.0);
@@ -1001,14 +1014,14 @@ impl App {
                         let (u, cy) = (self.ui(), self.view_h() / 2.0);
                         let center = |px: f32| crate::gpu::Font::new(px * u).center();
                         gpu.label(&name, rect(0.0, cy - 44.0 * u, self.vw, 22.0 * u), TEXT(), 1.0, center(14.0));
-                        gpu.label("Beschädigt oder unvollständig.", rect(0.0, cy - 10.0 * u, self.vw, 22.0 * u), TEXT(), 1.0, center(14.0));
+                        gpu.label(t("Beschädigt oder unvollständig.", "Damaged or incomplete."), rect(0.0, cy - 10.0 * u, self.vw, 22.0 * u), TEXT(), 1.0, center(14.0));
                         gpu.label(&format!("Windows: {e}"), rect(0.0, cy + 20.0 * u, self.vw, 18.0 * u), MUTED(), 1.0, center(12.0));
                     } else {
                         gpu.text(&format!("{name}\n\n{e}\n{hint}"), rect(0.0, 0.0, self.vw, self.view_h()), TEXT());
                     }
                 }
                 (None, None) if matches!(doc.kind, Kind::Preview | Kind::Mail) && self.preview.is_none() => {
-                    gpu.text("Vorschau wird geladen …", rect(0.0, 0.0, self.view_w(), self.view_h()), TEXT());
+                    gpu.text(t("Vorschau wird geladen …", "Loading preview…"), rect(0.0, 0.0, self.view_w(), self.view_h()), TEXT());
                 }
                 _ => {}
             }
@@ -1016,7 +1029,7 @@ impl App {
             if self.next_id == 1 {
                 self.draw_start(&mut gpu);
             } else {
-                gpu.text("Keine Dateien mehr in diesem Ordner.", rect(0.0, 0.0, self.vw, self.view_h()), TEXT());
+                gpu.text(t("Keine Dateien mehr in diesem Ordner.", "No more files in this folder."), rect(0.0, 0.0, self.vw, self.view_h()), TEXT());
             }
         }
         // Nach dem Kopieren blitzt die Dokumentfläche kurz auf (wie beim Snipping Tool).
@@ -1130,7 +1143,7 @@ impl App {
                 self.frame();
             }
             // Windows wechselt zwischen hell und dunkel: bei „Wie Windows“ mitgehen.
-            WM_SETTINGCHANGE if crate::setup::setting_dword(crate::setup::THEME_SETTING) == Some(2) => {
+            WM_SETTINGCHANGE if !matches!(crate::setup::setting_dword(crate::setup::THEME_SETTING), Some(0 | 1)) => {
                 self.apply_theme();
                 return None;
             }
@@ -1180,7 +1193,9 @@ impl App {
                 // im Startfenster nichts.
                 let (fx, fy) = (x as f32, y as f32);
                 if self.help.is_some() || self.on_status(fy) || self.start_screen() {
-                    let _ = self.status_click(fx, fy) || self.help_click(fx, fy);
+                    if !self.start_screen() {
+                        self.press_down(fx, fy);
+                    }
                     return Some(LRESULT(0));
                 }
                 // Auf Text markiert der Doppelklick ein Wort (wie in der Vorschau), sonst Standardprogramm.
@@ -1290,14 +1305,16 @@ impl App {
             }
             WM_LBUTTONDOWN => {
                 let (x, y) = mouse_pos(lp);
+                let (fx, fy) = (x as f32, y as f32);
                 // Offenes Eingabefeld der Dateiinformationen: Klick daneben speichert.
                 self.info_end_edit(true);
-                if self.info_click(x as f32, y as f32) {
+                let alt = key_down(VK_MENU) && self.cur().is_some();
+                if (!alt || self.over_info(fx, fy)) && self.press_down(fx, fy) || self.info_click(fx, fy) {
                     return Some(LRESULT(0));
                 }
                 // Alt+Ziehen: die angezeigte Datei hinausziehen. DragDetect hat das Loslassen schon
                 // verbraucht; ein bloßer Alt+Klick tut deshalb nichts weiter.
-                if key_down(VK_MENU) && self.cur().is_some() {
+                if alt {
                     let mut pt = POINT { x, y };
                     unsafe {
                         let _ = ClientToScreen(self.hwnd, &mut pt);
@@ -1305,16 +1322,16 @@ impl App {
                     self.drag_out(pt);
                     return Some(LRESULT(0));
                 }
-                if self.status_click(x as f32, y as f32) || self.help_click(x as f32, y as f32) || self.click(x, y) {
-                    return Some(LRESULT(0));
-                }
-                if self.media_click(x as f32, y as f32) {
-                    unsafe {
-                        SetCapture(self.hwnd);
+                // Neben den Knöpfen: Leisten schlucken den Klick, der Fortschrittsbalken wird gezogen.
+                if self.tap(fx, fy) {
+                    if self.media_drag {
+                        unsafe {
+                            SetCapture(self.hwnd);
+                        }
                     }
                     return Some(LRESULT(0));
                 }
-                self.sel.drag = Some(self.sel_down(x, y, key_down(VK_SHIFT)));
+                self.sel.drag = Some(self.sel_down(x, y, key_down(VK_SHIFT), key_down(VK_CONTROL)));
                 self.drag = Some((x, y));
                 unsafe {
                     SetCapture(self.hwnd);
@@ -1374,6 +1391,11 @@ impl App {
                     }
                 }
             }
+            WM_MOUSEMOVE if self.press.holding() => {
+                let (x, y) = mouse_pos(lp);
+                // Taste schon oben: ein Menü oder Dialog hat das Loslassen bekommen.
+                if wp.0 & 0x0001 == 0 { self.press_cancel() } else { self.press_move(x as f32, y as f32) }
+            }
             WM_MOUSEMOVE if self.media_drag => {
                 let (x, _) = mouse_pos(lp);
                 self.media_seek_to(x as f32);
@@ -1419,6 +1441,14 @@ impl App {
                 }
             }
             WM_TIMER if wp.0 == status::TIMER_STATUS => self.status_timer(),
+            WM_LBUTTONUP if self.press.holding() => {
+                let (x, y) = mouse_pos(lp);
+                self.press_up(x as f32, y as f32);
+            }
+            WM_CAPTURECHANGED => {
+                self.press_cancel();
+                return None;
+            }
             WM_LBUTTONUP if self.media_drag => {
                 self.media_drag = false;
                 unsafe {
@@ -1426,8 +1456,6 @@ impl App {
                 }
             }
             WM_LBUTTONUP => {
-                let (x, y) = mouse_pos(lp);
-                self.release(x, y);
                 self.sel_up();
                 self.drag = None;
                 unsafe {
@@ -1466,12 +1494,13 @@ impl App {
             VK_ESCAPE if self.sel_clear() => {}
             // Mehrfachansicht: Blättern um eine ganze Ansicht, ESC zurück zu einer Seite.
             _ if !ctrl && self.grid_key(vk, shift) => {}
+            _ if !ctrl && self.start_key(vk, shift) => {}
             VK_BACK | VK_LEFT if (vk == VK_BACK || key_down(VK_MENU)) && self.mail_return() => {}
             _ if ctrl && vk == VK_S => self.save_attachments(),
             // Beenden erst mit dem zweiten ESC kurz hintereinander; das erste zeigt einen Hinweis.
             VK_ESCAPE if !self.esc_armed.is_some_and(|t| t.elapsed() < ESC_AGAIN) => {
                 self.esc_armed = Some(Instant::now());
-                self.toast("Zum Beenden noch einmal Esc drücken");
+                self.toast(t("Zum Beenden noch einmal Esc drücken", "Press Esc again to exit"));
             }
             VK_ESCAPE => {
                 self.esc_armed = None;
@@ -1596,7 +1625,7 @@ impl App {
                 let next = SPEEDS.iter().copied().find(|s| *s > now + 0.01).unwrap_or(SPEEDS[0]);
                 p.set_rate(next);
                 let label = speed_label(next);
-                self.toast(format!("Geschwindigkeit {label}"));
+                self.toast(tr!("Geschwindigkeit {label}", "Speed {label}"));
             }
         } else if inside(h.bar) {
             self.media_drag = true;
@@ -1902,12 +1931,12 @@ pub(crate) const SPEEDS: [f64; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
 /// „1,5×“
 fn speed_label(r: f64) -> String {
-    format!("{}×", format!("{r}").replace('.', ","))
+    afv_core::lang::decimal(format!("{r}×"))
 }
 
 /// Wiedergabe: Abspielmarke in der Wellenform und unten eine Leiste mit Abspielen/Anhalten,
 /// Zeit, ziehbarem Fortschrittsbalken und Geschwindigkeit.
-fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f32, hits: &std::cell::Cell<Option<MediaHits>>) {
+fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f32, hits: &std::cell::Cell<Option<MediaHits>>, press: &press::Press) {
     let (pos, dur) = p.position();
     let r = v.page_rect(0);
     let frac = dur.map_or(0.0, |d| (pos / d).clamp(0.0, 1.0) as f32);
@@ -1925,8 +1954,10 @@ fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f
     // Abspielen / Anhalten
     out.play = [bx + 6.0 * u, by + 4.0 * u, 36.0 * u, 36.0 * u];
     let pr = out.play;
+    let pk = press.amount(&pr);
     gpu.round(rect(pr[0], pr[1], pr[2], pr[3]), 18.0 * u, ACCENT(), 1.0);
-    gpu.label(if p.playing() { "\u{E769}" } else { "\u{E768}" }, rect(pr[0], pr[1], pr[2], pr[3]), ON_ACCENT(), 1.0, glyph);
+    gpu.press(rect(pr[0], pr[1], pr[2], pr[3]), 18.0 * u, Face::Accent, pk, u);
+    gpu.label(if p.playing() { "\u{E769}" } else { "\u{E768}" }, rect(pr[0], pr[1], pr[2], pr[3]), accent_ink(pk), 1.0, glyph);
     // Zeit links und rechts vom Balken
     let tw = 64.0 * u;
     let t0 = bx + 48.0 * u;
@@ -1935,6 +1966,7 @@ fn draw_media(gpu: &mut Gpu, doc: &Doc, v: &View, p: &crate::media::Player, u: f
     out.speed = [bx + w - 56.0 * u, by + 8.0 * u, 48.0 * u, 28.0 * u];
     let sr = out.speed;
     gpu.round(rect(sr[0], sr[1], sr[2], sr[3]), 6.0 * u, HOVER(), 1.0);
+    gpu.press(rect(sr[0], sr[1], sr[2], sr[3]), 6.0 * u, Face::Neutral, press.amount(&sr), u);
     gpu.label(&speed_label(p.rate()), rect(sr[0], sr[1], sr[2], sr[3]), TEXT(), 1.0, small);
     let t1 = sr[0] - 4.0 * u - tw;
     gpu.label(&dur.map_or_else(|| "–:––".into(), crate::media::clock), rect(t1, by, tw, bh), MUTED(), 1.0, small);

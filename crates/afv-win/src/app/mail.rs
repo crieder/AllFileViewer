@@ -59,7 +59,7 @@ pub(super) fn load(path: &Path, id: DocId) -> Result<(MailDoc, Kind, Vec<(String
         std::fs::write(&p, mail.to_text(&date)).map_err(|e| e.to_string())?;
         (p, Kind::Text)
     };
-    let info = [("Betreff", mail.subject.clone()), ("Von", mail.from.clone()), ("Gesendet", date), ("Anhänge", mail.listed().count().to_string())]
+    let info = [(t("Betreff", "Subject"), mail.subject.clone()), (t("Von", "From"), mail.from.clone()), (t("Gesendet", "Sent"), date), (t("Anhänge", "Attachments"), mail.listed().count().to_string())]
         .into_iter()
         .filter(|(_, v)| !v.is_empty())
         .map(|(k, v)| (k.to_string(), v))
@@ -116,8 +116,10 @@ impl App {
         let pad = 6.0 * u;
         let all_w = 150.0 * u;
         let all = [w - all_w - pad, y + pad, all_w, h - 2.0 * pad];
-        gpu.fill(rect(all[0], all[1], all[2], all[3]), ACCENT(), 1.0);
-        gpu.text("Alle speichern …", rect(all[0], all[1], all[2], all[3]), ON_ACCENT());
+        let (ar, ak) = (rect(all[0], all[1], all[2], all[3]), self.press.amount(&all));
+        gpu.fill(ar, ACCENT(), 1.0);
+        gpu.press(ar, 0.0, Face::Accent, ak, u);
+        gpu.text(t("Alle speichern …", "Save all…"), ar, accent_ink(ak));
         self.mail_hits.push((MailHit::SaveAll, all));
         let Some(m) = self.mail_doc() else { return };
         let items: Vec<(usize, String)> = m
@@ -136,6 +138,7 @@ impl App {
             // Kein Platz mehr: „+N“ öffnet den ersten nicht gezeigten Anhang (dort blättern ←/→).
             if x + chip_w > avail && rest > 0 {
                 let r = [x, y + pad, (avail - x).max(48.0 * u), h - 2.0 * pad];
+                gpu.press(rect(r[0], r[1], r[2], r[3]), 0.0, Face::Plain, self.press.amount(&r), u);
                 gpu.outline(rect(r[0], r[1], r[2], r[3]), ACCENT(), 1.0 * u);
                 gpu.text(&format!("+{rest}"), rect(r[0], r[1], r[2], r[3]), TEXT());
                 hits.push((MailHit::Open(*i), r));
@@ -143,6 +146,9 @@ impl App {
             }
             let r = [x, y + pad, chip_w - save_w, h - 2.0 * pad];
             let s = [x + chip_w - save_w, y + pad, save_w, h - 2.0 * pad];
+            for b in [r, s] {
+                gpu.press(rect(b[0], b[1], b[2], b[3]), 0.0, Face::Plain, self.press.amount(&b), u);
+            }
             gpu.outline(rect(x, y + pad, chip_w, h - 2.0 * pad), ACCENT(), 1.0 * u);
             // Etwa 8,5 px je Zeichen bei 15 px Segoe UI (Ziffern breiter); zu lange Namen in der Mitte kürzen.
             let max = ((r[2] - 12.0 * u) / (8.5 * u)) as usize;
@@ -193,26 +199,27 @@ impl App {
                 .collect::<Result<Vec<_>, _>>();
             match files {
                 Ok(f) => md.files = Some(f),
-                Err(e) => return self.toast_error(format!("Anhang nicht entpackt: {e}")),
+                Err(e) => return self.toast_error(tr!("Anhang nicht entpackt: {e}", "Attachment not extracted: {e}")),
             }
         }
         let Some(p) = md.files.as_ref().and_then(|f| f.get(i).cloned().flatten()) else { return };
         if detect(&p, true).is_none() {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            return self.toast(format!("„{name}“ zeigt {} nicht an. ⤓ speichert den Anhang.", afv_core::PRODUCT_NAME));
+            return self.toast(tr!("„{name}“ zeigt {} nicht an. ⤓ speichert den Anhang.", "“{name}” cannot be shown by {}. ⤓ saves the attachment.", afv_core::PRODUCT_NAME));
         }
         self.mail_back = Some(mail_path);
         self.open(p, None);
-        self.toast("Rücktaste: zurück zur Nachricht");
+        self.toast(t("Rücktaste: zurück zur Nachricht", "Backspace: back to the message"));
     }
 
     fn save_attachment(&mut self, i: usize) {
         let Some(name) = self.mail_doc().and_then(|m| m.mail.attachments.get(i)).map(|a| clean_name(&a.name)) else { return };
+        self.press_settle();
         let Some(target) = actions::pick_save(self.hwnd, &name) else { return };
         let Some(a) = self.mail_doc().and_then(|m| m.mail.attachments.get(i)) else { return };
         match std::fs::write(&target, &a.data) {
-            Ok(()) => self.toast(format!("Gespeichert: {}", target.display())),
-            Err(e) => self.toast_error(format!("Speichern fehlgeschlagen: {e}")),
+            Ok(()) => self.toast(tr!("Gespeichert: {}", "Saved: {}", target.display())),
+            Err(e) => self.toast_error(tr!("Speichern fehlgeschlagen: {e}", "Saving failed: {e}")),
         }
     }
 
@@ -221,13 +228,14 @@ impl App {
         if !self.mail_doc().is_some_and(|m| !m.mail.attachments.is_empty()) {
             return;
         }
-        let Some(dir) = actions::pick_folder(self.hwnd, "Anhänge speichern in") else { return };
+        self.press_settle();
+        let Some(dir) = actions::pick_folder(self.hwnd, t("Anhänge speichern in", "Save attachments to")) else { return };
         let Some(m) = self.mail_doc() else { return };
         let result: Result<usize, std::io::Error> =
             m.mail.listed().try_fold(0, |n, (_, a)| std::fs::write(free_name(&dir, &a.name), &a.data).map(|_| n + 1));
         match result {
-            Ok(n) => self.toast(format!("{n} Anhänge gespeichert in {}", dir.display())),
-            Err(e) => self.toast_error(format!("Speichern fehlgeschlagen: {e}")),
+            Ok(n) => self.toast(tr!("{n} Anhänge gespeichert in {}", "{n} attachments saved to {}", dir.display())),
+            Err(e) => self.toast_error(tr!("Speichern fehlgeschlagen: {e}", "Saving failed: {e}")),
         }
     }
 

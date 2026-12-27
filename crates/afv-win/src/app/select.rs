@@ -1,6 +1,6 @@
 //! Markieren und Kopieren nach dem Vorbild der Vorschau am Mac: Ziehen über Text markiert ihn
-//! (auch über Seiten), Doppelklick ein Wort, Dreifachklick die Zeile, Umschalt+Klick erweitert.
-//! Neben Text und in Bildern zieht man einen Rahmen; Strg+C kopiert Text bzw. den Ausschnitt.
+//! (auch über Seiten), Doppelklick ein Wort, Dreifachklick den Absatz, Umschalt+Klick erweitert.
+//! Weit neben Text, in Bildern und mit Strg zieht man einen Rahmen; Strg+C kopiert Text bzw. den Ausschnitt.
 //!
 //! Die Textebene einer Seite kommt erst, wenn die Maus über der Seite steht: Öffnen und
 //! Anzeigen bleiben so schnell wie ohne Markieren. Bilder und PDF-Seiten ohne Text (Scans)
@@ -41,6 +41,11 @@ pub(super) struct Selection {
     pub drag: Option<Drag>,
     /// Maus seit dem Drücken bewegt (ein bloßer Klick hebt die Markierung auf).
     pub moved: bool,
+    /// Letzte Klickstelle im Text: Umschalt+Klick markiert von dort aus.
+    caret: Option<Pos>,
+    /// Rahmen, der nur entstand, weil die Textebene (Texterkennung) noch fehlte: wird zur
+    /// Textmarkierung, sobald sie da ist.
+    waiting: bool,
     /// Zeit und Ort des letzten Doppelklicks (für den Dreifachklick).
     dbl: Option<(Instant, i32, i32)>,
     /// Ausschnitt (Anteile der Seite) für die nächsten Kopier-Pixel.
@@ -191,11 +196,33 @@ impl App {
                 return;
             }
             self.sel.layers.insert(page, Some(layer));
+            self.rect_to_text(page);
             self.dirty |= self.sel.sel.is_some();
             if self.sel.extract == Some(page) && self.view.as_ref().is_some_and(|v| v.current_page() == page) {
                 self.extract_text();
             }
         }
+    }
+
+    /// Beim Ziehen fehlte die Textebene noch: den vorläufigen Rahmen in eine Textmarkierung umwandeln.
+    fn rect_to_text(&mut self, page: usize) {
+        if !self.sel.waiting {
+            return;
+        }
+        let Some(Sel::Rect { page: p, a, b }) = self.sel.sel else { return };
+        if p != page {
+            return;
+        }
+        self.sel.waiting = false;
+        let (Some(from), Some(to)) = (self.to_pt(page, a.0, a.1), self.to_pt(page, b.0, b.1)) else { return };
+        let Some(l) = self.layer(page).filter(|l| l.near(from.0, from.1)) else { return };
+        let (anchor, focus) = (Pos { page, idx: l.caret(from.0, from.1) }, Pos { page, idx: l.caret(to.0, to.1) });
+        self.sel.sel = Some(Sel::Text { anchor, focus });
+        self.sel.caret = Some(anchor);
+        if self.sel.drag == Some(Drag::Rect) {
+            self.sel.drag = Some(Drag::Text);
+        }
+        self.dirty = true;
     }
 
     /// Strg+Win+T (Textextraktor): den ganzen Text kopieren; in Bildern und Scans nach der
@@ -210,7 +237,7 @@ impl App {
             if has_rect(kind) && f[2] > 0.002 && f[3] > 0.002 {
                 self.sel.crop = Some(f);
                 self.copy_page(page, Some(f), true);
-                return self.toast("Texterkennung läuft …");
+                return self.toast(t("Texterkennung läuft …", "Recognizing text…"));
             }
         }
         // Text markiert: genau diesen kopieren.
@@ -220,20 +247,20 @@ impl App {
         }
         let Some(page) = self.view.as_ref().map(|v| v.current_page()) else { return };
         if !texty(kind) {
-            return self.toast("Hier gibt es keinen Text zum Erkennen.");
+            return self.toast(t("Hier gibt es keinen Text zum Erkennen.", "There is no text to recognize here."));
         }
         if self.layer(page).is_none() {
             // Seitengröße noch unbekannt (Ebene nicht angefordert): nicht warten.
             if !self.sel.layers.contains_key(&page) {
-                return self.toast("Die Seite lädt noch, bitte gleich noch einmal.");
+                return self.toast(t("Die Seite lädt noch, bitte gleich noch einmal.", "The page is still loading, please try again in a moment."));
             }
             self.sel.extract = Some(page);
-            return self.toast("Texterkennung läuft …");
+            return self.toast(t("Texterkennung läuft …", "Recognizing text…"));
         }
         self.select_all();
         if !matches!(self.sel.sel, Some(Sel::Text { .. })) || !self.copy_selection() {
             self.sel.sel = None;
-            self.toast("Kein Text gefunden.");
+            self.toast(t("Kein Text gefunden.", "No text found."));
         } else {
             self.ocr_hint();
         }
@@ -278,7 +305,8 @@ impl App {
         if !textless {
             let (px, py) = self.to_pt(page, fx, fy)?;
             match self.layer(page) {
-                Some(l) if l.index_at(px, py).is_some() || matches!(kind, Kind::Text | Kind::Markdown) && !l.is_empty() => {
+                Some(_) if key_down(VK_CONTROL) => return Some(IDC_CROSS),
+                Some(l) if l.index_at(px, py).is_some() || kind == Kind::Pdf && l.near(px, py) || matches!(kind, Kind::Text | Kind::Markdown) && !l.is_empty() => {
                     return Some(IDC_IBEAM);
                 }
                 Some(l) => textless = l.is_empty(),
@@ -300,9 +328,11 @@ impl App {
     }
 
     /// Linke Maustaste gedrückt (nicht auf einem Knopf): was das Ziehen tun wird.
-    pub(super) fn sel_down(&mut self, x: i32, y: i32, shift: bool) -> Drag {
+    /// `ctrl`: immer ein Rahmen, auch über Text.
+    pub(super) fn sel_down(&mut self, x: i32, y: i32, shift: bool, ctrl: bool) -> Drag {
         self.sel_sync();
         self.sel.moved = false;
+        self.sel.waiting = false;
         let dbl_ms = unsafe { GetDoubleClickTime() } as u128;
         let triple = self.sel.dbl.take().is_some_and(|(t, dx, dy)| t.elapsed().as_millis() < dbl_ms && (dx - x).abs() < 5 && (dy - y).abs() < 5);
         let Some(kind) = self.cur().map(|d| d.kind) else { return Drag::Pan };
@@ -310,40 +340,45 @@ impl App {
             return Drag::Pan;
         }
         let Some((page, fx, fy)) = self.page_at(x as f32, y as f32, false) else { return Drag::Pan };
-        if texty(kind) {
+        let framed = ctrl && has_rect(kind);
+        if texty(kind) && !framed {
             let pt = self.to_pt(page, fx, fy);
             let extend = match &self.sel.sel {
-                Some(Sel::Text { anchor, .. }) if shift => Some(*anchor),
-                _ => None,
+                _ if !shift => None,
+                Some(Sel::Text { anchor, .. }) => Some(*anchor),
+                // In Fotos zieht Umschalt einen Rahmen.
+                _ => self.sel.caret.filter(|_| !ocr_only(kind)),
             };
+            // Text- und Markdown-Seiten markieren auch vom Rand aus Text (wie im Editor), im PDF
+            // in der Nähe von Text; weiter weg zieht man dort einen Rahmen.
+            let textual = matches!(kind, Kind::Text | Kind::Markdown);
             // Kopien aus der Textebene, damit danach die Markierung gesetzt werden kann.
             let found = match (pt, self.layer(page)) {
                 (Some((px, py)), Some(l)) => {
-                    let at = l.index_at(px, py);
-                    Some((at, l.caret(px, py), at.map(|i| l.line(i)), l.is_empty()))
+                    let at = if triple { l.index_near(px, py) } else { l.index_at(px, py) };
+                    Some((at, l.caret(px, py), at.map(|i| l.paragraph(i, textual)), !l.is_empty() && (textual || kind == Kind::Pdf && l.near(px, py))))
                 }
                 _ => None,
             };
-            // Text- und Markdown-Seiten markieren auch vom Rand aus Text (wie im Editor),
-            // im PDF zieht man dort einen Rahmen (wie in der Vorschau).
-            let textual = matches!(kind, Kind::Text | Kind::Markdown);
-            if let Some((at, caret, line, empty)) = found {
-                let sel = match (extend, triple, line, at) {
+            self.sel.waiting = found.is_none() && kind == Kind::Pdf;
+            if let Some((at, caret, block, near)) = found {
+                let sel = match (extend, triple, block, at) {
                     (Some(anchor), ..) => Some((anchor, caret)),
                     (None, true, Some((a, e)), _) => Some((Pos { page, idx: a }, e)),
                     (None, false, _, Some(_)) => Some((Pos { page, idx: caret }, caret)),
-                    (None, false, _, None) if textual && !empty => Some((Pos { page, idx: caret }, caret)),
+                    (None, false, _, None) if near => Some((Pos { page, idx: caret }, caret)),
                     _ => None,
                 };
                 if let Some((anchor, idx)) = sel {
                     self.sel.sel = Some(Sel::Text { anchor, focus: Pos { page, idx } });
+                    self.sel.caret = Some(anchor);
                     self.sel.moved = triple || extend.is_some();
                     self.dirty = true;
                     return Drag::Text;
                 }
             }
         }
-        if has_rect(kind) && !self.pans(kind, shift) {
+        if framed || has_rect(kind) && !self.pans(kind, shift) {
             self.sel.sel = Some(Sel::Rect { page, a: (fx, fy), b: (fx, fy) });
             return Drag::Rect;
         }
@@ -359,7 +394,7 @@ impl App {
         let Some((page, fx, fy)) = self.page_at(x as f32, y as f32, false) else { return false };
         let Some((px, py)) = self.to_pt(page, fx, fy) else { return false };
         let Some(l) = self.layer(page) else { return false };
-        let Some(i) = l.index_at(px, py) else { return false };
+        let Some(i) = l.index_near(px, py) else { return false };
         let (a, e) = l.word(i);
         self.sel.sel = Some(Sel::Text { anchor: Pos { page, idx: a }, focus: Pos { page, idx: e } });
         self.sel.dbl = Some((Instant::now(), x, y));
@@ -450,7 +485,7 @@ impl App {
                     for p in pages {
                         let _ = self.layer(p);
                     }
-                    self.toast("Texterkennung läuft – gleich noch einmal Strg+C.");
+                    self.toast(t("Texterkennung läuft – gleich noch einmal Strg+C.", "Recognizing text – press Ctrl+C again in a moment."));
                 } else if local {
                     let mut text = String::new();
                     for p in pages {
@@ -483,10 +518,10 @@ impl App {
             return;
         }
         if text.trim().is_empty() {
-            self.toast("Kein Text in der Markierung");
+            self.toast(t("Kein Text in der Markierung", "No text in the selection"));
         } else {
             actions::copy_text(self.hwnd, &clipboard_text(&text));
-            self.copied("Text kopiert");
+            self.copied(t("Text kopiert", "Text copied"));
         }
     }
 

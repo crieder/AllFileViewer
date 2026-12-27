@@ -102,22 +102,89 @@ fn recognize(engine: &OcrEngine, w: u32, h: u32, bgra: &[u8], unit_w: f32, stric
         let mut prev: Option<[f32; 4]> = None;
         for word in line.Words()? {
             let r = word.BoundingRect()?;
-            let b = [r.X * k, r.Y * k, r.Width * k, r.Height * k];
+            let chars: Vec<char> = word.Text()?.to_string_lossy().chars().collect();
+            // Windows liefert nur den Kasten des Worts, oft um einige Pixel versetzt: an der Schrift
+            // im Bild ausrichten und die Zeichen einzeln abgrenzen.
+            let (g, edges) = glyphs(&px, w, h, [r.X, r.Y, r.Width, r.Height], &chars);
+            let b = g.map(|v| v * k);
             // Wortabstand mit Lage, damit die Markierung zwischen den Wörtern durchgeht.
             if let Some(p) = prev {
                 let gap = b[0] - (p[0] + p[2]);
                 layer.push(' ', if gap > 0.0 { [p[0] + p[2], b[1].min(p[1]), gap, b[3].max(p[3])] } else { [0.0; 4] });
             }
-            let chars: Vec<char> = word.Text()?.to_string_lossy().chars().collect();
-            let cw = b[2] / chars.len().max(1) as f32;
-            for (i, c) in chars.into_iter().enumerate() {
-                layer.push(c, [b[0] + cw * i as f32, b[1], cw, b[3]]);
+            for (c, e) in chars.into_iter().zip(edges.windows(2)) {
+                layer.push(c, [e[0] * k, b[1], (e[1] - e[0]) * k, b[3]]);
             }
             prev = Some(b);
         }
         layer.push('\n', [0.0; 4]);
     }
     Ok(layer)
+}
+
+/// Kasten eines Worts `[x, y, b, h]` an die Schrift im Bild anpassen; dazu die Grenzen seiner Zeichen
+/// (eine mehr als Zeichen). Stehen die Zeichen frei, gelten die Lücken im Bild, sonst übliche Breiten.
+fn glyphs(px: &[u8], w: u32, h: u32, r: [f32; 4], chars: &[char]) -> ([f32; 4], Vec<f32>) {
+    let mut cell = r;
+    let runs = ink_runs(px, w, h, r);
+    if let (Some(first), Some(last)) = (runs.first(), runs.last()) {
+        cell[0] = first.0 as f32;
+        cell[2] = (last.1 - first.0) as f32;
+    }
+    let mut edges = vec![cell[0]];
+    if runs.len() == chars.len() {
+        edges.extend(runs.windows(2).map(|p| (p[0].1 + p[1].0) as f32 / 2.0));
+        edges.push(cell[0] + cell[2]);
+    } else {
+        let width = |c: &char| match c {
+            'i' | 'l' | 'j' | 'I' | '|' | '!' | '.' | ',' | ':' | ';' | '\'' => 0.5,
+            't' | 'f' | 'r' | '(' | ')' | '[' | ']' | '-' | '/' => 0.65,
+            'm' | 'w' | 'M' | 'W' | '@' | '%' => 1.55,
+            c if c.is_uppercase() => 1.25,
+            _ => 1.0,
+        };
+        let total: f32 = chars.iter().map(width).sum();
+        let mut x = 0.0;
+        for c in chars {
+            x += width(c);
+            edges.push(cell[0] + cell[2] * x / total);
+        }
+    }
+    (cell, edges)
+}
+
+/// Spalten mit Schrift als zusammenhängende Stücke (Anfang, Ende) im Kasten `r` und knapp daneben.
+/// Schrift ist die seltenere der beiden Helligkeiten; ohne klaren Kontrast leer.
+fn ink_runs(px: &[u8], w: u32, h: u32, r: [f32; 4]) -> Vec<(u32, u32)> {
+    let m = r[3] * 0.15;
+    let clamp = |v: f32, max: u32| v.clamp(0.0, max as f32) as u32;
+    let (x0, x1) = (clamp(r[0] - m, w), clamp((r[0] + r[2] + m).ceil(), w));
+    let (y0, y1) = (clamp(r[1], h), clamp((r[1] + r[3]).ceil(), h));
+    if x1 <= x0 || y1 <= y0 {
+        return Vec::new();
+    }
+    // Helligkeit des Ausschnitts, zeilenweise.
+    let luma: Vec<u32> = (y0..y1)
+        .flat_map(|y| px[((y * w + x0) * 4) as usize..((y * w + x1) * 4) as usize].chunks_exact(4))
+        .map(|p| (p[0] as u32 + 2 * p[1] as u32 + p[2] as u32) / 4)
+        .collect();
+    let (lo, hi) = luma.iter().fold((255, 0), |(lo, hi), &l| (lo.min(l), hi.max(l)));
+    if hi - lo < 60 {
+        return Vec::new();
+    }
+    let mid = (lo + hi) / 2;
+    let ink_dark = luma.iter().filter(|&&l| l < mid).count() * 2 <= luma.len();
+    let row = (x1 - x0) as usize;
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for x in (x0..x1).filter(|&x| luma.iter().skip((x - x0) as usize).step_by(row).any(|&l| (l < mid) == ink_dark)) {
+        match runs.last_mut() {
+            Some(l) if l.1 == x => l.1 = x + 1,
+            _ => runs.push((x, x + 1)),
+        }
+    }
+    // Stücke ganz neben dem Kasten gehören zum Nachbarwort.
+    runs.retain(|l| l.1 as f32 > r[0] && (l.0 as f32) < r[0] + r[2]);
+    runs
 }
 
 /// Erkannter Text ist glaubhaft, wenn mindestens ein Wort drei Buchstaben in Folge hat oder es
@@ -176,7 +243,7 @@ fn shrink(w: u32, h: u32, px: &[u8], max: u32) -> (u32, u32, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{double, plausible, shrink};
+    use super::{double, glyphs, plausible, shrink};
 
     #[test]
     fn rejects_photo_noise() {
@@ -185,6 +252,26 @@ mod tests {
         assert!(!plausible(&v(&["4711"])));
         assert!(plausible(&v(&["Rechnung", "4711"])));
         assert!(plausible(&v(&["1410/4", "2026"])));
+    }
+
+    /// Weißes Bild 40 × 10 mit schwarzen Balken (Anfang, Ende) in der unteren Hälfte als Zeichen.
+    fn bars(bars: &[(u32, u32)]) -> Vec<u8> {
+        (0..400u32).flat_map(|i| [if i / 40 > 4 && bars.iter().any(|b| (b.0..b.1).contains(&(i % 40))) { 0 } else { 255 }; 4]).collect()
+    }
+
+    #[test]
+    fn glyph_edges_follow_ink() {
+        // Kasten um 2 Pixel nach rechts versetzt: das letzte Zeichen ragte hinaus.
+        let px = bars(&[(4, 6), (10, 18), (22, 24)]);
+        let (cell, edges) = glyphs(&px, 40, 10, [6.0 - 0.5, 0.0, 17.5, 10.0], &['i', 'm', 'l']);
+        assert_eq!(cell, [4.0, 0.0, 20.0, 10.0]);
+        assert_eq!(edges, vec![4.0, 8.0, 20.0, 24.0]);
+        // Verbundene Zeichen: Breite nach Art der Buchstaben, außen genau an der Schrift.
+        let (_, edges) = glyphs(&bars(&[(4, 24)]), 40, 10, [4.0, 0.0, 20.0, 10.0], &['l', 'm']);
+        assert_eq!((edges[0], edges[2]), (4.0, 24.0));
+        assert!(edges[1] < 12.0);
+        // Kein Kontrast: der Kasten von Windows bleibt.
+        assert_eq!(glyphs(&bars(&[]), 40, 10, [4.0, 0.0, 20.0, 10.0], &['a']).1, vec![4.0, 24.0]);
     }
 
     #[test]

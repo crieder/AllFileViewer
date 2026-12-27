@@ -4,9 +4,9 @@
 use super::*;
 use crate::gpu::{Font, hex};
 
-use afv_core::keys::{Group, KEYS, MOUSE};
+use afv_core::keys::{Group, KEYS, MOUSE, cap};
 
-const TABS: [&str; 3] = ["Tasten", "Maus", "Über"];
+const TABS: [(&str, &str); 3] = [("Tasten", "Keys"), ("Maus", "Mouse"), ("Über", "About")];
 const HEAD_H: f32 = 72.0;
 const TABS_H: f32 = 40.0;
 const ROW_H: f32 = 32.0;
@@ -37,6 +37,13 @@ pub(crate) struct Help {
     legal: bool,
 }
 
+impl Help {
+    /// Fläche des Knopfs unter dem Punkt.
+    pub(super) fn button_at(&self, x: f32, y: f32) -> Option<[f32; 4]> {
+        self.hits.iter().map(|h| h.1).find(|r| press::inside(r, x, y))
+    }
+}
+
 impl App {
     pub(super) fn toggle_help(&mut self) {
         self.help = if self.help.is_some() { None } else { Some(Help::default()) };
@@ -63,20 +70,24 @@ impl App {
         let close = [x0 + col - 32.0 * u, 20.0 * u, 32.0 * u, 32.0 * u];
         let hot = h.hover == Some(HelpHit::Close);
         gpu.round(rect(close[0], close[1], close[2], close[3]), 4.0 * u, if hot { LINE() } else { HOVER() }, 1.0);
+        gpu.press(rect(close[0], close[1], close[2], close[3]), 4.0 * u, Face::Plain, self.press.amount(&close), u);
         gpu.label("\u{E8BB}", rect(close[0], close[1], close[2], close[3]), TEXT(), 1.0, Font::new(12.0 * u).icons().center());
         h.hits.push((HelpHit::Close, close));
         // Tabs.
         let ty = HEAD_H * u;
         let mut tx = x0;
-        for (i, t) in TABS.iter().enumerate() {
+        for (i, (de, en)) in TABS.into_iter().enumerate() {
+            let name = t(de, en);
             let on = i == h.tab;
             let f = if on { Font::new(14.0 * u).bold() } else { Font::new(14.0 * u) };
-            let tw = gpu.measure(t, f, 0.0).0;
-            gpu.label(t, rect(tx, ty, tw + 2.0 * u, TABS_H * u - 9.0 * u), if on { TEXT() } else { MUTED() }, 1.0, f);
+            let tw = gpu.measure(name, f, 0.0).0;
+            let tab = [tx, ty, tw, TABS_H * u];
+            gpu.press(rect(tx - 6.0 * u, ty + 2.0 * u, tw + 12.0 * u, TABS_H * u - 11.0 * u), 4.0 * u, Face::Plain, self.press.amount(&tab), u);
+            gpu.label(name, rect(tx, ty, tw + 2.0 * u, TABS_H * u - 9.0 * u), if on { TEXT() } else { MUTED() }, 1.0, f);
             if on {
                 gpu.fill(rect(tx, ty + TABS_H * u - 2.0 * u, tw, 2.0 * u), ACCENT(), 1.0);
             }
-            h.hits.push((HelpHit::Tab(i), [tx, ty, tw, TABS_H * u]));
+            h.hits.push((HelpHit::Tab(i), tab));
             tx += tw + 24.0 * u;
         }
         gpu.fill(rect(x0, ty + TABS_H * u - 1.0 * u, col, 1.0 * u), HOVER(), 1.0);
@@ -105,31 +116,31 @@ impl App {
         let body = Font::new(13.0 * u).wrap();
         let installed = crate::update::installed();
         let upd = if installed {
-            "Updates kommen von selbst: Gibt es eine neue Version, lädt AllFileViewer sie im Hintergrund und fragt beim Beenden, ob sie installiert werden soll."
+            t("Updates kommen von selbst: Gibt es eine neue Version, lädt AllFileViewer sie im Hintergrund und fragt beim Beenden, ob sie installiert werden soll.", "Updates arrive on their own: when there is a new version, AllFileViewer downloads it in the background and asks on exit whether to install it.")
         } else {
-            "In Windows Portable gibt es keine automatischen Updates. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren."
+            t("Windows Portable aktualisiert sich nicht automatisch. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren.", "Windows Portable does not update automatically. You can install AllFileViewer for this user from the start window.")
         };
         // Höhe vorab: Kopfzeile, Updatetext, Knopf, Links, aufgeklappte Texte.
         let upd_h = gpu.measure(upd, body, inner).1;
         let mut extra: Vec<(String, String)> = Vec::new();
         if h.license {
-            extra.push(("MIT-Lizenz".into(), crate::about::license()));
+            extra.push((t("MIT-Lizenz", "MIT License").into(), crate::about::license()));
         }
         if h.legal {
             extra.extend(crate::about::sections());
         }
         // Der Link steht im Impressum in der Zeile „E-Mail:“ (Platzhalter EMAIL_LINK).
         let link = crate::about::EMAIL_LINK;
-        let shown = |t: &str| t.replace(link, crate::about::EMAIL_TEXT);
+        let shown = |s: &str| s.replace(link, crate::about::email_text());
         let extra_h: f32 = extra.iter().map(|(_, t)| 28.0 * u + gpu.measure(&shown(t), body, inner).1 + 12.0 * u).sum();
         // Links, bei schmalem Fenster umgebrochen: (Ziel, Text, x, Zeile, Breite).
         let small = Font::new(13.0 * u);
         let mut links = Vec::new();
         let (mut lx2, mut row) = (0.0, 0.0);
         for (hit, text) in [
-            (HelpHit::License, if h.license { "Lizenztext ausblenden" } else { "Lizenztext anzeigen (MIT)" }),
-            (HelpHit::Notices, "Lizenzen Dritter"),
-            (HelpHit::Legal, if h.legal { "Impressum und Datenschutz ausblenden" } else { "Impressum und Datenschutz" }),
+            (HelpHit::License, if h.license { t("Lizenztext ausblenden", "Hide license text") } else { t("Lizenztext anzeigen (MIT)", "Show license text (MIT)") }),
+            (HelpHit::Notices, t("Lizenzen Dritter", "Third-party licenses")),
+            (HelpHit::Legal, if h.legal { t("Impressum und Datenschutz ausblenden", "Hide legal notice and privacy") } else { t("Impressum und Datenschutz", "Legal notice and privacy") }),
         ] {
             let tw = gpu.measure(text, small, 0.0).0;
             if lx2 + tw > inner && lx2 > 0.0 {
@@ -145,19 +156,19 @@ impl App {
         gpu.round(rect(x, y, w, card_h), 8.0 * u, ACCENT(), 0.9);
         gpu.round(rect(x, y + 2.0 * u, w, card_h - 2.0 * u), 8.0 * u, SURFACE(), 1.0);
         let (lx, mut cy) = (x + 16.0 * u, y + 16.0 * u);
-        let ver = format!("{} {}", afv_core::PRODUCT_NAME, afv_core::VERSION);
-        gpu.label(&ver, rect(lx, cy, inner, 24.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
+        gpu.label("Updates", rect(lx, cy, inner, 24.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
         cy += 32.0 * u;
         gpu.label(upd, rect(lx, cy, inner, upd_h + 4.0 * u), TEXT(), 1.0, body);
         cy += upd_h + 12.0 * u;
         // Knopf „Nach Updates suchen“ mit Kappe Strg U.
         if installed {
-            let label = "Nach Updates suchen";
+            let label = t("Nach Updates suchen", "Check for updates");
             let lw = gpu.measure(label, small, 0.0).0;
             let bw = lw + 24.0 * u + caps_width(gpu, &[&["Strg", "U"]], u) + 12.0 * u;
             let b = [lx, cy, bw, 32.0 * u];
             let hot = h.hover == Some(HelpHit::Update);
             gpu.round(rect(b[0], b[1], b[2], b[3]), 6.0 * u, if hot { LINE() } else { HOVER() }, 1.0);
+            gpu.press(rect(b[0], b[1], b[2], b[3]), 6.0 * u, Face::Neutral, self.press.amount(&b), u);
             gpu.label(label, rect(lx + 12.0 * u, cy, bw, 32.0 * u), TEXT(), 1.0, small);
             draw_caps(gpu, &[&["Strg", "U"]], lx + 12.0 * u + lw + 12.0 * u, cy, 32.0 * u, u);
             push_visible(&mut h.hits, HelpHit::Update, b, top, bottom);
@@ -165,6 +176,8 @@ impl App {
         cy += btn_h;
         for (hit, text, dx, row, tw) in links {
             let (lx2, ly) = (lx + dx, cy + row * 32.0 * u);
+            let k = self.press.amount(&[lx2, ly, tw, 24.0 * u]);
+            gpu.press(rect(lx2 - 4.0 * u, ly, tw + 8.0 * u, 24.0 * u), 4.0 * u, Face::Plain, k, u);
             gpu.label(text, rect(lx2, ly, tw + 2.0 * u, 24.0 * u), ACCENT(), 1.0, small);
             if h.hover == Some(hit) {
                 gpu.fill(rect(lx2, ly + 19.0 * u, tw, 1.0 * u), ACCENT(), 1.0);
@@ -183,9 +196,12 @@ impl App {
                     let top_h = if lines.is_empty() { 0.0 } else { gpu.measure(lines, body, inner).1 };
                     gpu.label(before, rect(lx, cy, inner, th + 4.0 * u), MUTED(), 1.0, body);
                     let lw = gpu.advance(last, Font::new(13.0 * u), 0.0).0;
-                    let tw = gpu.measure(crate::about::EMAIL_TEXT, small, 0.0).0;
-                    let (ex, ey) = (lx + lw, cy + top_h);
-                    gpu.label(crate::about::EMAIL_TEXT, rect(ex, ey, tw + 2.0 * u, 20.0 * u), ACCENT(), 1.0, small);
+                    let tw = gpu.measure(crate::about::email_text(), small, 0.0).0;
+                    // Aufgerundete Zeilenhöhe von `measure`: der Link steht auf der Grundlinie seiner Zeile.
+                    let (ex, ey) = (lx + lw, cy + top_h - 2.0 * u);
+                    let k = self.press.amount(&[ex, ey, tw, 20.0 * u]);
+                    gpu.press(rect(ex - 4.0 * u, ey, tw + 8.0 * u, 20.0 * u), 4.0 * u, Face::Plain, k, u);
+                    gpu.label(crate::about::email_text(), rect(ex, ey, tw + 2.0 * u, 20.0 * u), ACCENT(), 1.0, small);
                     if h.hover == Some(HelpHit::Email) {
                         gpu.fill(rect(ex, ey + 17.0 * u, tw, 1.0 * u), ACCENT(), 1.0);
                     }
@@ -288,7 +304,7 @@ impl App {
             }
             HelpHit::Email => {
                 crate::actions::copy_text(self.hwnd, crate::about::EMAIL);
-                self.toast("Adresse kopiert");
+                self.toast(t("Adresse kopiert", "Address copied"));
             }
         }
         self.dirty = true;
@@ -328,10 +344,11 @@ fn draw_card(gpu: &mut Gpu, g: &Group, x: f32, y: f32, w: f32, h: f32, u: f32) {
     gpu.round(rect(x, y, w, h), 8.0 * u, hex(g.color), 0.9);
     gpu.round(rect(x, y + 2.0 * u, w, h - 2.0 * u), 8.0 * u, SURFACE(), 1.0);
     gpu.round(rect(x + 16.0 * u, y + 22.0 * u, 8.0 * u, 8.0 * u), 2.0 * u, hex(g.color), 1.0);
-    gpu.label(g.title, rect(x + 32.0 * u, y + 16.0 * u, w - 48.0 * u, 20.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
+    gpu.label(t(g.title.0, g.title.1), rect(x + 32.0 * u, y + 16.0 * u, w - 48.0 * u, 20.0 * u), TEXT(), 1.0, Font::new(14.0 * u).bold());
     let text = Font::new(13.0 * u);
     let mut ry = y + (16.0 + 20.0 + 12.0) * u;
-    for (alts, desc, new) in g.rows {
+    for (alts, de, en, new) in g.rows {
+        let desc = t(de, en);
         draw_caps(gpu, alts, x + 16.0 * u, ry, ROW_H * u, u);
         let tx = x + 16.0 * u + KEY_COL * u;
         let tw_max = (w - 32.0 * u - KEY_COL * u).max(0.0);
@@ -339,11 +356,11 @@ fn draw_card(gpu: &mut Gpu, g: &Group, x: f32, y: f32, w: f32, h: f32, u: f32) {
         if *new {
             let tw = gpu.measure(desc, text, 0.0).0;
             let badge = Font::new(10.0 * u).bold().center();
-            let bw = gpu.measure("NEU", badge, 0.0).0 + 10.0 * u;
+            let bw = gpu.measure(t("NEU", "NEW"), badge, 0.0).0 + 10.0 * u;
             let bx = tx + tw + 8.0 * u;
             if bx + bw < tx + tw_max {
                 gpu.round(rect(bx, ry + 8.0 * u, bw, 16.0 * u), 3.0 * u, ACCENT(), 1.0);
-                gpu.label("NEU", rect(bx, ry + 8.0 * u, bw, 16.0 * u), ON_ACCENT(), 1.0, badge);
+                gpu.label(t("NEU", "NEW"), rect(bx, ry + 8.0 * u, bw, 16.0 * u), ON_ACCENT(), 1.0, badge);
             }
         }
         ry += ROW_H * u;
@@ -355,8 +372,8 @@ fn cap_font(u: f32) -> Font {
 }
 
 /// Breite der Kappen einer Zeile.
-fn caps_width(gpu: &mut Gpu, alts: &[&[&str]], u: f32) -> f32 {
-    let oder = gpu.measure("oder", Font::new(12.0 * u), 0.0).0 + 8.0 * u;
+fn caps_width(gpu: &mut Gpu, alts: &[&[&'static str]], u: f32) -> f32 {
+    let oder = gpu.measure(t("oder", "or"), Font::new(12.0 * u), 0.0).0 + 8.0 * u;
     let mut w = 0.0;
     for (i, combo) in alts.iter().enumerate() {
         if i > 0 {
@@ -366,7 +383,7 @@ fn caps_width(gpu: &mut Gpu, alts: &[&[&str]], u: f32) -> f32 {
             if j > 0 {
                 w += 4.0 * u;
             }
-            w += (gpu.measure(k, cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
+            w += (gpu.measure(cap(k), cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
         }
     }
     w
@@ -374,25 +391,25 @@ fn caps_width(gpu: &mut Gpu, alts: &[&[&str]], u: f32) -> f32 {
 
 /// Tastenkappen (Grund HOVER(), Rahmen LINE()), Alternativen mit „oder“ dazwischen, senkrecht mittig
 /// in der Zeile ab `x`.
-fn draw_caps(gpu: &mut Gpu, alts: &[&[&str]], x: f32, y: f32, row_h: f32, u: f32) {
+fn draw_caps(gpu: &mut Gpu, alts: &[&[&'static str]], x: f32, y: f32, row_h: f32, u: f32) {
     let ch = 22.0 * u;
     let cy = y + (row_h - ch) / 2.0;
     let mut cx = x;
     for (i, combo) in alts.iter().enumerate() {
         if i > 0 {
-            let ow = gpu.measure("oder", Font::new(12.0 * u), 0.0).0;
-            gpu.label("oder", rect(cx + 4.0 * u, y, ow + 2.0 * u, row_h), MUTED(), 1.0, Font::new(12.0 * u));
+            let ow = gpu.measure(t("oder", "or"), Font::new(12.0 * u), 0.0).0;
+            gpu.label(t("oder", "or"), rect(cx + 4.0 * u, y, ow + 2.0 * u, row_h), MUTED(), 1.0, Font::new(12.0 * u));
             cx += ow + 8.0 * u;
         }
         for (j, k) in combo.iter().enumerate() {
             if j > 0 {
                 cx += 4.0 * u;
             }
-            let cw = (gpu.measure(k, cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
+            let cw = (gpu.measure(cap(k), cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
             let r = rect(cx, cy, cw, ch);
             gpu.round(r, 4.0 * u, HOVER(), 1.0);
             gpu.round_line(r, 4.0 * u, LINE(), 1.0, 1.0 * u);
-            gpu.label(k, r, TEXT(), 1.0, cap_font(u));
+            gpu.label(cap(k), r, TEXT(), 1.0, cap_font(u));
             cx += cw;
         }
     }

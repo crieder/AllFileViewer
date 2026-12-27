@@ -3,6 +3,8 @@
 //! PDFium ist nicht threadsicher. Alle Aufrufe laufen auf einem einzigen Thread;
 //! `Pdfium` und `Document` sind deshalb nicht `Send`.
 
+use crate::lang::t;
+use crate::tr;
 use std::ffi::{CString, c_char, c_int, c_uint, c_ulong, c_void};
 
 use crate::select::TextLayer;
@@ -129,7 +131,7 @@ impl Pdfium {
     pub fn open<'a>(&'a self, path: &Path) -> Result<Document<'a>, String> {
         let file = File::open(path).map_err(|e| e.to_string())?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
-        let len = c_ulong::try_from(len).map_err(|_| "PDF größer als 4 GB".to_string())?;
+        let len = c_ulong::try_from(len).map_err(|_| t("PDF größer als 4 GB", "PDF larger than 4 GB").to_string())?;
         let mut reader = Box::new(file);
         let mut access = FileAccess {
             file_len: len,
@@ -141,11 +143,11 @@ impl Pdfium {
         if doc.is_null() {
             let code = unsafe { (self.api.FPDF_GetLastError)() };
             return Err(match code {
-                2 => "Datei nicht gefunden oder nicht lesbar".into(),
-                3 => "Kein gültiges PDF".into(),
-                4 => "PDF ist kennwortgeschützt".into(),
-                5 => "PDF-Sicherheitsschema wird nicht unterstützt".into(),
-                _ => format!("PDF kann nicht geöffnet werden (Fehler {code})"),
+                2 => t("Datei nicht gefunden oder nicht lesbar", "File not found or not readable").into(),
+                3 => t("Kein gültiges PDF", "Not a valid PDF").into(),
+                4 => t("PDF ist kennwortgeschützt", "PDF is password-protected").into(),
+                5 => t("PDF-Sicherheitsschema wird nicht unterstützt", "PDF security scheme is not supported").into(),
+                _ => tr!("PDF kann nicht geöffnet werden (Fehler {code})", "PDF cannot be opened (error {code})"),
             });
         }
         let count = unsafe { (self.api.FPDF_GetPageCount)(doc) }.max(0);
@@ -177,12 +179,12 @@ impl Document<'_> {
         unsafe {
             let p = (api.FPDF_LoadPage)(self.doc, page as c_int);
             if p.is_null() {
-                return Err(format!("Seite {} kann nicht geladen werden", page + 1));
+                return Err(tr!("Seite {} kann nicht geladen werden", "Page {} cannot be loaded", page + 1));
             }
             let bmp = (api.FPDFBitmap_CreateEx)(w, h, BITMAP_BGRA, buf.as_mut_ptr().cast(), stride as c_int);
             if bmp.is_null() {
                 (api.FPDF_ClosePage)(p);
-                return Err("Zu wenig Speicher für die Seite".into());
+                return Err(t("Zu wenig Speicher für die Seite", "Not enough memory for the page").into());
             }
             (api.FPDFBitmap_FillRect)(bmp, 0, 0, w, h, 0xFFFF_FFFF);
             (api.FPDF_RenderPageBitmap)(bmp, p, 0, 0, w, h, 0, RENDER_ANNOT);
@@ -371,7 +373,7 @@ impl Library {
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         let h = unsafe { sys::LoadLibraryW(wide.as_ptr()) };
         if h.is_null() {
-            return Err(format!("{} fehlt oder lässt sich nicht laden", path.display()));
+            return Err(tr!("{} fehlt oder lässt sich nicht laden", "{} is missing or cannot be loaded", path.display()));
         }
         Ok(Library(h))
     }
@@ -382,7 +384,7 @@ impl Library {
         let c = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
         let h = unsafe { sys::dlopen(c.as_ptr(), 2 /* RTLD_NOW */) };
         if h.is_null() {
-            return Err(format!("{} fehlt oder lässt sich nicht laden", path.display()));
+            return Err(tr!("{} fehlt oder lässt sich nicht laden", "{} is missing or cannot be loaded", path.display()));
         }
         Ok(Library(h))
     }
@@ -393,7 +395,7 @@ impl Library {
         let p = unsafe { sys::GetProcAddress(self.0, c.as_ptr().cast()) };
         #[cfg(unix)]
         let p = unsafe { sys::dlsym(self.0, c.as_ptr()) };
-        if p.is_null() { Err(format!("PDFium-Funktion {name} fehlt")) } else { Ok(p) }
+        if p.is_null() { Err(tr!("PDFium-Funktion {name} fehlt", "PDFium function {name} is missing")) } else { Ok(p) }
     }
 }
 

@@ -4,6 +4,8 @@
 //! Die DLLs werden erst beim ersten Medium geladen, damit der Start nichts davon merkt.
 //! Audio dekodiert ein eigener Thread; die Wellenform wächst dabei sichtbar mit.
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +19,7 @@ use windows::Win32::Graphics::Direct2D::{D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_P
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::IDXGISurface;
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
@@ -54,7 +57,7 @@ fn mf() -> Res<&'static Mf> {
         })
     })
     .as_ref()
-    .ok_or_else(|| "Media Foundation fehlt (Windows N: „Media Feature Pack“ installieren)".into())
+    .ok_or_else(|| t("Media Foundation fehlt (Windows N: „Media Feature Pack“ installieren)", "Media Foundation is missing (Windows N: install the “Media Feature Pack”)").into())
 }
 
 /// Leser für genau eine Spur (erste Video- bzw. Audiospur) im gewünschten Format.
@@ -78,13 +81,13 @@ fn reader(path: &Path, stream: MF_SOURCE_READER_CONSTANTS, major: &GUID, sub: &G
         let r = IMFSourceReader::from_raw(raw);
         let s = stream.0 as u32;
         r.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).map_err(err)?;
-        r.SetStreamSelection(s, true).map_err(|_| if video { "Keine Videospur" } else { "Keine Audiospur" }.to_string())?;
+        r.SetStreamSelection(s, true).map_err(|_| if video { t("Keine Videospur", "No video track") } else { t("Keine Audiospur", "No audio track") }.to_string())?;
         let mut raw = std::ptr::null_mut();
         (mf.media_type)(&mut raw).ok().map_err(err)?;
         let mt = IMFMediaType::from_raw(raw);
         mt.SetGUID(&MF_MT_MAJOR_TYPE, major).map_err(err)?;
         mt.SetGUID(&MF_MT_SUBTYPE, sub).map_err(err)?;
-        r.SetCurrentMediaType(s, None, &mt).map_err(|e| format!("Format nicht lesbar: {}", err(e)))?;
+        r.SetCurrentMediaType(s, None, &mt).map_err(|e| tr!("Format nicht lesbar: {}", "Format not readable: {}", err(e)))?;
         Ok(r)
     }
 }
@@ -119,9 +122,9 @@ pub fn first_frame(path: &Path) -> Res<(u32, u32, Vec<u8>, Vec<(String, String)>
             r.ReadSample(s, 0, None, Some(&mut flags), None, Some(&mut sample)).map_err(err)?;
             if let Some(sample) = sample {
                 let (w, h, out) = copy_frame(&r, s, &sample)?;
-                let mut info = vec![("Abmessungen".to_string(), format!("{w} × {h} px"))];
+                let mut info = vec![(t("Abmessungen", "Dimensions").to_string(), format!("{w} × {h} px"))];
                 if let Some(d) = duration(&r) {
-                    info.push(("Dauer".into(), clock(d)));
+                    info.push((t("Dauer", "Duration").into(), clock(d)));
                 }
                 return Ok((w, h, out, info));
             }
@@ -129,7 +132,7 @@ pub fn first_frame(path: &Path) -> Res<(u32, u32, Vec<u8>, Vec<(String, String)>
                 break;
             }
         }
-        Err("Kein Videobild lesbar".into())
+        Err(t("Kein Videobild lesbar", "No readable video frame").into())
     }
 }
 
@@ -141,7 +144,7 @@ fn copy_frame(r: &IMFSourceReader, s: u32, sample: &IMFSample) -> Res<(u32, u32,
         let size = mt.GetUINT64(&MF_MT_FRAME_SIZE).map_err(err)?;
         let (fw, fh) = ((size >> 32) as u32, size as u32);
         if fw == 0 || fh == 0 || fw > 16384 || fh > 16384 {
-            return Err(format!("Ungültige Bildgröße {fw} × {fh}"));
+            return Err(tr!("Ungültige Bildgröße {fw} × {fh}", "Invalid image size {fw} × {fh}"));
         }
         let stride = mt.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|v| v as i32).unwrap_or(fw as i32 * 4);
         // Sichtbarer Ausschnitt (z. B. 1080 von 1088 Zeilen).
@@ -174,7 +177,7 @@ fn copy_frame(r: &IMFSourceReader, s: u32, sample: &IMFSample) -> Res<(u32, u32,
             out
         });
         let _ = buf.Unlock();
-        Ok((w, h, out.ok_or("Videobild unvollständig")?))
+        Ok((w, h, out.ok_or(t("Videobild unvollständig", "Incomplete video frame"))?))
     }
 }
 
@@ -241,9 +244,9 @@ fn decode(path: &Path, shared: &Mutex<Shared>, cancel: &AtomicBool, sink: &Sink,
         sh.wave = Wave::new(channels);
         sh.total = secs.map_or(0, |d| (d * rate as f64 / BLOCK as f64).ceil() as usize);
     }
-    let mut info = vec![("Abtastrate".to_string(), format!("{} kHz", (rate as f64 / 1000.0).to_string().replace('.', ","))), ("Kanäle".into(), channels.to_string())];
+    let mut info = vec![(t("Abtastrate", "Sample rate").to_string(), afv_core::lang::decimal(format!("{} kHz", rate as f64 / 1000.0))), (t("Kanäle", "Channels").into(), channels.to_string())];
     if let Some(d) = secs {
-        info.insert(0, ("Dauer".into(), clock(d)));
+        info.insert(0, (t("Dauer", "Duration").into(), clock(d)));
     }
     sink.send(Output::Info { doc, lines: info });
     let mut last = Instant::now();
@@ -284,10 +287,20 @@ fn decode(path: &Path, shared: &Mutex<Shared>, cancel: &AtomicBool, sink: &Sink,
 // ---------------------------------------------------------------------------
 // Wiedergabe
 
+/// Allgemeine Meldung; der Text von Windows steht nur im Zeitprotokoll (`AFV_TIMING`).
+pub fn failed() -> &'static str {
+    t("Wiedergabe nicht möglich", "Can't play this file")
+}
+
+/// Gibt es ein Gerät für die Tonausgabe?
+fn audio_device() -> bool {
+    unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).and_then(|e| e.GetDefaultAudioEndpoint(eRender, eConsole)).is_ok() }
+}
+
 /// Zustand, den die Media Engine von ihrem eigenen Thread aus meldet.
 #[derive(Default)]
 struct Events {
-    error: Mutex<Option<String>>,
+    error: Mutex<Option<&'static str>>,
 }
 
 #[implement(IMFMediaEngineNotify)]
@@ -301,8 +314,10 @@ impl IMFMediaEngineNotify_Impl for Notify_Impl {
     fn EventNotify(&self, event: u32, _param1: usize, param2: u32) -> windows::core::Result<()> {
         let e = MF_MEDIA_ENGINE_EVENT(event as i32);
         if e == MF_MEDIA_ENGINE_EVENT_ERROR {
-            let text = windows::core::Error::from_hresult(HRESULT(param2 as i32)).message().to_string();
-            *self.events.error.lock().unwrap() = Some(if text.is_empty() { "Wiedergabe nicht möglich".into() } else { text });
+            let hr = HRESULT(param2 as i32);
+            crate::timing::event(&format!("wiedergabe {:08x} {}", hr.0, windows::core::Error::from_hresult(hr).message()));
+            let mute = matches!(hr, MF_E_CANNOT_CREATE_SINK | MF_E_NO_AUDIO_PLAYBACK_DEVICE) && !audio_device();
+            *self.events.error.lock().unwrap() = Some(if mute { t("Wiedergabe nicht möglich: kein Audiogerät gefunden", "Can't play: no audio device found") } else { failed() });
         }
         // Fenster neu zeichnen lassen (Ende, erstes Bild, Fehler, Dauer bekannt).
         if matches!(e, MF_MEDIA_ENGINE_EVENT_ERROR | MF_MEDIA_ENGINE_EVENT_ENDED | MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA | MF_MEDIA_ENGINE_EVENT_FIRSTFRAMEREADY | MF_MEDIA_ENGINE_EVENT_PLAYING | MF_MEDIA_ENGINE_EVENT_PAUSE) {
@@ -347,7 +362,7 @@ impl Player {
                     let (mut token, mut raw) = (0u32, std::ptr::null_mut());
                     (mf.dxgi_manager)(&mut token, &mut raw).ok().map_err(err)?;
                     let manager = IMFDXGIDeviceManager::from_raw(raw);
-                    manager.ResetDevice(dev, token).map_err(|e| format!("Videowiedergabe nicht möglich: {}", err(e)))?;
+                    manager.ResetDevice(dev, token).map_err(|e| tr!("Videowiedergabe nicht möglich: {}", "Video playback not possible: {}", err(e)))?;
                     attrs.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &manager).map_err(err)?;
                     attrs.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32).map_err(err)?;
                     0
@@ -405,8 +420,9 @@ impl Player {
         }
     }
 
-    pub fn error(&self) -> Option<String> {
-        self.events.error.lock().unwrap().clone()
+    /// Meldung für die Statuszeile, wenn die Wiedergabe gescheitert ist.
+    pub fn error(&self) -> Option<&'static str> {
+        *self.events.error.lock().unwrap()
     }
 
     /// Videobild für dieses Bild holen (nur wenn ein neues da ist) und als Bitmap liefern.

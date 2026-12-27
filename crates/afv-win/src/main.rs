@@ -29,6 +29,7 @@ mod timing;
 mod update;
 mod updatedlg;
 
+use afv_core::tr;
 use std::cell::RefCell;
 use std::path::PathBuf;
 
@@ -55,6 +56,7 @@ fn main() {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
     }
     gpu::theme::set_light(setup::light_theme());
+    setup::apply_language();
     // --install, --register, --uninstall
     if let Some(code) = setup::handle_args() {
         std::process::exit(code);
@@ -100,7 +102,7 @@ fn main() {
     with_app(|a| a.attach(hwnd));
     // Nach attach: der Hinweis braucht das Fenster für seinen Zeitgeber.
     if let Some(e) = setup_error.then(afv_core::take_setup_error).flatten() {
-        with_app(|a| a.toast_error(format!("Installation fehlgeschlagen: {e}")));
+        with_app(|a| a.toast_error(tr!("Installation fehlgeschlagen: {e}", "Installation failed: {e}")));
     }
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);

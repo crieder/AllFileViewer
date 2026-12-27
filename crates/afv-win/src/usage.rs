@@ -2,14 +2,11 @@
 //! läuft höchstens alle 3 Stunden, im Hintergrund, erst wenn alles geladen ist; kurzes Zeitlimit, bei
 //! Fehlern still beim nächsten Mal wieder. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
 //!
-//! Recht (`recht-afv-nutzungsstatistik.md`): Vor der ersten Übermittlung erscheint einmal der Hinweis
-//! (Setup: letzte Seite, sonst Fenster mit „OK“). Widerspruch mit `--statistik-aus` (Löschanfrage,
-//! Kennung weg; ohne Verbindung beim nächsten Start nachgeholt), `--statistik-an` mit neuer Kennung.
+//! Ist die Kennung auf dem Server gesperrt oder steht hier `UsageOff`, geht nichts mehr hinaus.
 use std::ffi::c_void;
 use std::time::Duration;
 
 use afv_core::usage as logic;
-use windows::Win32::Foundation::HWND;
 use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::core::{BOOL, HSTRING, PCWSTR, s, w};
@@ -22,11 +19,11 @@ const SECS: &str = "UsageSec";
 const LAST: &str = "UsageLast";
 /// Bis 1.9.1: Tag der letzten Meldung (wird beim nächsten Melden entfernt)
 const OLD_DAY: &str = "UsageDay";
-/// 1 = Hinweis gezeigt (Setup oder Fenster)
-pub(crate) const HINT: &str = "UsageHint";
-/// 1 = widersprochen (`--statistik-aus`)
+/// Bis 1.9.2: Hinweis gezeigt (wird beim nächsten Melden entfernt)
+const OLD_HINT: &str = "UsageHint";
+/// 1 = widersprochen: nichts senden
 const OFF: &str = "UsageOff";
-/// Kennung, deren Löschanfrage der Server noch nicht angenommen hat
+/// Bis 1.9.2: Kennung, deren Löschanfrage der Server noch nicht angenommen hat (wird nachgeholt)
 const PENDING: &str = "UsageDelete";
 /// Zeitlimit je Schritt einer Anfrage (Namensauflösung, Verbindung, Senden, Antwort)
 const TIMEOUT: Duration = Duration::from_secs(2);
@@ -35,14 +32,14 @@ const GAP: Duration = Duration::from_secs(10);
 /// So lange wartet das Beenden höchstens auf eine laufende Meldung
 const EXIT_WAIT: Duration = Duration::from_secs(2);
 
+/// Nur in Testbauten gesetzt (Umgebungsvariable beim Kompilieren): Port eines Testservers auf diesem
+/// Rechner. Dann geht die Statistik dorthin, ohne TLS und auch in Debug-Builds.
+const TEST_PORT: Option<&str> = option_env!("AFV_STATISTIK_TESTPORT");
+
 /// Laufende Meldung (das Beenden wartet kurz darauf, damit eine angenommene Meldung verrechnet wird)
 static JOB: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 /// Seit wann die Laufzeit dieses Fensters noch nicht in `SECS` steht (`start`, dann jede Meldung).
 static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
-
-/// Hinweis vor der ersten Übermittlung (Recht, Abschnitt 5; wörtlich).
-pub const HINT_DE: &str = "AllFileViewer sendet beim Start und danach höchstens alle drei Stunden, solange es läuft, eine Nutzungsstatistik (Programmversion, Art der Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.";
-pub const HINT_EN: &str = "At startup and then at most every three hours while it is running, AllFileViewer sends usage statistics (program version, installation type, date, rounded run time and a random ID, no file names or contents). You can object at any time with allfileviewer.exe --statistik-aus. More in the help under “Über”.";
 
 fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -58,17 +55,15 @@ pub fn start() {
 /// Laufzeit seit `start` bzw. der letzten Meldung in `SECS` übernehmen (nicht nach einem Widerspruch).
 fn bank_runtime() {
     let Some(d) = SINCE.lock().ok().and_then(|mut g| g.replace(std::time::Instant::now())).map(|t| t.elapsed()) else { return };
-    if timing_run() || off() {
+    if SILENT || off() {
         return;
     }
     let secs = logic::add_secs(setting_dword(SECS).unwrap_or(0), d.as_secs());
     let _ = set_setting_dword(SECS, secs);
 }
 
-/// Messläufe und Debug-Builds melden nicht (Statistik sauber halten).
-fn timing_run() -> bool {
-    cfg!(debug_assertions) || std::env::var_os("AFV_TIMING").is_some()
-}
+/// Debug-Builds melden nicht (Statistik sauber halten), außer an einen Testserver.
+const SILENT: bool = TEST_PORT.is_none() && cfg!(debug_assertions);
 
 fn pending() -> Option<String> {
     let id = setting_str(PENDING)?;
@@ -83,9 +78,17 @@ fn off() -> bool {
     setting_dword(OFF) == Some(1)
 }
 
+/// Widerspruch auf diesem Rechner festhalten: nichts mehr senden, Kennung und Zähler löschen.
+fn stop() {
+    let _ = set_setting_dword(OFF, 1);
+    for name in [ID, SECS, LAST, OLD_DAY] {
+        delete_setting(name);
+    }
+}
+
 /// Etwas zu tun (Meldung nach 3 Stunden oder offene Löschanfrage)?
 pub fn due() -> bool {
-    !timing_run() && (pending().is_some() || (!off() && logic::due_again(setting_str(LAST).and_then(|s| s.parse().ok()), now_secs())))
+    !SILENT && (pending().is_some() || logic::due_again(off(), setting_str(LAST).and_then(|s| s.parse().ok()), now_secs()))
 }
 
 /// Beim Beenden: kurz auf eine laufende Meldung warten, dann die restliche Laufzeit dieses Fensters
@@ -112,9 +115,9 @@ fn installation() -> Option<String> {
     Some(id)
 }
 
-/// Lauf nach dem Laden (beim Start und alle 3 Stunden): offene Löschanfrage nachholen, dann (nach dem
-/// Hinweis) melden. Der Zeitpunkt gilt schon mit dem Versuch als erledigt. `owner`: Fenster für den Hinweis.
-pub fn report(owner: HWND) {
+/// Lauf nach dem Laden (beim Start und alle 3 Stunden): offene Löschanfrage nachholen, dann melden.
+/// Der Zeitpunkt gilt schon mit dem Versuch als erledigt.
+pub fn report() {
     if !due() {
         return;
     }
@@ -122,12 +125,9 @@ pub fn report(owner: HWND) {
     let art = if crate::update::installed() { "setup" } else { "portable" };
     let mut report = None;
     if !off() {
-        if setting_dword(HINT) != Some(1) {
-            show_hint(owner);
-            let _ = set_setting_dword(HINT, 1);
-        }
         let _ = set_setting_str(LAST, &now_secs().to_string());
         delete_setting(OLD_DAY);
+        delete_setting(OLD_HINT);
         // Laufzeit dieses Fensters bis jetzt mitschicken (bei langen Läufen alle 3 Stunden).
         bank_runtime();
         if let Some(id) = installation() {
@@ -136,7 +136,7 @@ pub fn report(owner: HWND) {
     }
     let job = std::thread::Builder::new().name("usage".into()).spawn(move || {
         if let Some(id) = pending.as_deref() {
-            if post("loeschen", &logic::delete_body(id)) == Some(204) {
+            if sent_delete(id) {
                 delete_setting(PENDING);
             }
             // Webspace schonen: nie zwei Anfragen direkt hintereinander.
@@ -144,10 +144,14 @@ pub fn report(owner: HWND) {
                 std::thread::sleep(GAP);
             }
         }
-        if let Some((id, sent)) = report
-            && post("melden", &logic::report_body(&id, afv_core::VERSION, art, sent)) == Some(204)
-        {
-            let _ = set_setting_dword(SECS, logic::settle(setting_dword(SECS).unwrap_or(0), sent));
+        let Some((id, sent)) = report else { return };
+        match post("melden", &logic::report_body(&id, afv_core::VERSION, art, sent)) {
+            Some((204, _)) => {
+                let _ = set_setting_dword(SECS, logic::settle(setting_dword(SECS).unwrap_or(0), sent));
+            }
+            // Widerspruch über das Impressum: der Server kennt die Kennung als gesperrt.
+            Some((status, body)) if logic::objected(status, &body) => stop(),
+            _ => {}
         }
     });
     if let (Ok(h), Ok(mut g)) = (job, JOB.lock()) {
@@ -155,42 +159,9 @@ pub fn report(owner: HWND) {
     }
 }
 
-/// `--statistik-aus`: nichts mehr senden, Kennung löschen, Löschanfrage jetzt (sonst beim nächsten
-/// Start); das Ergebnis zeigt ein kurzes Fenster.
-pub fn object() -> Result<(), String> {
-    set_setting_dword(OFF, 1)?;
-    let mut sent = true;
-    if let Some(id) = setting_str(ID).filter(|s| logic::valid_id(s)) {
-        set_setting_str(PENDING, &id)?;
-        delete_setting(ID);
-        sent = post("loeschen", &logic::delete_body(&id)) == Some(204);
-        if sent {
-            delete_setting(PENDING);
-        }
-    }
-    delete_setting(SECS);
-    delete_setting(LAST);
-    delete_setting(OLD_DAY);
-    let de = crate::dialog::german();
-    let text = match (sent, de) {
-        (true, true) => "Widerspruch gespeichert. AllFileViewer sendet ab jetzt nichts mehr; die Löschbitte ist beim Server angekommen.",
-        (false, true) => "Widerspruch gespeichert. AllFileViewer sendet ab jetzt nichts mehr; die Löschbitte wird beim nächsten Start nachgeholt.",
-        (true, false) => "Objection saved. AllFileViewer stops sending; the deletion request has reached the server.",
-        (false, false) => "Objection saved. AllFileViewer stops sending; the deletion request will be sent at the next start.",
-    };
-    message(HWND::default(), text);
-    Ok(())
-}
-
-/// `--statistik-an`: wieder senden, beim nächsten Lauf mit neuer Kennung.
-pub fn resume() -> Result<(), String> {
-    delete_setting(OFF);
-    let de = crate::dialog::german();
-    message(
-        HWND::default(),
-        if de { "Nutzungsstatistik wieder an (mit neuer Kennung)." } else { "Usage statistics on again (with a new ID)." },
-    );
-    Ok(())
+/// Löschanfrage. true = erledigt: angenommen, oder der Server kennt den Widerspruch schon.
+fn sent_delete(id: &str) -> bool {
+    post("loeschen", &logic::delete_body(id)).is_some_and(|(status, body)| status == 204 || logic::objected(status, &body))
 }
 
 /// Deinstallation: Daten dieser Installation auf dem Server löschen lassen (einmal, wartet höchstens
@@ -198,44 +169,15 @@ pub fn resume() -> Result<(), String> {
 pub fn forget() {
     for name in [ID, PENDING] {
         if let Some(id) = setting_str(name).filter(|s| logic::valid_id(s)) {
-            let _ = post("loeschen", &logic::delete_body(&id));
+            sent_delete(&id);
         }
-    }
-}
-
-/// Hinweisfenster mit „OK“ (ohne Häkchen), Deutsch oder Englisch wie die übrigen Dialoge.
-fn show_hint(owner: HWND) {
-    message(owner, if crate::dialog::german() { HINT_DE } else { HINT_EN });
-}
-
-/// Fenster „Nutzungsstatistik“ mit dem Text und nur „OK“.
-fn message(owner: HWND, text: &str) {
-    use windows::Win32::UI::Controls::*;
-    let Ok(f) = crate::dialog::load() else { return };
-    let de = crate::dialog::german();
-    let title = HSTRING::from(afv_core::PRODUCT_NAME);
-    let main = HSTRING::from(if de { "Nutzungsstatistik" } else { "Usage statistics" });
-    let text = HSTRING::from(text);
-    let cfg = TASKDIALOGCONFIG {
-        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
-        hwndParent: owner,
-        dwFlags: TDF_POSITION_RELATIVE_TO_WINDOW,
-        dwCommonButtons: TDCBF_OK_BUTTON,
-        pszWindowTitle: PCWSTR(title.as_ptr()),
-        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
-        pszMainInstruction: PCWSTR(main.as_ptr()),
-        pszContent: PCWSTR(text.as_ptr()),
-        ..Default::default()
-    };
-    unsafe {
-        let _ = f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
     }
 }
 
 type Handle = *mut c_void;
 
-/// POST an `HOST/PATH/<action>` über WinHTTP (erst hier geladen). Status der Antwort; None = keine Verbindung.
-fn post(action: &str, body: &str) -> Option<u16> {
+/// POST an `HOST/PATH/<action>` über WinHTTP (erst hier geladen). Status und Anfang der Antwort; None = keine Verbindung.
+fn post(action: &str, body: &str) -> Option<(u16, String)> {
     type Open = unsafe extern "system" fn(PCWSTR, u32, PCWSTR, PCWSTR, u32) -> Handle;
     type Timeouts = unsafe extern "system" fn(Handle, i32, i32, i32, i32) -> BOOL;
     type Connect = unsafe extern "system" fn(Handle, PCWSTR, u16, u32) -> Handle;
@@ -243,6 +185,7 @@ fn post(action: &str, body: &str) -> Option<u16> {
     type SendRequest = unsafe extern "system" fn(Handle, PCWSTR, u32, *const c_void, u32, u32, usize) -> BOOL;
     type Receive = unsafe extern "system" fn(Handle, *mut c_void) -> BOOL;
     type Query = unsafe extern "system" fn(Handle, u32, PCWSTR, *mut c_void, *mut u32, *mut u32) -> BOOL;
+    type Read = unsafe extern "system" fn(Handle, *mut c_void, u32, *mut u32) -> BOOL;
     type Close = unsafe extern "system" fn(Handle) -> BOOL;
     const ACCESS_AUTOMATIC_PROXY: u32 = 4;
     const FLAG_SECURE: u32 = 0x0080_0000;
@@ -256,6 +199,7 @@ fn post(action: &str, body: &str) -> Option<u16> {
         let send: SendRequest = std::mem::transmute(GetProcAddress(lib, s!("WinHttpSendRequest"))?);
         let receive: Receive = std::mem::transmute(GetProcAddress(lib, s!("WinHttpReceiveResponse"))?);
         let query: Query = std::mem::transmute(GetProcAddress(lib, s!("WinHttpQueryHeaders"))?);
+        let read: Read = std::mem::transmute(GetProcAddress(lib, s!("WinHttpReadData"))?);
         let close: Close = std::mem::transmute(GetProcAddress(lib, s!("WinHttpCloseHandle"))?);
 
         let agent = HSTRING::from(format!("{}/{} (+https://{}/allfileviewer/)", afv_core::PRODUCT_NAME, afv_core::VERSION, logic::HOST));
@@ -265,12 +209,15 @@ fn post(action: &str, body: &str) -> Option<u16> {
         }
         let ms = TIMEOUT.as_millis() as i32;
         let _ = timeouts(session, ms, ms, ms, ms);
-        let host = HSTRING::from(logic::HOST);
-        let conn = connect(session, PCWSTR(host.as_ptr()), 443, 0);
+        let (host, port, flags) = match TEST_PORT.and_then(|p| p.parse().ok()) {
+            Some(port) => ("127.0.0.1", port, 0),
+            None => (logic::HOST, 443, FLAG_SECURE),
+        };
+        let conn = connect(session, PCWSTR(HSTRING::from(host).as_ptr()), port, 0);
         let mut status = None;
         if !conn.is_null() {
             let path = HSTRING::from(format!("{}/{action}", logic::PATH));
-            let req = open_request(conn, w!("POST"), PCWSTR(path.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), FLAG_SECURE);
+            let req = open_request(conn, w!("POST"), PCWSTR(path.as_ptr()), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags);
             if !req.is_null() {
                 let headers = HSTRING::from("Content-Type: application/json\r\n");
                 let len = body.len() as u32;
@@ -279,7 +226,13 @@ fn post(action: &str, body: &str) -> Option<u16> {
                 {
                     let (mut code, mut size) = (0u32, 4u32);
                     if query(req, QUERY_STATUS_NUMBER, PCWSTR::null(), (&mut code as *mut u32).cast(), &mut size, std::ptr::null_mut()).as_bool() {
-                        status = Some(code as u16);
+                        // Die Antwort, die zählt, ist kurz; mehr als das wird nicht gelesen.
+                        let (mut buf, mut len) = ([0u8; 256], 0usize);
+                        let mut n = 0u32;
+                        while len < buf.len() && read(req, buf[len..].as_mut_ptr().cast(), (buf.len() - len) as u32, &mut n).as_bool() && n > 0 {
+                            len += n as usize;
+                        }
+                        status = Some((code as u16, String::from_utf8_lossy(&buf[..len]).into_owned()));
                     }
                 }
                 let _ = close(req);

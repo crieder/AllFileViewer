@@ -4,6 +4,8 @@ param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+# Mit dieser Variable entsteht eine Testfassung (Statistik an einen Testserver), nie ein Release.
+if (Test-Path Env:AFV_STATISTIK_TESTPORT) { throw 'AFV_STATISTIK_TESTPORT ist gesetzt: damit entsteht eine Testfassung, kein Release' }
 
 # PDFium-Binärpaket holen (nur einmal je Version), Version und SHA256 stehen in vendor-pdfium.sha256
 $PdfiumTag, $PdfiumFile, $PdfiumSha = (Get-Content (Join-Path $root 'vendor-pdfium.sha256') -First 1) -split ' '

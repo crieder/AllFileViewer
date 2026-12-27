@@ -47,7 +47,7 @@ fn take(p: PWSTR) -> String {
 }
 
 /// Felder, die der Explorer unter „Details“ auch leer zum Ausfüllen anbietet (wenn die Datei sie speichern kann).
-const EDITABLE: [&str; 9] = [
+pub const EDITABLE: [&str; 9] = [
     "System.Title",
     "System.Subject",
     "System.Keywords",
@@ -61,7 +61,9 @@ const EDITABLE: [&str; 9] = [
 
 /// Ohne Nutzen in den Dateiinformationen (Besitzer, Computer, Freigabe) oder doppelt (Breite und
 /// Höhe stehen schon unter „Abmessungen“, der Typ oben, die vertikale Auflösung bei „Auflösung“).
-const HIDDEN: [&str; 13] = [
+const HIDDEN: [&str; 15] = [
+    "System.FileExtension",
+    "System.ItemType",
     "System.FileOwner",
     "System.ComputerName",
     "System.IsShared",
@@ -90,6 +92,23 @@ fn read(path: &Path) -> Vec<Prop> {
     let Ok(store) = (unsafe { SHGetPropertyStoreFromParsingName::<_, _, IPropertyStore>(&HSTRING::from(path.as_os_str()), None, GPS_DEFAULT) }) else {
         return out;
     };
+    // Angezeigte Zeiten der Datei: Windows liefert sie ohne eigene Angaben auch als „Inhalt erstellt“
+    // und „Zuletzt gespeichert“, dann stehen sie nur einmal da.
+    let shows = |key: &PROPERTYKEY| -> Option<String> {
+        let mut v = unsafe { store.GetValue(key) }.ok()?;
+        let s = unsafe { PSFormatForDisplayAlloc(key, &v, PDFF_DEFAULT) }.map(take).ok();
+        unsafe {
+            let _ = PropVariantClear(&mut v);
+        }
+        s
+    };
+    let times: Vec<String> = ["System.DateCreated", "System.DateModified"]
+        .iter()
+        .filter_map(|n| {
+            let mut k = PROPERTYKEY::default();
+            unsafe { PSGetPropertyKeyFromName(&HSTRING::from(*n), &mut k) }.ok().and_then(|_| shows(&k))
+        })
+        .collect();
     let n = unsafe { store.GetCount() }.unwrap_or(0);
     for i in 0..n {
         let mut key = PROPERTYKEY::default();
@@ -105,12 +124,11 @@ fn read(path: &Path) -> Vec<Prop> {
         if HIDDEN.contains(&canon.as_str()) {
             continue;
         }
-        let Ok(mut v) = (unsafe { store.GetValue(&key) }) else { continue };
-        let value = unsafe { PSFormatForDisplayAlloc(&key, &v, PDFF_DEFAULT) }.map(take).unwrap_or_default();
-        unsafe {
-            let _ = PropVariantClear(&mut v);
+        let Some(value) = shows(&key) else { continue };
+        if canon.starts_with("System.Document.Date") && times.contains(&value) {
+            continue;
         }
-        let name = unsafe { desc.GetDisplayName() }.map(take).unwrap_or_default();
+        let name = title(&desc, &canon);
         if name.is_empty() || value.trim().is_empty() {
             continue;
         }
@@ -163,15 +181,42 @@ fn read(path: &Path) -> Vec<Prop> {
             continue;
         }
         let Ok(desc) = describe(&key) else { continue };
-        let name = unsafe { desc.GetDisplayName() }.map(take).unwrap_or_default();
+        let canon = unsafe { desc.GetCanonicalName() }.map(take).unwrap_or_default();
+        let name = title(&desc, &canon);
         let ty = unsafe { desc.GetPropertyType() }.unwrap_or(0);
         if !name.is_empty() && ty & 0x0FFF == VT_LPWSTR.0 {
-            let canon = unsafe { desc.GetCanonicalName() }.map(take).unwrap_or_default();
             out.push(Prop { key, canon, name, value: String::new(), writable: true, multi: ty & VT_VECTOR.0 != 0 });
         }
     }
     // Die Felder zum Ausfüllen stehen immer zusammen am Ende (wie im Explorer unter „Beschreibung“).
     out.sort_by_key(|p| editable.iter().position(|k| *k == p.key).map_or(0, |i| i + 1));
+    out
+}
+
+/// Name des Felds. Windows nennt ihn in der eigenen Sprache; bei englischer Oberfläche auf einem
+/// anderssprachigen Windows entsteht er deshalb aus dem festen Namen („System.Photo.FNumber“).
+fn title(desc: &IPropertyDescription, canon: &str) -> String {
+    if afv_core::lang::english() && crate::dialog::windows_language() != 0x09 && !canon.is_empty() {
+        let (group, name) = canon.strip_prefix("System.").unwrap_or(canon).rsplit_once('.').unwrap_or(("", canon.rsplit('.').next().unwrap_or(canon)));
+        // „Encoding bitrate“ gibt es bei Ton und Bild.
+        return if matches!(group, "Audio" | "Video") { spaced(&format!("{group}{name}")) } else { spaced(name) };
+    }
+    unsafe { desc.GetDisplayName() }.map(take).unwrap_or_default()
+}
+
+/// „DateAcquired“ → „Date acquired“, „ISOSpeed“ → „ISO speed“.
+fn spaced(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    for (i, &ch) in c.iter().enumerate() {
+        let lower_next = c.get(i + 1).is_some_and(|n| n.is_lowercase());
+        let start = i > 0 && ch.is_uppercase() && (c[i - 1].is_lowercase() || lower_next);
+        if start {
+            out.push(' ');
+        }
+        // Abkürzungen (ISO, GPS) bleiben groß.
+        out.extend(if start && lower_next { ch.to_lowercase().collect::<Vec<_>>() } else { vec![ch] });
+    }
     out
 }
 
@@ -210,4 +255,14 @@ unsafe fn lpwstr(text: &str) -> PROPVARIANT {
         inner.Anonymous.pwszVal = PWSTR(mem);
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn spaced_names() {
+        for (a, b) in [("DateAcquired", "Date acquired"), ("ISOSpeed", "ISO speed"), ("Title", "Title"), ("FNumber", "F number"), ("MIMEType", "MIME type")] {
+            assert_eq!(super::spaced(a), b);
+        }
+    }
 }

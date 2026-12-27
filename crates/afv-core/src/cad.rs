@@ -4,6 +4,8 @@
 //! neu berechnet wird. Linientypen werden in Striche zerlegt, Volltonschraffuren gefüllt,
 //! Musterschraffuren als Linien gezeichnet, Rasterbilder über ihre Datei eingebunden.
 
+use crate::lang::t;
+use crate::tr;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -105,7 +107,7 @@ impl Cad {
             let opt = DwgReadOptions::failsafe().without_roundtrip_data();
             DwgReader::from_file_with_options(path, opt).and_then(|mut r| r.read())
         }
-        .map_err(|e| format!("Zeichnung nicht lesbar: {e}"))?;
+        .map_err(|e| tr!("Zeichnung nicht lesbar: {e}", "Drawing not readable: {e}"))?;
         Cad::from_doc(&doc, path.parent())
     }
 
@@ -116,7 +118,7 @@ impl Cad {
         for e in doc.model_space_entities() {
             r.entity(&mut model, e, 0);
         }
-        pages.push(("Modell".to_string(), model));
+        pages.push((t("Modell", "Model").to_string(), model));
         // Layouts nach Reiter-Reihenfolge; „Model“ ist der Modellbereich selbst.
         let mut layouts: Vec<_> = doc
             .objects
@@ -150,7 +152,7 @@ impl Cad {
             .collect();
         // Ansichtsfenster, die neben die Modellzeichnung schauen (nie eingerichtete Layouts), entfallen,
         // und mit ihnen Layouts, auf denen dann nichts mehr zu sehen ist.
-        let model = (pages.first().filter(|p| p.name == "Modell")).map(|p| (p.min, p.max));
+        let model = (pages.first().filter(|p| p.name == t("Modell", "Model"))).map(|p| (p.min, p.max));
         for p in pages.iter_mut().skip(1) {
             p.geo.viewports.retain(|v| {
                 let r = v.w.hypot(v.h) / 2.0 / v.scale;
@@ -159,7 +161,7 @@ impl Cad {
         }
         pages.retain(|p| p.geo.drawable());
         if pages.is_empty() {
-            return Err("Die Zeichnung enthält nichts Darstellbares".into());
+            return Err(t("Die Zeichnung enthält nichts Darstellbares", "The drawing contains nothing that can be displayed").into());
         }
         Ok(Cad { pages, version: version_name(&format!("{:?}", doc.version)), layers: doc.layers.iter().count() })
     }
@@ -188,7 +190,7 @@ impl Cad {
         let (pw, ph) = self.size(page);
         let stroke = dw / w.max(1) as f64;
         let model = &self.pages[0];
-        let uses_model = page > 0 && !p.geo.viewports.is_empty() && model.name == "Modell";
+        let uses_model = page > 0 && !p.geo.viewports.is_empty() && model.name == t("Modell", "Model");
         let mut s = String::with_capacity(p.geo.points * 24 + if uses_model { model.geo.points * 24 } else { 0 } + 512);
         let _ = write!(s, r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{pw}" height="{ph}" viewBox="0 0 {dw} {dh}">"#);
         if uses_model {

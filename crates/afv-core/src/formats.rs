@@ -1,5 +1,7 @@
 //! Welche Dateien der Viewer anzeigt, erkannt an der Endung.
 
+use crate::lang::t;
+use crate::tr;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +165,7 @@ pub fn is_archive_image(name: &str) -> bool {
 pub fn human_size(n: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if n < 1024 {
-        return format!("{n} Bytes");
+        return tr!("{n} Bytes", "{n} bytes");
     }
     let mut v = n as f64 / 1024.0;
     let mut u = 0;
@@ -171,20 +173,20 @@ pub fn human_size(n: u64) -> String {
         v /= 1024.0;
         u += 1;
     }
-    format!("{v:.1} {}", UNITS[u]).replace('.', ",")
+    crate::lang::decimal(format!("{v:.1} {}", UNITS[u]))
 }
 
 /// Hinweis auf eine fehlende Codec-Erweiterung, passend zur Endung.
 pub fn codec_hint(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
-        "heic" | "heif" | "hif" => "Benötigt „HEIF-Bilderweiterungen“ und „HEVC-Videoerweiterungen“ aus dem Microsoft Store.",
-        "avif" => "Benötigt „AV1 Video Extension“ aus dem Microsoft Store.",
-        "webm" => "Benötigt „VP9-Videoerweiterungen“ aus dem Microsoft Store.",
-        "ogg" | "opus" => "Benötigt „Web Media Extensions“ aus dem Microsoft Store.",
+        "heic" | "heif" | "hif" => t("Benötigt „HEIF-Bilderweiterungen“ und „HEVC-Videoerweiterungen“ aus dem Microsoft Store.", "Requires “HEIF Image Extensions” and “HEVC Video Extensions” from the Microsoft Store."),
+        "avif" => t("Benötigt „AV1 Video Extension“ aus dem Microsoft Store.", "Requires “AV1 Video Extension” from the Microsoft Store."),
+        "webm" => t("Benötigt „VP9-Videoerweiterungen“ aus dem Microsoft Store.", "Requires “VP9 Video Extensions” from the Microsoft Store."),
+        "ogg" | "opus" => t("Benötigt „Web Media Extensions“ aus dem Microsoft Store.", "Requires “Web Media Extensions” from the Microsoft Store."),
         "dng" | "cr2" | "cr3" | "crw" | "nef" | "nrw" | "arw" | "srf" | "sr2" | "orf" | "rw2"
         | "raf" | "srw" | "pef" | "erf" | "kdc" | "mrw" | "3fr" | "iiq" | "x3f" => {
-            "Benötigt „Raw Image Extension“ aus dem Microsoft Store."
+            t("Benötigt „Raw Image Extension“ aus dem Microsoft Store.", "Requires “Raw Image Extension” from the Microsoft Store.")
         }
         _ => return None,
     })

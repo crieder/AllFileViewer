@@ -3,15 +3,17 @@
 //! Ergebnisse gehen über einen Kanal an den UI-Thread; ein `PostMessageW`
 //! weckt dessen Nachrichtenschleife.
 
+use afv_core::lang::t;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use windows::Win32::Foundation::{GENERIC_READ, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear, PropVariantToUInt16, PropVariantToUInt32};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_INCACHEONLY, SIIGBF_THUMBNAILONLY};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 use windows::core::{HSTRING, Interface, w};
 
@@ -168,8 +170,9 @@ pub enum ImageJob {
 
 pub fn start_image_workers(n: usize, sink: Sink) -> Arc<JobQueue<ImageJob>> {
     let q = Arc::new(JobQueue::new());
+    let shell = Arc::new(OnceLock::new());
     for i in 0..n {
-        let (q, sink) = (q.clone(), sink.clone());
+        let (q, sink, shell) = (q.clone(), sink.clone(), shell.clone());
         let _ = std::thread::Builder::new().name(format!("wic-{i}")).spawn(move || {
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -178,7 +181,7 @@ pub fn start_image_workers(n: usize, sink: Sink) -> Arc<JobQueue<ImageJob>> {
                 unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok() };
             while let Some((doc, job)) = q.pop() {
                 let Some(f) = &factory else {
-                    sink.send(Output::Failed { doc, error: "WIC nicht verfügbar".into() });
+                    sink.send(Output::Failed { doc, error: t("WIC nicht verfügbar", "WIC not available").into() });
                     continue;
                 };
                 let res = match job {
@@ -189,8 +192,11 @@ pub fn start_image_workers(n: usize, sink: Sink) -> Arc<JobQueue<ImageJob>> {
                         let own = (afv_core::formats::kind_of(&path) == Some(afv_core::formats::Kind::Image))
                             .then(|| wic_thumb(f, &path, size).ok())
                             .flatten();
-                        if let Some((w, h, data)) = own.or_else(|| shell_thumb(&path, size)) {
-                            sink.send(Output::FileThumb { path, w, h, data });
+                        match own {
+                            Some((w, h, data)) => sink.send(Output::FileThumb { path, w, h, data }),
+                            None => {
+                                let _ = shell.get_or_init(|| start_shell_thumbs(sink.clone())).send((path, size));
+                            }
                         }
                         Ok(())
                     }
@@ -489,14 +495,52 @@ fn wic_thumb(f: &IWICImagingFactory, path: &Path, size: u32) -> windows::core::R
     Ok((tw, th, data))
 }
 
-/// Vorschaubild aus dem Shell-Cache (wie im Explorer), als BGRA.
-fn shell_thumb(path: &Path, size: u32) -> Option<(u32, u32, Vec<u8>)> {
-    use windows::Win32::Foundation::SIZE;
+/// Vorschaubilder der Shell (wie im Explorer) für den Filmstreifen, in einem eigenen Thread: Fragen
+/// zwei Threads zugleich, liefert die Shell für einen davon oft ein leeres Bild, und ein hängendes
+/// Vorschaubild (langsames Netzlaufwerk, großes Video) darf das Öffnen von Bildern nicht aufhalten.
+/// Zuerst bekommt jede Datei ihr fertiges Vorschaubild oder das Symbol, danach entstehen die
+/// fehlenden Vorschaubilder, die zuletzt gewünschten zuerst.
+fn start_shell_thumbs(sink: Sink) -> Sender<(PathBuf, u32)> {
+    let (tx, rx) = std::sync::mpsc::channel::<(PathBuf, u32)>();
+    let _ = std::thread::Builder::new().name("shell-thumbs".into()).spawn(move || {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let send = |path: &Path, size: u32, flags: i32| {
+            let Some((w, h, data)) = shell_image(path, size, flags) else { return false };
+            sink.send(Output::FileThumb { path: path.to_path_buf(), w, h, data });
+            true
+        };
+        const THUMB: i32 = SIIGBF_BIGGERSIZEOK.0 | SIIGBF_THUMBNAILONLY.0;
+        let mut open = Vec::new();
+        loop {
+            let next = if open.is_empty() { rx.recv().ok() } else { rx.try_recv().ok() };
+            if let Some((path, size)) = next {
+                if !send(&path, size, THUMB | SIIGBF_INCACHEONLY.0) {
+                    send(&path, size, SIIGBF_ICONONLY.0);
+                    open.push((path, size));
+                }
+            } else if let Some((path, size)) = open.pop() {
+                send(&path, size, THUMB);
+            } else {
+                return;
+            }
+        }
+    });
+    tx
+}
+
+/// Bild der Shell für eine Datei als BGRA.
+fn shell_image(path: &Path, size: u32, flags: i32) -> Option<(u32, u32, Vec<u8>)> {
+    let f: IShellItemImageFactory = unsafe { SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None) }.ok()?;
+    let size = windows::Win32::Foundation::SIZE { cx: size as i32, cy: size as i32 };
+    pixels(unsafe { f.GetImage(size, SIIGBF(flags)) }.ok()?)
+}
+
+/// Pixel eines Shell-Bilds als BGRA; None, wenn es leer ist. Gibt das Bild frei.
+fn pixels(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK};
     unsafe {
-        let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path.as_os_str()), None).ok()?;
-        let hbmp = f.GetImage(SIZE { cx: size as i32, cy: size as i32 }, SIIGBF_BIGGERSIZEOK).ok()?;
         let mut bm = BITMAP::default();
         GetObjectW(HGDIOBJ(hbmp.0), size_of::<BITMAP>() as i32, Some((&mut bm as *mut BITMAP).cast()));
         let (w, h) = (bm.bmWidth.max(0) as u32, bm.bmHeight.unsigned_abs());
@@ -515,7 +559,7 @@ fn shell_thumb(path: &Path, size: u32) -> Option<(u32, u32, Vec<u8>)> {
         let lines = GetDIBits(dc, hbmp, 0, h, Some(data.as_mut_ptr().cast()), &mut bmi, DIB_RGB_COLORS);
         ReleaseDC(None, dc);
         let _ = DeleteObject(HGDIOBJ(hbmp.0));
-        if lines == 0 || w == 0 {
+        if lines == 0 || data.iter().all(|&b| b == 0) {
             return None;
         }
         // Viele Shell-Bilder haben Alpha 0 obwohl deckend.
@@ -554,13 +598,10 @@ fn photo_info(r: &IWICMetadataQueryReader) -> Vec<(String, String)> {
         (a, b) => a.or(b),
     };
     if let Some(c) = camera {
-        out.push(("Kamera".into(), c));
+        out.push((t("Kamera", "Camera").into(), c));
     }
     if let Some(l) = get("System.Photo.LensModel", &text) {
-        out.push(("Objektiv".into(), l));
-    }
-    if let Some(d) = get("System.Photo.DateTaken", &text) {
-        out.push(("Aufgenommen".into(), d));
+        out.push((t("Objektiv", "Lens").into(), l));
     }
     let exposure = get("System.Photo.ExposureTime", &|pv| {
         num(pv).filter(|v| *v > 0.0).map(|v| if v < 1.0 { format!("1/{:.0} s", 1.0 / v) } else { format!("{v:.1} s") })
@@ -570,7 +611,7 @@ fn photo_info(r: &IWICMetadataQueryReader) -> Vec<(String, String)> {
     let focal = get("System.Photo.FocalLength", &|pv| num(pv).filter(|v| *v > 0.0).map(|v| format!("{v:.0} mm")));
     let exp: Vec<String> = [exposure, fnum, iso, focal].into_iter().flatten().collect();
     if !exp.is_empty() {
-        out.push(("Belichtung".into(), exp.join(" · ")));
+        out.push((t("Belichtung", "Exposure").into(), exp.join(" · ")));
     }
     out
 }

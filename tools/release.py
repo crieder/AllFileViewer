@@ -131,6 +131,9 @@ def main():
     if sys.argv[1] == "--ohne-signatur":
         packages(sys.argv[2])
         return
+    # Testfassung (Statistik an einen Testserver, siehe crates/afv-win/src/usage.rs) nie veröffentlichen.
+    if os.environ.get("AFV_STATISTIK_TESTPORT") is not None:
+        sys.exit("AFV_STATISTIK_TESTPORT ist gesetzt: Testfassungen werden nicht signiert")
     pem, out = sys.argv[1], sys.argv[2]
     name, file, base, version = product()
     key = re.search(r'const PUBLIC_KEY: &str = "([0-9a-fA-F]*)";', read("crates/afv-win/src/update.rs")).group(1).lower()

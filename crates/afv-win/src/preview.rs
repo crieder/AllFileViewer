@@ -3,6 +3,8 @@
 //! die dem Viewer gehören (ESC, Blättern, F11 …), reicht der Handler über `IPreviewHandlerFrame`
 //! an das Hauptfenster zurück.
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::path::Path;
 
 use windows::Win32::Foundation::{HWND, RECT};
@@ -85,8 +87,8 @@ impl PreviewHost {
     /// die Datei geladen hat (bei Office beim ersten Mal etwa eine Sekunde).
     pub fn open(main: HWND, path: &Path, r: RECT) -> Result<PreviewHost, String> {
         let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        let clsid = handler_for(path).ok_or("Für diesen Dateityp ist keine Windows-Vorschau installiert.")?;
-        let err = |e: windows::core::Error| format!("Windows-Vorschau nicht möglich: {}", e.message());
+        let clsid = handler_for(path).ok_or(t("Für diesen Dateityp ist keine Windows-Vorschau installiert.", "No Windows preview is installed for this file type."))?;
+        let err = |e: windows::core::Error| tr!("Windows-Vorschau nicht möglich: {}", "Windows preview not possible: {}", e.message());
         unsafe {
             let handler: IPreviewHandler = CoCreateInstance(&clsid, None, CLSCTX_LOCAL_SERVER)
                 .or_else(|_| CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER))

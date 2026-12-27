@@ -36,12 +36,21 @@ impl InfoAct {
 /// Mit SetFileAttributesW setzbar: schreibgeschützt, versteckt, System, Archiv, temporär, offline, nicht indiziert.
 const SETTABLE: u32 = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x1000 | 0x2000;
 
-const ATTRS: [(u32, &str); 3] = [(0x1, "Schreibgeschützt"), (0x2, "Versteckt"), (0x20, "Archiv")];
+/// Attribute mit Namen; die ersten drei lassen sich umschalten.
+const ATTRS: [(u32, &str, &str); 6] = [
+    (0x1, "Schreibgeschützt", "Read-only"),
+    (0x2, "Versteckt", "Hidden"),
+    (0x20, "Archiv", "Archive"),
+    (0x4, "System", "System"),
+    (0x800, "Komprimiert", "Compressed"),
+    (0x4000, "Verschlüsselt", "Encrypted"),
+];
+const SWITCHABLE: usize = 3;
 
 /// Attribute als Text („Schreibgeschützt, Archiv“).
 pub(super) fn attr_text(a: u32) -> String {
-    let names: Vec<&str> = ATTRS.iter().filter(|(bit, _)| a & bit != 0).map(|(_, n)| *n).collect();
-    if names.is_empty() { "Keine".into() } else { names.join(", ") }
+    let names: Vec<&str> = ATTRS.iter().filter(|(bit, ..)| a & bit != 0).map(|(_, de, en)| t(de, en)).collect();
+    if names.is_empty() { t("Keine", "None").into() } else { names.join(", ") }
 }
 
 impl App {
@@ -73,26 +82,27 @@ impl App {
         let anchor = Anchor::Point(pt.x, pt.y);
         match act {
             InfoAct::Move => {
-                let Some(dir) = actions::pick_folder(self.hwnd, "Datei verschieben nach") else { return };
+                self.press_settle();
+                let Some(dir) = actions::pick_folder(self.hwnd, t("Datei verschieben nach", "Move file to")) else { return };
                 self.close_previews();
                 if actions::move_to(self.hwnd, &path, &dir) {
                     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    self.remove_current(&path, format!("Verschoben nach „{name}“"));
+                    self.remove_current(&path, tr!("Verschoben nach „{name}“", "Moved to “{name}”"));
                 } else {
-                    self.toast_error("Verschieben fehlgeschlagen (Ziel nicht erreichbar oder Datei geöffnet?)");
+                    self.toast_error(t("Verschieben fehlgeschlagen (Ziel nicht erreichbar oder Datei geöffnet?)", "Moving failed (target not reachable or file open?)"));
                 }
             }
             InfoAct::Attr => {
                 // Nur Attribute, die sich setzen lassen (ohne Komprimiert, Verschlüsselt …).
                 let Some(a) = actions::attributes(&path).map(|a| a & SETTABLE) else { return };
-                let items = ATTRS.iter().enumerate().map(|(i, (bit, n))| Item::new(i + 1, *n, "").checked(a & bit != 0)).collect();
+                let items = ATTRS[..SWITCHABLE].iter().enumerate().map(|(i, (bit, de, en))| Item::new(i + 1, t(de, en), "").checked(a & bit != 0)).collect();
                 let Some(pick) = self.popup(items, anchor) else { return };
                 let bit = ATTRS[pick - 1].0;
                 let new = if a ^ bit == 0 { 0x80 } else { a ^ bit }; // 0x80 = FILE_ATTRIBUTE_NORMAL
                 if actions::set_attributes(&path, new) {
-                    self.info_changed(format!("Attribute: {}", attr_text(a ^ bit)));
+                    self.info_changed(tr!("Attribute: {}", "Attributes: {}", attr_text(a ^ bit)));
                 } else {
-                    self.toast_error("Attribut ließ sich nicht ändern (keine Berechtigung?)");
+                    self.toast_error(t("Attribut ließ sich nicht ändern (keine Berechtigung?)", "The attribute could not be changed (no permission?)"));
                 }
             }
             InfoAct::Convert => {
@@ -106,7 +116,7 @@ impl App {
                 let Some(pick) = self.popup(items, anchor) else { return };
                 let (name, ext) = imgedit::FORMATS[pick - 1];
                 let dst = imgedit::sibling(&path, name, ext);
-                self.info_write(&path, imgedit::encode(&path, ext, &Edit::default()), Some(dst), format!("Als {name} gespeichert"));
+                self.info_write(&path, imgedit::encode(&path, ext, &Edit::default()), Some(dst), tr!("Als {name} gespeichert", "Saved as {name}"));
             }
             InfoAct::Depth => {
                 let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -114,7 +124,7 @@ impl App {
                 let items = list.iter().enumerate().map(|(i, d)| Item::new(i + 1, d.label(), "")).collect();
                 let Some(pick) = self.popup(items, anchor) else { return };
                 let depth: Depth = list[pick - 1];
-                self.info_image(&path, "Farbtiefe ändern", &Edit { depth: Some(depth), ..Default::default() }, format!("Farbtiefe: {}", depth.label()));
+                self.info_image(&path, t("Farbtiefe ändern", "Change color depth"), &Edit { depth: Some(depth), ..Default::default() }, tr!("Farbtiefe: {}", "Color depth: {}", depth.label()));
             }
             _ => {}
         }
@@ -138,67 +148,67 @@ impl App {
                     return;
                 }
                 if text.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
-                    self.toast_error("Ein Dateiname darf \\ / : * ? \" < > | nicht enthalten.");
+                    self.toast_error(t("Ein Dateiname darf \\ / : * ? \" < > | nicht enthalten.", "A file name must not contain \\ / : * ? \" < > |."));
                     return;
                 }
                 let dst = path.with_file_name(text);
                 if dst.exists() && !shell::same_file(&dst, &path) {
-                    self.toast_error(format!("„{text}“ gibt es in diesem Ordner schon."));
+                    self.toast_error(tr!("„{text}“ gibt es in diesem Ordner schon.", "“{text}” already exists in this folder."));
                     return;
                 }
                 self.close_previews();
                 match std::fs::rename(&path, &dst) {
-                    Ok(()) => self.show_changed(&path, dst, format!("Umbenannt in „{text}“")),
-                    Err(e) => self.toast_error(format!("Umbenennen fehlgeschlagen: {e}")),
+                    Ok(()) => self.show_changed(&path, dst, tr!("Umbenannt in „{text}“", "Renamed to “{text}”")),
+                    Err(e) => self.toast_error(tr!("Umbenennen fehlgeschlagen: {e}", "Renaming failed: {e}")),
                 }
             }
             InfoAct::Created => {
                 let Some(t) = features::parse_local(text) else {
-                    self.toast_error("Datum bitte als TT.MM.JJJJ hh:mm eingeben.");
+                    self.toast_error(t("Datum bitte als TT.MM.JJJJ hh:mm eingeben.", "Please enter the date as DD.MM.YYYY hh:mm."));
                     return;
                 };
                 let res = std::fs::File::options().write(true).open(&path).and_then(|f| f.set_times(std::fs::FileTimes::new().set_created(t)));
                 match res {
-                    Ok(()) => self.info_changed(format!("Erstelldatum: {text}")),
-                    Err(e) => self.toast_error(format!("Erstelldatum ließ sich nicht ändern: {e}")),
+                    Ok(()) => self.info_changed(tr!("Erstelldatum: {text}", "Date created: {text}")),
+                    Err(e) => self.toast_error(tr!("Erstelldatum ließ sich nicht ändern: {e}", "The creation date could not be changed: {e}")),
                 }
             }
             InfoAct::Dpi => {
                 let Some(dpi) = text.trim_end_matches("dpi").trim().parse::<u16>().ok().filter(|d| (1..=10000).contains(d)) else {
-                    self.toast_error("Auflösung bitte als Zahl in dpi eingeben (z. B. 300).");
+                    self.toast_error(t("Auflösung bitte als Zahl in dpi eingeben (z. B. 300).", "Please enter the resolution as a number in dpi (e.g. 300)."));
                     return;
                 };
-                self.info_write(&path, imgedit::with_dpi(&path, dpi), None, format!("Auflösung: {dpi} dpi"));
+                self.info_write(&path, imgedit::with_dpi(&path, dpi), None, tr!("Auflösung: {dpi} dpi", "Resolution: {dpi} dpi"));
             }
             InfoAct::Resize => {
                 let Some(cur) = self.cur().and_then(|d| d.sizes.as_ref()).and_then(|s| s.first()).map(|s| (s.0 as u32, s.1 as u32)) else { return };
                 let Some(size) = parse_size(text, cur) else {
-                    self.toast_error("Größe bitte als „Breite × Höhe“, nur Breite oder in Prozent eingeben (z. B. 1920, 1920 × 1080, 50 %).");
+                    self.toast_error(t("Größe bitte als „Breite × Höhe“, nur Breite oder in Prozent eingeben (z. B. 1920, 1920 × 1080, 50 %).", "Please enter the size as “width × height”, width only or in percent (e.g. 1920, 1920 × 1080, 50 %)."));
                     return;
                 };
                 if size == cur {
                     return;
                 }
-                let msg = format!("Bildgröße: {} × {} px", size.0, size.1);
-                self.info_image(&path, "Bildgröße ändern", &Edit { size: Some(size), quality: Some(0.92), ..Default::default() }, msg);
+                let msg = tr!("Bildgröße: {} × {} px", "Image size: {} × {} px", size.0, size.1);
+                self.info_image(&path, t("Bildgröße ändern", "Change image size"), &Edit { size: Some(size), quality: Some(0.92), ..Default::default() }, msg);
             }
             InfoAct::Shrink => {
                 let Some(target) = parse_bytes(text) else {
-                    self.toast_error("Dateigröße bitte mit Einheit eingeben (z. B. 500 KB oder 2 MB).");
+                    self.toast_error(t("Dateigröße bitte mit Einheit eingeben (z. B. 500 KB oder 2 MB).", "Please enter the file size with a unit (e.g. 500 KB or 2 MB)."));
                     return;
                 };
                 let Some(d) = self.cur() else { return };
                 if target >= d.file_size {
-                    self.toast_error("Die Datei ist schon kleiner.");
+                    self.toast_error(t("Die Datei ist schon kleiner.", "The file is already smaller."));
                     return;
                 }
                 let Some(shown) = d.sizes.as_ref().and_then(|s| s.first()).map(|s| (s.0 as u32, s.1 as u32)).filter(|s| s.0 > 0 && s.1 > 0) else {
-                    self.toast_error("Das Bild ist noch nicht geladen.");
+                    self.toast_error(t("Das Bild ist noch nicht geladen.", "The image has not loaded yet."));
                     return;
                 };
-                let Some(replace) = actions::ask_replace(self.hwnd, "Dateigröße verkleinern") else { return };
+                let Some(replace) = actions::ask_replace(self.hwnd, t("Dateigröße verkleinern", "Reduce file size")) else { return };
                 let res = imgedit::shrink(&path, target, shown);
-                self.info_save(&path, res, replace, "kleiner", format!("Auf höchstens {} verkleinert", human_size(target)));
+                self.info_save(&path, res, replace, t("kleiner", "smaller"), tr!("Auf höchstens {} verkleinert", "Reduced to {} or less", human_size(target)));
             }
             _ => {}
         }
@@ -209,7 +219,7 @@ impl App {
         let Some(replace) = actions::ask_replace(self.hwnd, title) else { return };
         let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let res = imgedit::encode(path, &ext, edit);
-        self.info_save(path, res, replace, "bearbeitet", msg);
+        self.info_save(path, res, replace, t("bearbeitet", "edited"), msg);
     }
 
     fn info_save(&mut self, path: &Path, res: Result<Vec<u8>, String>, replace: bool, note: &str, msg: String) {
@@ -225,7 +235,7 @@ impl App {
         let bytes = match res {
             Ok(b) => b,
             Err(e) => {
-                self.toast_error(format!("Bild ließ sich nicht ändern: {e}"));
+                self.toast_error(tr!("Bild ließ sich nicht ändern: {e}", "The image could not be changed: {e}"));
                 return;
             }
         };
@@ -234,14 +244,14 @@ impl App {
         self.close_previews();
         match imgedit::save(&bytes, &target) {
             Ok(()) => self.show_changed(path, target, msg),
-            Err(e) => self.toast_error(format!("Speichern fehlgeschlagen: {e}")),
+            Err(e) => self.toast_error(tr!("Speichern fehlgeschlagen: {e}", "Saving failed: {e}")),
         }
     }
 
     /// Nur Dateisystemangaben geändert: Eigenschaften neu lesen.
     fn info_changed(&mut self, msg: String) {
         if let Some(d) = self.cur_mut() {
-            d.props = None;
+            d.props_stale = true;
             d.modified = features::file_facts(&d.path).1;
         }
         self.toast(msg);
@@ -339,6 +349,7 @@ mod tests {
     #[test]
     fn attribute_names() {
         assert_eq!(attr_text(0x21), "Schreibgeschützt, Archiv");
+        assert_eq!(attr_text(0x820), "Archiv, Komprimiert");
         assert_eq!(attr_text(0), "Keine");
     }
 }

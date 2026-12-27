@@ -2,6 +2,8 @@
 //! Aufbereitet als MHT (HTML mit eingebetteten Bildern) für die Windows-Vorschau und als Text für
 //! den Rückfall. Komprimiertes RTF (MS-OXRTFCP) wird hier entpackt, RTF in `rtf` umgesetzt.
 
+use crate::lang::t;
+use crate::tr;
 use std::fmt::Write as _;
 
 use crate::formats::human_size;
@@ -47,7 +49,7 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self.p.checked_add(n).filter(|&e| e <= self.d.len()).ok_or("TNEF-Datei ist abgeschnitten.")?;
+        let end = self.p.checked_add(n).filter(|&e| e <= self.d.len()).ok_or(t("TNEF-Datei ist abgeschnitten.", "TNEF file is truncated."))?;
         let s = &self.d[self.p..end];
         self.p = end;
         Ok(s)
@@ -131,7 +133,7 @@ fn props(d: &[u8], cp: u32) -> Result<Vec<(u16, Value<'_>)>, String> {
                 0x01..=0x04 | 0x0A | 0x0B => Value::Int(r.u32()? as u64),
                 0x05..=0x07 | 0x14 | 0x40 => Value::Int(r.u64()?),
                 0x48 => Value::Bin(r.take(16)?),
-                _ => return Err(format!("Unbekannter MAPI-Typ 0x{base:04X}.")),
+                _ => return Err(tr!("Unbekannter MAPI-Typ 0x{base:04X}.", "Unknown MAPI type 0x{base:04X}.")),
             };
             if i == 0 {
                 out.push((id, v));
@@ -178,7 +180,7 @@ pub fn decode(cp: u32, b: &[u8]) -> String {
 
 pub fn parse(d: &[u8]) -> Result<Mail, String> {
     if !is_tnef(d) {
-        return Err("Keine TNEF-Datei (winmail.dat).".into());
+        return Err(t("Keine TNEF-Datei (winmail.dat).", "Not a TNEF file (winmail.dat).").into());
     }
     let mut r = Reader { d, p: 6 };
     let mut m = Mail::default();
@@ -264,7 +266,7 @@ pub fn parse(d: &[u8]) -> Result<Mail, String> {
                 }
                 // Eingebettete Nachricht: selbst ein TNEF-Strom, öffnet in AFV als .dat.
                 if is_tnef(&a.data) && !a.name.to_ascii_lowercase().ends_with(".dat") {
-                    a.name = format!("{}.dat", if a.name.is_empty() { "Nachricht" } else { &a.name });
+                    a.name = format!("{}.dat", if a.name.is_empty() { t("Nachricht", "Message") } else { &a.name });
                 }
             }
             _ => {}
@@ -281,7 +283,7 @@ pub fn parse(d: &[u8]) -> Result<Mail, String> {
     };
     for (i, a) in m.attachments.iter_mut().enumerate() {
         if a.name.is_empty() {
-            a.name = format!("Anhang {}", i + 1);
+            a.name = tr!("Anhang {}", "Attachment {}", i + 1);
         }
     }
     Ok(m)
@@ -298,13 +300,13 @@ pub fn decompress_rtf(d: &[u8]) -> Result<Vec<u8>, String> {
     let raw = r.u32()? as usize;
     let kind = r.u32()?;
     r.u32()?;
-    let body = d.get(16..(comp + 4).min(d.len())).ok_or("RTF ist abgeschnitten.")?;
+    let body = d.get(16..(comp + 4).min(d.len())).ok_or(t("RTF ist abgeschnitten.", "RTF is truncated."))?;
     match kind {
         // „MELA“: unkomprimiert.
         0x414C_454D => return Ok(body[..raw.min(body.len())].to_vec()),
         // „LZFu“
         0x7546_5A4C => {}
-        _ => return Err("Unbekannte RTF-Kompression.".into()),
+        _ => return Err(t("Unbekannte RTF-Kompression.", "Unknown RTF compression.").into()),
     }
     let mut dict = [0u8; 4096];
     dict[..RTF_PREBUF.len()].copy_from_slice(RTF_PREBUF);
@@ -381,7 +383,7 @@ impl Mail {
     /// Kopfzeilen (Bezeichnung, Wert); `date` ist die Sendezeit in Ortszeit.
     fn header(&self, date: &str) -> Vec<(&'static str, String)> {
         let atts: Vec<String> = self.listed().map(|(_, a)| format!("{} ({})", a.name, human_size(a.data.len() as u64))).collect();
-        [("Von", self.from.clone()), ("An", self.to.clone()), ("Cc", self.cc.clone()), ("Datum", date.to_string()), ("Anhänge", atts.join(" · "))]
+        [(t("Von", "From"), self.from.clone()), (t("An", "To"), self.to.clone()), ("Cc", self.cc.clone()), (t("Datum", "Date"), date.to_string()), (t("Anhänge", "Attachments"), atts.join(" · "))]
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
             .collect()
@@ -392,7 +394,7 @@ impl Mail {
         let mut head = String::from(
             "<div style=\"font:10pt Segoe UI,Arial,sans-serif;color:#1b1b1f;background:#eef0f7;border-bottom:1px solid #c9cde0;padding:12px 16px;margin:0 0 14px 0\">",
         );
-        let subject = if self.subject.is_empty() { "(kein Betreff)" } else { &self.subject };
+        let subject = if self.subject.is_empty() { t("(kein Betreff)", "(no subject)") } else { &self.subject };
         let _ = write!(head, "<div style=\"font-size:15pt;font-weight:600;margin-bottom:8px\">{}</div><table style=\"font:10pt Segoe UI,Arial,sans-serif;border-collapse:collapse\">", esc(subject));
         for (k, v) in self.header(date) {
             let _ = write!(head, "<tr><td style=\"color:#5b6078;padding:1px 14px 1px 0;vertical-align:top\">{k}</td><td>{}</td></tr>", esc(&v));
@@ -424,7 +426,7 @@ impl Mail {
 
     /// Ganze Nachricht als Text (Rückfall ohne Windows-Vorschau).
     pub fn to_text(&self, date: &str) -> String {
-        let mut s = format!("{}\n\n", if self.subject.is_empty() { "(kein Betreff)" } else { &self.subject });
+        let mut s = format!("{}\n\n", if self.subject.is_empty() { t("(kein Betreff)", "(no subject)") } else { &self.subject });
         for (k, v) in self.header(date) {
             let _ = writeln!(s, "{k}: {v}");
         }

@@ -1,3 +1,5 @@
+# Nur mit einer Testfassung messen (AFV_STATISTIK_TESTPORT beim Bauen, siehe crates/afv-win/src/usage.rs):
+# Eine fertige Fassung meldet sich auch in Messläufen bei der Nutzungsstatistik.
 # Startzeit-Messung (in einer interaktiven Sitzung starten, das Fenster muss sichtbar sein).
 # Legt Testbilder an (falls fehlend), startet den Viewer je Datei 6-mal und schreibt
 # „erstes“ und „scharf“ in ms nach timing.txt, Median nach median.txt. Mit -Vorgaenger gilt die

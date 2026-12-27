@@ -48,14 +48,14 @@ fn run() -> Option<i32> {
     let data = payload()?;
     let silent = std::env::args_os().skip(1).any(|a| a.eq_ignore_ascii_case("/S") || a == "--still");
     if silent {
-        return Some(if install(&data, false).is_ok() { 0 } else { 1 });
+        return Some(if install(&data).is_ok() { 0 } else { 1 });
     }
     Some(match wizard(&data) {
         Ok(true) => 0,
         Ok(false) => 1,
         // Ohne Aufgabendialog: still installieren und das Ergebnis in einem einfachen Fenster melden.
         Err(_) => {
-            let r = install(&data, false);
+            let r = install(&data);
             let text = HSTRING::from(match &r {
                 Ok(()) => format!("{PRODUCT_NAME} {VERSION} ist installiert."),
                 Err(e) => format!("{PRODUCT_NAME}: {e}"),
@@ -87,9 +87,8 @@ fn payload() -> Option<Vec<u8>> {
     Some(data)
 }
 
-/// Paket entpacken und daraus installieren; der Temp-Ordner wird danach gelöscht. `hint`: Die letzte
-/// Seite des Assistenten zeigt den Hinweis zur Nutzungsstatistik (dann zeigt ihn das Programm nicht).
-fn install(data: &[u8], hint: bool) -> Result<(), String> {
+/// Paket entpacken und daraus installieren; der Temp-Ordner wird danach gelöscht.
+fn install(data: &[u8]) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("{}-setup-{}", afv_core::product_file!(), std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let res = (|| {
@@ -98,12 +97,7 @@ fn install(data: &[u8], hint: bool) -> Result<(), String> {
         std::fs::write(&zip, data).map_err(|e| e.to_string())?;
         let files = afv_core::archive::extract_all(&zip, &dir.join("neu"))?;
         let exe = files.iter().find(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(EXE_NAME))).ok_or("Programm fehlt im Paket")?;
-        let mut c = std::process::Command::new(exe);
-        c.args(["--install", "--still"]);
-        if hint {
-            c.arg("--statistik-hinweis");
-        }
-        let ok = c.status().map_err(|e| e.to_string())?.success();
+        let ok = std::process::Command::new(exe).args(["--install", "--still"]).status().map_err(|e| e.to_string())?.success();
         if ok { Ok(()) } else { Err(afv_core::take_setup_error().unwrap_or_else(|| "Installation fehlgeschlagen".into())) }
     })();
     let _ = std::fs::remove_dir_all(&dir);
@@ -124,7 +118,7 @@ struct Texts {
     busy: &'static str,
     wait: &'static str,
     done: &'static str,
-    done_text: &'static str,
+    done_text: String,
     start: &'static str,
     finish: &'static str,
     failed: &'static str,
@@ -151,11 +145,7 @@ fn texts(dir: &Path, update: bool) -> Texts {
             done_text: "Du findest das Programm im Startmenü und im Rechtsklick-Menü jeder Datei. \
                         Als Standard-App für Bilder, PDF und mehr legst Du es im Startfenster fest.\n\n\
                         An die Taskleiste anheften: nach dem Start mit der rechten Maustaste auf das Symbol \
-                        in der Taskleiste klicken und „An Taskleiste anheften“ wählen.\n\n\
-                        AllFileViewer sendet beim Start und danach höchstens alle drei Stunden, solange es läuft, \
-                        eine Nutzungsstatistik (Programmversion, Art der \
-                        Installation, Datum, gerundete Laufzeit und eine zufällige Kennung, keine Dateinamen oder \
-                        Inhalte). Du kannst jederzeit mit allfileviewer.exe --statistik-aus widersprechen. Mehr dazu in der Hilfe unter „Über“.",
+                        in der Taskleiste klicken und „An Taskleiste anheften“ wählen.".into(),
             start: concat!(afv_core::product_name!(), " jetzt starten"),
             finish: "Fertig",
             failed: "Die Installation hat nicht geklappt",
@@ -173,17 +163,13 @@ fn texts(dir: &Path, update: bool) -> Texts {
             install: "Install",
             license_show: "Show license (MIT)",
             license_hide: "Hide license",
-            busy: concat!("Installing ", afv_core::product_name!(), " …"),
+            busy: concat!("Installing ", afv_core::product_name!(), "…"),
             wait: "One moment please.",
             done: concat!(afv_core::product_name!(), " is installed"),
             done_text: "You find it in the Start menu and in the right-click menu of every file. \
                         Make it the default app for images, PDF and more from its start window.\n\n\
                         To pin it to the taskbar: after starting it, right-click its taskbar icon and choose \
-                        \"Pin to taskbar\".\n\n\
-                        At startup and then at most every three hours while it is running, AllFileViewer sends usage \
-                        statistics (program version, installation type, \
-                        date, rounded run time and a random ID, no file names or contents). You can object at any time with \
-                        allfileviewer.exe --statistik-aus. More in the help under “Über”.",
+                        \"Pin to taskbar\".".into(),
             start: concat!("Start ", afv_core::product_name!(), " now"),
             finish: "Done",
             failed: "The installation did not work",
@@ -276,7 +262,7 @@ impl Wizard {
         match res {
             Ok(()) => self.page(
                 self.t.done,
-                self.t.done_text,
+                &self.t.done_text,
                 &[(ID_DONE, self.t.finish)],
                 TDF_VERIFICATION_FLAG_CHECKED | TDF_ALLOW_DIALOG_CANCELLATION,
                 Default::default(),
@@ -340,7 +326,7 @@ unsafe extern "system" fn callback(hwnd: HWND, msg: u32, wp: WPARAM, _lp: LPARAM
         }
         let (data, result) = (w.data.clone(), w.result.clone());
         std::thread::spawn(move || {
-            let r = install(&data, true);
+            let r = install(&data);
             if let Ok(mut g) = result.lock() {
                 *g = Some(r);
             }

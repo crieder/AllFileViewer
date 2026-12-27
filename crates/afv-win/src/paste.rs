@@ -2,6 +2,8 @@
 //! oder Text wird als Datei in einen Temp-Ordner dieser Sitzung geschrieben und dort geöffnet, damit
 //! Speichern, Verschieben, Ziehen und Kopieren wie bei jeder Datei gehen. Beim Beenden gelöscht.
 
+use afv_core::lang::t;
+use afv_core::tr;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -19,6 +21,7 @@ use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows::core::w;
 
 fn temp_root() -> PathBuf {
+    // Fester Name: nach einem Wechsel der Sprache muss das Aufräumen denselben Ordner finden.
     std::env::temp_dir().join(format!("{}-zwischenablage-{}", afv_core::product_file!(), std::process::id()))
 }
 
@@ -62,7 +65,7 @@ pub fn available() -> bool {
 /// Inhalt der Zwischenablage als Datei: vorhandene Datei oder neu geschriebene Temp-Datei.
 pub fn take() -> Result<PathBuf, String> {
     unsafe {
-        OpenClipboard(None).map_err(|_| "Die Zwischenablage ist gerade belegt.".to_string())?;
+        OpenClipboard(None).map_err(|_| t("Die Zwischenablage ist gerade belegt.", "The clipboard is in use at the moment.").to_string())?;
         let r = read();
         let _ = CloseClipboard();
         let (ext, data) = match r? {
@@ -75,7 +78,7 @@ pub fn take() -> Result<PathBuf, String> {
         let dir = temp_root();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let n = N.fetch_add(1, Ordering::Relaxed) + 1;
-        let name = if n == 1 { format!("Zwischenablage.{ext}") } else { format!("Zwischenablage {n}.{ext}") };
+        let name = if n == 1 { tr!("Zwischenablage.{ext}", "Clipboard.{ext}") } else { tr!("Zwischenablage {n}.{ext}", "Clipboard {n}.{ext}") };
         let p = dir.join(name);
         std::fs::write(&p, data).map_err(|e| e.to_string())?;
         Ok(p)
@@ -108,7 +111,7 @@ unsafe fn read() -> Result<Content, String> {
         if let Some(dib) = global_bytes(CF_DIB.0 as u32) {
             return Ok(Content::Bytes("bmp", dib));
         }
-        Err("In der Zwischenablage liegt nichts, was AllFileViewer anzeigen kann.".into())
+        Err(t("In der Zwischenablage liegt nichts, was AllFileViewer anzeigen kann.", "The clipboard contains nothing AllFileViewer can display.").into())
     }
 }
 
@@ -130,7 +133,7 @@ unsafe fn global_bytes(format: u32) -> Option<Vec<u8>> {
 fn dib_to_png(dib: &[u8]) -> Result<Vec<u8>, String> {
     let err = crate::icons::err;
     if dib.len() < 40 {
-        return Err("Bild in der Zwischenablage unvollständig".into());
+        return Err(t("Bild in der Zwischenablage unvollständig", "Incomplete image in the clipboard").into());
     }
     let u32_at = |o: usize| u32::from_le_bytes([dib[o], dib[o + 1], dib[o + 2], dib[o + 3]]);
     let (hdr, bits, compression, used) = (u32_at(0), u16::from_le_bytes([dib[14], dib[15]]), u32_at(16), u32_at(32));

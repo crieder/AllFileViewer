@@ -3,6 +3,8 @@
 //! Ergebnis: je Ecke Position und Flächennormale (6 × f32), auf eine Einheitskugel um den
 //! Ursprung normiert, damit die Ansicht ohne weitere Angaben passt.
 
+use crate::lang::t;
+use crate::tr;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
@@ -36,9 +38,9 @@ pub fn load_tris(path: &Path) -> Result<Vec<Tri>, String> {
         #[cfg(feature = "ifc")]
         "ifc" => crate::mesh_ifc::load(path),
         #[cfg(not(feature = "step"))]
-        "stp" | "step" => Err("Dieses Format liest das Hilfsprogramm afv-cad".into()),
+        "stp" | "step" => Err(t("Dieses Format liest das Hilfsprogramm afv-cad", "This format is read by the helper program afv-cad").into()),
         #[cfg(not(feature = "ifc"))]
-        "ifc" => Err("Dieses Format liest das Hilfsprogramm afv-cad".into()),
+        "ifc" => Err(t("Dieses Format liest das Hilfsprogramm afv-cad", "This format is read by the helper program afv-cad").into()),
         _ => parse_stl(&std::fs::read(path).map_err(|e| e.to_string())?),
     }
 }
@@ -51,7 +53,7 @@ pub fn needs_helper(path: &Path) -> bool {
 /// Ausgabe von afv-cad (je Dreieck 9 × f32, little endian) als fertiges Modell.
 pub fn read_tris(data: &[u8]) -> Result<Mesh, String> {
     if data.is_empty() || data.len() % 36 != 0 || data.len() / 36 > MAX_TRIS {
-        return Err("Ausgabe des Hilfsprogramms unbrauchbar".into());
+        return Err(t("Ausgabe des Hilfsprogramms unbrauchbar", "Unusable output of the helper program").into());
     }
     let f = |i: usize| f32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
     let tris = data.chunks_exact(36).enumerate().map(|(k, _)| {
@@ -64,7 +66,7 @@ pub fn read_tris(data: &[u8]) -> Result<Mesh, String> {
 /// OBJ über tobj, in Dreiecke zerlegt; Materialien und Texturen bleiben außen vor.
 fn load_obj(path: &Path) -> Result<Vec<Tri>, String> {
     let opt = tobj::LoadOptions { triangulate: true, ignore_points: true, ignore_lines: true, ..Default::default() };
-    let (models, _) = tobj::load_obj(path, &opt).map_err(|e| format!("OBJ nicht lesbar: {e}"))?;
+    let (models, _) = tobj::load_obj(path, &opt).map_err(|e| tr!("OBJ nicht lesbar: {e}", "OBJ not readable: {e}"))?;
     let mut tris = Vec::new();
     for m in &models {
         let p = &m.mesh.positions;
@@ -75,7 +77,7 @@ fn load_obj(path: &Path) -> Result<Vec<Tri>, String> {
         };
         for f in m.mesh.indices.chunks_exact(3) {
             if tris.len() >= MAX_TRIS {
-                return Err("Modell zu groß".into());
+                return Err(crate::lang::t("Modell zu groß", "Model too large").into());
             }
             if let (Some(a), Some(b), Some(c)) = (at(f[0]), at(f[1]), at(f[2])) {
                 tris.push([a, b, c]);
@@ -91,7 +93,7 @@ pub fn parse_stl(data: &[u8]) -> Result<Vec<Tri>, String> {
         let n = u32::from_le_bytes([data[80], data[81], data[82], data[83]]) as usize;
         if data.len() == 84 + n * 50 {
             if n > MAX_TRIS {
-                return Err("Modell zu groß".into());
+                return Err(crate::lang::t("Modell zu groß", "Model too large").into());
             }
             let f = |o: usize| f32::from_le_bytes([data[o], data[o + 1], data[o + 2], data[o + 3]]);
             return Ok((0..n)
@@ -105,7 +107,7 @@ pub fn parse_stl(data: &[u8]) -> Result<Vec<Tri>, String> {
     }
     let text = String::from_utf8_lossy(data);
     if !text.trim_start().starts_with("solid") {
-        return Err("Keine gültige STL-Datei".into());
+        return Err(t("Keine gültige STL-Datei", "Not a valid STL file").into());
     }
     let mut tris = Vec::new();
     let mut cur: Vec<[f32; 3]> = Vec::with_capacity(3);
@@ -122,11 +124,11 @@ pub fn parse_stl(data: &[u8]) -> Result<Vec<Tri>, String> {
             tris.push([cur[0], cur[1], cur[2]]);
             cur.clear();
             if tris.len() > MAX_TRIS {
-                return Err("Modell zu groß".into());
+                return Err(crate::lang::t("Modell zu groß", "Model too large").into());
             }
         }
     }
-    if tris.is_empty() { Err("STL ohne Dreiecke".into()) } else { Ok(tris) }
+    if tris.is_empty() { Err(t("STL ohne Dreiecke", "STL without triangles").into()) } else { Ok(tris) }
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +233,7 @@ fn parse_model(xml: &str, this: &str) -> Result<ModelFile, String> {
 
 fn load_3mf(path: &Path) -> Result<Vec<Tri>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("Kein lesbares 3MF: {e}"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| tr!("Kein lesbares 3MF: {e}", "Not a readable 3MF: {e}"))?;
     let mut files: HashMap<String, ModelFile> = HashMap::new();
     let mut root = None;
     for i in 0..zip.len() {
@@ -248,23 +250,23 @@ fn load_3mf(path: &Path) -> Result<Vec<Tri>, String> {
         }
         files.insert(name, m);
     }
-    let root = root.ok_or("3MF ohne Modell")?;
+    let root = root.ok_or(t("3MF ohne Modell", "3MF without a model"))?;
     let mut out = Vec::new();
     for (obj, m) in &files[&root].build {
         collect(&files, &root, obj, m, &mut out, 0)?;
     }
-    if out.is_empty() { Err("3MF ohne Dreiecke".into()) } else { Ok(out) }
+    if out.is_empty() { Err(t("3MF ohne Dreiecke", "3MF without triangles").into()) } else { Ok(out) }
 }
 
 fn collect(files: &HashMap<String, ModelFile>, file: &str, obj: &str, m: &Affine, out: &mut Vec<Tri>, depth: u32) -> Result<(), String> {
     if depth > 16 {
-        return Err("3MF: Komponenten zu tief verschachtelt".into());
+        return Err(t("3MF: Komponenten zu tief verschachtelt", "3MF: components nested too deeply").into());
     }
     let Some(o) = files.get(file).and_then(|f| f.objects.get(obj)) else { return Ok(()) };
     match o {
         Object::Mesh(tris) => {
             if out.len() + tris.len() > MAX_TRIS {
-                return Err("Modell zu groß".into());
+                return Err(crate::lang::t("Modell zu groß", "Model too large").into());
             }
             out.extend(tris.iter().map(|t| [apply(m, t[0]), apply(m, t[1]), apply(m, t[2])]));
         }
@@ -292,7 +294,7 @@ fn build(tris: Vec<Tri>) -> Result<Mesh, String> {
     let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0];
     let radius = (size[0] * size[0] + size[1] * size[1] + size[2] * size[2]).sqrt() / 2.0;
     if !radius.is_finite() || radius <= 0.0 {
-        return Err("Modell ohne Ausdehnung".into());
+        return Err(t("Modell ohne Ausdehnung", "Model without extent").into());
     }
     let mut verts = Vec::with_capacity(tris.len() * 18);
     for t in &tris {

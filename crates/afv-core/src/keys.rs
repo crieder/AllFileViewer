@@ -1,91 +1,132 @@
 //! Tastenkürzel: die Karten der Hilfe (F1) und die Kürzel des Kontextmenüs an einer Stelle; ein Test
 //! prüft, dass jedes Kürzel des Menüs auch in der Hilfe steht.
 
-/// Eine Zeile: Alternativen (je eine Kombination aus Kappen), Beschreibung, neu in dieser Version.
-pub type Row = (&'static [&'static [&'static str]], &'static str, bool);
+/// Eine Zeile: Alternativen (je eine Kombination aus Kappen), Beschreibung deutsch und englisch, neu in
+/// dieser Version. Kappen stehen deutsch in der Tabelle, `cap` übersetzt sie beim Zeichnen.
+pub type Row = (&'static [&'static [&'static str]], &'static str, &'static str, bool);
 
 pub struct Group {
     pub color: u32,
-    pub title: &'static str,
+    /// Deutsch, englisch.
+    pub title: (&'static str, &'static str),
     pub rows: &'static [Row],
+}
+
+/// Englische Beschriftung der Kappen.
+const CAPS: &[(&str, &str)] = &[
+    ("Strg", "Ctrl"),
+    ("Umschalt", "Shift"),
+    ("Entf", "Del"),
+    ("Leertaste", "Space"),
+    ("Pos1", "Home"),
+    ("Ende", "End"),
+    ("Bild ↑", "Page ↑"),
+    ("Bild ↓", "Page ↓"),
+    ("Mausrad", "Wheel"),
+    ("Mittlere Taste ziehen", "Drag middle button"),
+    ("Doppelklick", "Double-click"),
+    ("Dreifachklick", "Triple-click"),
+    ("Rechtsklick", "Right-click"),
+    ("Klick", "Click"),
+    ("Ziehen", "Drag"),
+    ("Titelleistensymbol ziehen", "Drag title bar icon"),
+    ("Wischen", "Swipe"),
+    ("Zwei Finger", "Two fingers"),
+    ("Spreizen", "Pinch"),
+];
+
+fn cap_en(k: &'static str) -> &'static str {
+    CAPS.iter().find(|c| c.0 == k).map_or(k, |c| c.1)
+}
+
+/// Beschriftung einer Tastenkappe in der gewählten Sprache.
+pub fn cap(k: &'static str) -> &'static str {
+    if crate::lang::english() { cap_en(k) } else { k }
+}
+
+/// Kürzel (`Strg+Umschalt+T`) in der gewählten Sprache.
+pub fn label(k: &'static str) -> String {
+    if k == "+" { k.into() } else { k.split('+').map(cap).collect::<Vec<_>>().join("+") }
 }
 
 pub const KEYS: &[Group] = &[
     Group {
         color: 0x22c3e6,
-        title: "Blättern",
+        title: ("Blättern", "Browse"),
         rows: &[
-            (&[&["←"], &["→"]], "Vorige / nächste Datei", false),
-            (&[&["Bild ↑"], &["Bild ↓"]], "In der Datei blättern", false),
-            (&[&["Leertaste"]], "Weiterblättern, am Ende nächste Datei", false),
-            (&[&["Pos1"], &["Ende"]], "Anfang / Ende der Datei", false),
-            (&[&["Strg", "L"]], "Zur letzten Stelle der vorigen Sitzung", false),
+            (&[&["←"], &["→"]], "Vorige / nächste Datei", "Previous / next file", false),
+            (&[&["Bild ↑"], &["Bild ↓"]], "In der Datei blättern", "Scroll within the file", false),
+            (&[&["Leertaste"]], "Weiterblättern, am Ende nächste Datei", "Scroll on, next file at the end", false),
+            (&[&["Pos1"], &["Ende"]], "Anfang / Ende der Datei", "Start / end of the file", false),
+            (&[&["Strg", "L"]], "Zur letzten Stelle der vorigen Sitzung", "To the last position of the previous session", false),
         ],
     },
     Group {
         color: 0xffd23f,
-        title: "Zoom und Ansicht",
+        title: ("Zoom und Ansicht", "Zoom and view"),
         rows: &[
-            (&[&["+"], &["−"]], "Zoomen", false),
-            (&[&["Strg", "0"]], "Einpassen", false),
-            (&[&["Strg", "1"]], "100 %", false),
-            (&[&["Strg", "2"]], "Breite", false),
-            (&[&["F11"]], "Vollbild", false),
-            (&[&["I"]], "Dateiinformationen", true),
-            (&[&["N"]], "Navigationszeile ein/aus", true),
-            (&[&["F"]], "Filmstreifen", false),
-            (&[&["G"]], "Code gliedern ein/aus (JSON, XML)", true),
-            (&[&["R"]], "Rechts drehen", false),
-            (&[&["L"], &["Umschalt", "R"]], "Links drehen", true),
+            (&[&["+"], &["−"]], "Zoomen", "Zoom", false),
+            (&[&["Strg", "0"]], "Einpassen", "Fit", false),
+            (&[&["Strg", "1"]], "100 %", "100 %", false),
+            (&[&["Strg", "2"]], "Breite", "Width", false),
+            (&[&["F11"]], "Vollbild", "Full screen", false),
+            (&[&["I"]], "Dateiinformationen", "File information", false),
+            (&[&["N"]], "Navigationszeile ein/aus", "Navigation bar on/off", false),
+            (&[&["F"]], "Filmstreifen", "Filmstrip", false),
+            (&[&["G"]], "Code gliedern ein/aus (JSON, XML)", "Structure code on/off (JSON, XML)", false),
+            (&[&["R"]], "Rechts drehen", "Rotate right", false),
+            (&[&["L"], &["Umschalt", "R"]], "Links drehen", "Rotate left", false),
         ],
     },
     Group {
         color: 0xff9a3c,
-        title: "Mehrfachansicht",
+        title: ("Rasteransicht", "Grid view"),
         rows: &[
-            (&[&["2"], &["3"]], "Zwei oder drei Seiten nebeneinander", false),
-            (&[&["4"], &["6"]], "2 × 2 oder 3 × 2", false),
-            (&[&["8"], &["9"]], "4 × 2 oder 3 × 3", false),
-            (&[&["1"], &["Esc"]], "Zurück zu einer Seite", false),
+            (&[&["2"], &["3"]], "Zwei oder drei Seiten nebeneinander", "Two or three pages side by side", false),
+            (&[&["4"], &["6"]], "2 × 2 oder 3 × 2", "2 × 2 or 3 × 2", false),
+            (&[&["8"], &["9"]], "4 × 2 oder 3 × 3", "4 × 2 or 3 × 3", false),
+            (&[&["1"], &["Esc"]], "Zurück zu einer Seite", "Back to a single page", false),
         ],
     },
     Group {
         color: 0x3ddc84,
-        title: "Markieren und Kopieren",
+        title: ("Markieren und Kopieren", "Select and copy"),
         rows: &[
-            (&[&["Strg", "C"]], "Markierung kopieren, sonst Bild oder Seite", false),
-            (&[&["Strg", "A"]], "Alles markieren", false),
-            (&[&["Strg", "Umschalt", "C"]], "Dateipfad kopieren", false),
-            (&[&["Strg", "Umschalt", "T"]], "Text erkennen und kopieren", true),
-            (&[&["Strg", "F"], &["F3"]], "Suchen / nächster Treffer", false),
-            (&[&["Esc"]], "Markierung aufheben", false),
+            (&[&["Strg", "C"]], "Markierung kopieren, sonst Bild oder Seite", "Copy the selection, otherwise image or page", false),
+            (&[&["Strg", "A"]], "Alles markieren", "Select all", false),
+            (&[&["Strg", "Umschalt", "C"]], "Dateipfad kopieren", "Copy file path", false),
+            (&[&["Strg", "Umschalt", "T"]], "Text erkennen und kopieren", "Recognize and copy text", false),
+            (&[&["Strg", "F"], &["F3"]], "Suchen / nächster Treffer", "Find / next match", false),
+            (&[&["Esc"]], "Markierung aufheben", "Clear the selection", false),
         ],
     },
     Group {
         color: 0xf266c8,
-        title: "Datei und Weitergeben",
+        title: ("Datei und Weitergeben", "File and sharing"),
         rows: &[
-            (&[&["Enter"]], "Im Standardprogramm öffnen", false),
-            (&[&["Umschalt", "Enter"]], "Öffnen in anderer App", false),
-            (&[&["Alt", "Enter"]], "Eigenschaften", false),
-            (&[&["E"]], "Im Explorer anzeigen", false),
-            (&[&["Entf"]], "Löschen (in den Papierkorb)", false),
-            (&[&["Umschalt", "1 … 9"]], "Zielordner für die Ziffer festlegen", false),
-            (&[&["Alt", "1 … 9"]], "In den Zielordner verschieben", false),
-            (&[&["Strg", "V"]], "Aus Zwischenablage öffnen", false),
-            (&[&["Strg", "S"]], "winmail.dat: alle Anhänge speichern", false),
+            (&[&["Enter"]], "Im Standardprogramm öffnen", "Open in default app", false),
+            (&[&["Umschalt", "Enter"]], "Öffnen in anderer App", "Open in another app", false),
+            (&[&["Alt", "Enter"]], "Eigenschaften", "Properties", false),
+            (&[&["E"]], "Im Explorer anzeigen", "Show in Explorer", false),
+            (&[&["Entf"]], "Löschen (in den Papierkorb)", "Delete (to the Recycle Bin)", false),
+            (&[&["Umschalt", "1 … 9"]], "Zielordner für die Ziffer festlegen", "Set the target folder for the digit", false),
+            (&[&["Alt", "1 … 9"]], "In den Zielordner verschieben", "Move to the target folder", false),
+            (&[&["Strg", "V"]], "Aus Zwischenablage öffnen", "Open from clipboard", false),
+            (&[&["Strg", "S"]], "winmail.dat: alle Anhänge speichern", "winmail.dat: save all attachments", false),
         ],
     },
     Group {
         color: 0x9a86ff,
-        title: "Fenster, Hilfe, Updates",
+        title: ("Fenster, Hilfe, Updates", "Window, help, updates"),
         rows: &[
-            (&[&["Strg", "N"]], "Neues Fenster", true),
-            (&[&["Strg", "O"]], "Datei öffnen", false),
-            (&[&["Strg", "D"]], "Als Standard-App festlegen", false),
-            (&[&["F1"]], "Hilfe ein- und ausblenden", false),
-            (&[&["Strg", "U"]], "Nach Updates suchen", false),
-            (&[&["Esc"]], "Zweimal: beenden (die Stelle wird gespeichert)", false),
+            (&[&["Strg", "N"]], "Neues Fenster", "New window", false),
+            (&[&["Strg", "O"]], "Datei öffnen", "Open file", false),
+            (&[&["Strg", "D"]], "Als Standard-App festlegen", "Set as default app", false),
+            (&[&["F1"]], "Hilfe ein- und ausblenden", "Show or hide the help", false),
+            (&[&["Strg", "Tab"]], "In der Hilfe: Reiter wechseln", "In the help: switch tabs", false),
+            (&[&["Tab"], &["Enter"]], "Im Startfenster: Knopf wählen, auslösen", "In the start window: select, press button", false),
+            (&[&["Strg", "U"]], "Nach Updates suchen", "Check for updates", false),
+            (&[&["Esc"]], "Zweimal: beenden (die Stelle wird gespeichert)", "Twice: exit (the position is saved)", false),
         ],
     },
 ];
@@ -93,43 +134,44 @@ pub const KEYS: &[Group] = &[
 pub const MOUSE: &[Group] = &[
     Group {
         color: 0x22c3e6,
-        title: "Maus",
+        title: ("Maus", "Mouse"),
         rows: &[
-            (&[&["Mausrad"]], "In der Datei blättern", false),
-            (&[&["Strg", "Mausrad"]], "Zoomen", false),
-            (&[&["Mittlere Taste ziehen"]], "Verschieben", false),
-            (&[&["Doppelklick"]], "Im Standardprogramm öffnen", false),
-            (&[&["Rechtsklick"]], "Menü", false),
-            (&[&["Alt", "Ziehen"]], "Datei hinausziehen (Explorer, Mail, Upload)", false),
-            (&[&["Titelleistensymbol ziehen"]], "Datei hinausziehen", false),
+            (&[&["Mausrad"]], "In der Datei blättern", "Scroll within the file", false),
+            (&[&["Strg", "Mausrad"]], "Zoomen", "Zoom", false),
+            (&[&["Mittlere Taste ziehen"]], "Verschieben", "Pan", false),
+            (&[&["Doppelklick"]], "Im Standardprogramm öffnen", "Open in default app", false),
+            (&[&["Rechtsklick"]], "Menü", "Menu", false),
+            (&[&["Alt", "Ziehen"]], "Datei hinausziehen (Explorer, Mail, Upload)", "Drag the file out (Explorer, mail, upload)", false),
+            (&[&["Titelleistensymbol ziehen"]], "Datei hinausziehen", "Drag the file out", false),
         ],
     },
     Group {
         color: 0xffd23f,
-        title: "Touchpad und Touch",
+        title: ("Touchpad und Touch", "Touchpad and touch"),
         rows: &[
-            (&[&["Wischen"]], "Vorige / nächste Datei", false),
-            (&[&["Zwei Finger"]], "In der Datei blättern", false),
-            (&[&["Spreizen"]], "Zoomen", false),
+            (&[&["Wischen"]], "Vorige / nächste Datei", "Previous / next file", false),
+            (&[&["Zwei Finger"]], "In der Datei blättern", "Scroll within the file", false),
+            (&[&["Spreizen"]], "Zoomen", "Zoom", false),
         ],
     },
     Group {
         color: 0xff9a3c,
-        title: "3D-Modelle",
+        title: ("3D-Modelle", "3D models"),
         rows: &[
-            (&[&["Ziehen"]], "Drehen und kippen", false),
-            (&[&["Mausrad"]], "Zoomen", false),
-            (&[&["Doppelklick"]], "Im Standardprogramm öffnen", false),
+            (&[&["Ziehen"]], "Drehen und kippen", "Rotate and tilt", false),
+            (&[&["Mausrad"]], "Zoomen", "Zoom", false),
+            (&[&["Doppelklick"]], "Im Standardprogramm öffnen", "Open in default app", false),
         ],
     },
     Group {
         color: 0x3ddc84,
-        title: "Markieren",
+        title: ("Markieren", "Select"),
         rows: &[
-            (&[&["Ziehen"]], "Text markieren, in Bildern einen Rahmen", false),
-            (&[&["Doppelklick"]], "Wort markieren", false),
-            (&[&["Dreifachklick"]], "Zeile markieren", false),
-            (&[&["Umschalt", "Klick"]], "Markierung erweitern", false),
+            (&[&["Ziehen"]], "Text markieren, in Bildern einen Rahmen", "Select text, in images draw a frame", false),
+            (&[&["Doppelklick"]], "Wort markieren", "Select a word", false),
+            (&[&["Dreifachklick"]], "Absatz markieren", "Select a paragraph", true),
+            (&[&["Strg", "Ziehen"]], "Rahmen auch über Text", "Draw a frame over text", true),
+            (&[&["Umschalt", "Klick"]], "Markierung erweitern", "Extend the selection", false),
         ],
     },
 ];
@@ -200,6 +242,15 @@ pub const MENU: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Jede Kappe mit einem deutschen Wort hat eine englische Beschriftung.
+    #[test]
+    fn caps_translated() {
+        for k in KEYS.iter().chain(MOUSE).flat_map(|g| g.rows).flat_map(|r| r.0).flat_map(|c| c.iter()) {
+            let same = k.chars().filter(|c| c.is_alphabetic()).count() < 3 || matches!(*k, "Alt" | "Esc" | "Enter" | "Tab" | "F11");
+            assert!(same || cap_en(k) != *k, "Kappe {k} ohne Englisch");
+        }
+    }
 
     #[test]
     fn menu_keys_in_help() {
