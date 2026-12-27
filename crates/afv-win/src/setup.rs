@@ -2,8 +2,9 @@
 //! Startmenü-Verknüpfung, Eintrag in „Installierte Apps“, Eintrag im Rechtsklick-Menü
 //! jeder Datei und Registrierung als Kandidat
 //! für alle Dateitypen. Je Endung gibt es eine eigene ProgID (`<Produkt>.<endung>`) mit eigenem
-//! Symbol (Endung in der Farbe der Typgruppe, siehe `icons`). UserChoice bleibt unberührt:
-//! den Standard wählt der Benutzer selbst (Windows-Dialog über Strg+D oder die Einstellungen).
+//! Symbol (Endung in der Farbe der Typgruppe, siehe `icons`). UserChoice bleibt unberührt: Strg+D
+//! trägt den Viewer nur bei Endungen ohne Wahl des Benutzers selbst ein, sonst wählt der Benutzer
+//! im Fenster von Windows. Einzige Ausnahme ist `clear_dead_end`: gelöscht wird dort, nie geschrieben.
 //!
 //! Aufrufe: `allfileviewer.exe --install [--still]` (aus einem beliebigen Ordner, kopiert sich
 //! selbst; `--still` startet danach kein Fenster), `--register` (nur Registrierung am aktuellen
@@ -18,11 +19,15 @@ use std::path::{Path, PathBuf};
 
 use afv_core::PRODUCT_NAME;
 use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile};
+use windows::Win32::Storage::FileSystem::{CommitTransaction, CreateTransaction};
 use windows::Win32::System::Registry::*;
-use windows::Win32::UI::Shell::{IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellExecuteW, ShellLink};
+use windows::Win32::UI::Shell::{
+    AL_EFFECTIVE, ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AT_FILEEXTENSION, ApplicationAssociationRegistration, AssocIsDangerous, AssocQueryStringW,
+    IApplicationAssociationRegistration, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellExecuteW, ShellLink,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{HSTRING, Interface, PCWSTR, w};
+use windows::core::{HSTRING, Interface, Owned, PCWSTR, PWSTR, w};
 
 /// ProgID-Präfix; je Endung `<Produkt>.<endung>`.
 const PROGID_PREFIX: &str = concat!(afv_core::product_name!(), ".");
@@ -42,7 +47,7 @@ const OLD_SPACE_CLASS: &str = concat!(afv_core::product_name!(), "-Leertaste");
 const ORIGINALS: &str = concat!(r"Software\", afv_core::product_name!(), r"\Vorgaenger");
 const PUBLISHER: &str = "Software.Solutions.ForYou.at";
 /// Dateien, die zur Installation gehören.
-const FILES: [&str; 5] = [afv_core::EXE_NAME, "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"];
+const FILES: [&str; 6] = [afv_core::EXE_NAME, "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "NOTICE.txt", "THIRD-PARTY-NOTICES.txt"];
 
 pub use afv_core::install_dir;
 
@@ -200,9 +205,21 @@ fn register_app(exe: &Path) -> Result<(), String> {
     let cmd = format!("\"{}\" \"%1\"", exe.display());
     let apps = format!(r"{CLASSES}\Applications\{}", afv_core::EXE_NAME);
     set_str(&format!(r"{apps}\shell\open\command"), "", &cmd)?;
+    // Name und Symbol in „Öffnen mit“; sonst nimmt Windows den Dateinamen aus seinem Zwischenspeicher.
+    set_str(&apps, "FriendlyAppName", PRODUCT_NAME)?;
+    set_str(&format!(r"{apps}\DefaultIcon"), "", &format!("\"{}\",0", exe.display()))?;
+    forget_cached_name(exe);
     set_str(&format!(r"{APP_KEY}\Capabilities"), "ApplicationName", PRODUCT_NAME)?;
     set_str(&format!(r"{APP_KEY}\Capabilities"), "ApplicationDescription", t("Schneller Datei-Viewer", "Fast file viewer"))?;
     set_str(r"Software\RegisteredApplications", PRODUCT_NAME, &format!(r"{APP_KEY}\Capabilities"))
+}
+
+/// Namen dieser Exe aus dem Zwischenspeicher von Windows löschen (kann noch „allfileviewer.exe“ sein).
+fn forget_cached_name(exe: &Path) {
+    const MUI_CACHE: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+    for v in ["FriendlyAppName", "ApplicationCompany"] {
+        delete_value(MUI_CACHE, &format!("{}.{v}", exe.display()));
+    }
 }
 
 /// Eine Endung: eigene ProgID mit Symbol und Befehl, als Kandidat eintragen.
@@ -242,9 +259,95 @@ pub fn prepare_default(ext: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Ist der Viewer Standard für die Endung (UserChoice zeigt auf eine eigene ProgID)?
+/// Ist der Viewer Standard für die Endung (Wahl des Benutzers, ohne eine der Eintrag der Endung)?
 pub fn is_default_for(ext: &str) -> bool {
-    user_choice(ext).is_some_and(|p| is_ours(ext, &p))
+    user_choice(ext).or_else(|| class_default(ext)).is_some_and(|p| is_ours(ext, &p))
+}
+
+/// Eintrag der Endung unter `Software\Classes` (gilt, solange der Benutzer nichts gewählt hat).
+fn class_default(ext: &str) -> Option<String> {
+    read_str(&format!(r"{CLASSES}\.{ext}"), "").filter(|p| !p.is_empty())
+}
+
+/// Endungen, die Windows ausführt (.exe, .bat, .reg …): dort nie selbst eintragen.
+pub fn is_dangerous(ext: &str) -> bool {
+    unsafe { AssocIsDangerous(&HSTRING::from(format!(".{ext}"))).as_bool() }
+}
+
+/// Programm (ProgID), mit dem Windows die Endung gerade öffnet.
+fn effective(ext: &str) -> Option<String> {
+    unsafe {
+        let reg: IApplicationAssociationRegistration = CoCreateInstance(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER).ok()?;
+        let p = reg.QueryCurrentDefault(&HSTRING::from(format!(".{ext}")), AT_FILEEXTENSION, AL_EFFECTIVE).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s
+    }
+}
+
+/// Strg+D bei einer Endung ohne Wahl des Benutzers: den Viewer direkt eintragen, ganz ohne Fenster.
+/// Der alte Wert wird gemerkt und beim Entfernen zurückgesetzt. false = Windows nimmt weiter ein
+/// anderes Programm (dann ist alles wie vorher) oder es gibt schon eine Wahl.
+pub fn set_class_default(ext: &str) -> bool {
+    if user_choice(ext).is_some() || is_dangerous(ext) {
+        return false;
+    }
+    if let Some(p) = effective(ext).filter(|p| !is_ours(ext, p)) {
+        let _ = set_str(ORIGINALS, ext, &p);
+    }
+    let old = value_to_keep(ext, class_default(ext));
+    let done = old.as_ref().is_none_or(|old| {
+        set_str(ORIGINALS, &format!(".{ext}"), old).is_ok() && set_str(&format!(r"{CLASSES}\.{ext}"), "", &format!("{PROGID_PREFIX}{ext}")).is_ok()
+    });
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    if done && effective(ext).is_some_and(|p| is_ours(ext, &p)) {
+        return true;
+    }
+    if old.is_some() {
+        restore_class_default(ext);
+        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    }
+    false
+}
+
+/// Alter Eintrag der Endung, der vor dem eigenen gemerkt wird (leer = es gab keinen). None = dort
+/// steht schon der Viewer: Der früher gemerkte Wert bleibt, sonst ginge er verloren.
+fn value_to_keep(ext: &str, current: Option<String>) -> Option<String> {
+    let old = current.unwrap_or_default();
+    (!is_ours(ext, &old)).then_some(old)
+}
+
+/// Eintrag der Endung zurücksetzen, wenn dort noch der Viewer steht.
+fn restore_class_default(ext: &str) {
+    let key = format!(r"{CLASSES}\.{ext}");
+    if class_default(ext).is_some_and(|p| is_ours(ext, &p)) {
+        match read_str(ORIGINALS, &format!(".{ext}")).filter(|p| !p.is_empty()) {
+            Some(old) => {
+                let _ = set_str(&key, "", &old);
+            }
+            None => delete_value(&key, ""),
+        }
+    }
+    delete_value(ORIGINALS, &format!(".{ext}"));
+}
+
+/// Zeigt Windows die Auswahl mit den Knöpfen „Immer“ und „Nur einmal“ (Windows 11 ab 22H2)? Davor
+/// gibt es ein Kästchen und „OK“.
+pub fn has_always_button() -> bool {
+    let mut buf = [0u16; 16];
+    let mut size = (buf.len() * 2) as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+            w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    r != ERROR_SUCCESS || String::from_utf16_lossy(&buf).trim_end_matches('\0').parse::<u32>().is_ok_and(|b| b >= 22621)
 }
 
 /// Gewählte App der Endung; neuere Windows-11-Versionen führen sie unter `UserChoiceLatest`.
@@ -253,6 +356,44 @@ fn user_choice(ext: &str) -> Option<String> {
     read_str(&format!(r"{base}\UserChoiceLatest\ProgId"), "ProgId")
         .or_else(|| read_str(&format!(r"{base}\UserChoiceLatest"), "ProgId"))
         .or_else(|| read_str(&format!(r"{base}\UserChoice"), "ProgId"))
+}
+
+/// Sackgasse: Die Wahl zeigt auf ein Programm mit `NoOpenWith` (z. B. das klassische notepad.exe).
+/// Windows lässt dann „Immer“ im Auswahlfenster und „Ändern …“ in den Eigenschaften weg.
+/// Liefert den Namen dieses Programms.
+pub fn dead_end(ext: &str) -> Option<String> {
+    let progid = user_choice(ext)?;
+    let class = HSTRING::from(&progid);
+    let blocked = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &class, w!("NoOpenWith"), RRF_RT_ANY, None, None, None) } == ERROR_SUCCESS;
+    blocked.then(|| {
+        let mut buf = [0u16; 260];
+        let mut len = buf.len() as u32;
+        let r = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, &class, PCWSTR::null(), Some(PWSTR(buf.as_mut_ptr())), &mut len) };
+        let name = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1).min(buf.len())]);
+        if r.is_ok() && !name.is_empty() { name } else { progid.trim_start_matches(r"Applications\").to_string() }
+    })
+}
+
+/// Aus der Sackgasse heraus: die Wahl des Benutzers für diese Endung löschen (auf seinen Klick).
+/// false = Windows lässt es nicht zu, dann ist nichts geändert; Rechte werden nie angepasst.
+pub fn clear_dead_end(ext: &str) -> bool {
+    let base = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{ext}");
+    // Als Transaktion: entweder verschwinden alle Schlüssel oder keiner (Schließen ohne Commit = zurück).
+    let deleted = unsafe {
+        CreateTransaction(std::ptr::null_mut(), std::ptr::null_mut(), 0, 0, 0, 0, PCWSTR::null()).is_ok_and(|h| {
+            let tx = Owned::new(h);
+            [r"UserChoiceLatest\ProgId", "UserChoiceLatest", "UserChoice"].iter().map(|k| format!(r"{base}\{k}")).filter(|k| key_exists(k)).all(|k| {
+                RegDeleteKeyTransactedW(HKEY_CURRENT_USER, &HSTRING::from(k), KEY_WOW64_64KEY.0, None, *tx, None) == ERROR_SUCCESS
+            }) && CommitTransaction(*tx).is_ok()
+        })
+    };
+    if !deleted {
+        return false;
+    }
+    // Von Windows zur alten Wahl angelegt; hätte sonst Vorrang vor dem Eintrag der Endung.
+    delete_value(&format!(r"{base}\OpenWithProgids"), &format!("{ext}_auto_file"));
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    user_choice(ext).is_none()
 }
 
 fn is_ours(ext: &str, progid: &str) -> bool {
@@ -298,7 +439,11 @@ fn remove_space_service() {
 
 /// Alle eigenen Einträge entfernen; Einträge anderer Programme bleiben unberührt.
 pub fn unregister() {
-    for ext in afv_core::formats::all_extensions() {
+    // Auch Endungen, die der Benutzer mit Strg+D dazugenommen hat.
+    let mut exts: std::collections::BTreeSet<String> = afv_core::formats::all_extensions().map(String::from).collect();
+    exts.extend(value_names(&format!(r"{APP_KEY}\Capabilities\FileAssociations")).iter().filter_map(|n| n.strip_prefix('.')).map(String::from));
+    for ext in &exts {
+        restore_class_default(ext);
         let owp = format!(r"{CLASSES}\.{ext}\OpenWithProgids");
         let progid = format!("{PROGID_PREFIX}{ext}");
         delete_value(&owp, &progid);
@@ -394,10 +539,10 @@ pub(crate) fn setting_dword(name: &str) -> Option<u32> {
     (r == ERROR_SUCCESS).then_some(v)
 }
 
-/// Darstellung (Menü › Einstellungen): 0 = dunkel, 1 = hell, 2 oder nichts = wie Windows (Standard).
+/// Darstellung (Menü › Einstellungen): 0 = dunkel, 1 = hell, 2 oder nichts = wie System (Standard).
 pub(crate) const THEME_SETTING: &str = "Darstellung";
 
-/// Sprache (Menü › Einstellungen): 0 = wie Windows (Standard), 1 = Deutsch, 2 = Englisch.
+/// Sprache (Menü › Einstellungen): 0 = wie System (Standard), 1 = Deutsch, 2 = Englisch.
 pub(crate) const LANG_SETTING: &str = "Sprache";
 
 /// Sprache der Oberfläche nach der Einstellung setzen.
@@ -455,6 +600,27 @@ pub(crate) fn set_setting_str(name: &str, value: &str) -> Result<(), String> {
     set_str(APP_KEY, name, value)
 }
 
+/// Namen aller Werte eines Schlüssels.
+fn value_names(path: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut key = HKEY::default();
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, KEY_READ, &mut key) != ERROR_SUCCESS {
+            return out;
+        }
+        let mut buf = [0u16; 256];
+        loop {
+            let mut len = buf.len() as u32;
+            if RegEnumValueW(key, out.len() as u32, Some(PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) != ERROR_SUCCESS {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&buf[..len as usize]));
+        }
+        let _ = RegCloseKey(key);
+    }
+    out
+}
+
 fn set_str(path: &str, name: &str, value: &str) -> Result<(), String> {
     let bytes: Vec<u8> = value.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
     set_value(path, name, REG_SZ, &bytes)
@@ -500,5 +666,21 @@ fn create_link(target: &Path, link: &Path) -> windows::core::Result<()> {
         sl.SetDescription(&HSTRING::from(t("Schneller Datei-Viewer", "Fast file viewer")))?;
         let pf: IPersistFile = sl.cast()?;
         pf.Save(&HSTRING::from(link.as_os_str()), true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_entry_is_never_kept_as_original() {
+        let keep = |v: &str| value_to_keep("md", Some(v.to_string()));
+        assert_eq!(value_to_keep("md", None).as_deref(), Some(""));
+        assert_eq!(keep("md_auto_file").as_deref(), Some("md_auto_file"));
+        assert_eq!(keep("AllFileViewer.md"), None);
+        assert_eq!(keep("allfileviewer.MD"), None);
+        assert_eq!(keep(OLD_PROGID), None);
+        assert_eq!(keep(r"Applications\allfileviewer.exe"), None);
     }
 }

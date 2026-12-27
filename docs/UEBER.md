@@ -27,9 +27,7 @@ ihre Signatur und fragt beim Beenden, ob sie installiert werden soll.
 
 Abschalten: `allfileviewer.exe --updates-aus` (wieder an: `--updates-an`).
 
-**Nutzungsstatistik.** Beim Start und danach höchstens alle drei Stunden, solange AllFileViewer läuft, sendet AllFileViewer an software.solutions.foryou.at eine zufällige Kennung dieser Installation, die nur dafür erzeugt wird, die Programmversion, die gerundete Laufzeit und die Art der Installation (Setup oder portabel); der Server vermerkt das Datum des Eingangs. Dateinamen, Dateiinhalte oder andere Inhalte werden nicht gesendet. Verantwortlich ist Software.Solutions.ForYou.at (siehe Impressum); wir verwenden die Angaben aufgrund unseres berechtigten Interesses (Art. 6 Abs. 1 lit. f DSGVO) nur, um zu wissen, wie viele Installationen es gibt und wie lange sie laufen. Server und Hoster sind in Österreich, die Daten bleiben in der EU; Einträge zu einer Kennung löschen wir spätestens 12 Monate nach der letzten Übermittlung. Bei der Deinstallation bittet AllFileViewer den Server, die Einträge zu dieser Kennung zu löschen. Die Nutzungsstatistik gehört zum Programm.
-
-Einstellungen (letzte Position, Zielordner) und die Kennung der Nutzungsstatistik liegen nur in diesem Benutzerkonto unter
+Einstellungen und Programmdaten (etwa letzte Position und Zielordner) liegen nur in diesem Benutzerkonto unter
 `HKEY_CURRENT_USER\Software\AllFileViewer` und `%LOCALAPPDATA%\AllFileViewer`. Die Deinstallation
 entfernt beides.
 
@@ -39,7 +37,7 @@ möglich.
 
 ## Lizenz und Haftung
 
-AllFileViewer ist kostenlos und steht unter der folgenden MIT-Lizenz. Gegenüber Verbrauchern bleibt die
+AllFileViewer ist kostenlos und steht unter der MIT-Lizenz. Gegenüber Verbrauchern bleibt die
 gesetzliche Haftung bei Vorsatz, grober Fahrlässigkeit und Personenschäden unberührt.
 
 {LICENSE}
@@ -79,9 +77,7 @@ exit whether to install it.
 
 Turn off: `allfileviewer.exe --updates-aus` (turn on again: `--updates-an`).
 
-**Usage statistics.** At startup and then at most every three hours while AllFileViewer is running, AllFileViewer sends a random ID for this installation, created only for this purpose, the program version, the rounded run time and the installation type (setup or portable) to software.solutions.foryou.at; the server records the date of receipt. No file names, file contents or other content are sent. The controller is Software.Solutions.ForYou.at (see legal notice); we use this data on the basis of our legitimate interest (Art. 6(1)(f) GDPR) only to know how many installations there are and how long they run. The server and hosting provider are in Austria, and the data stays in the EU; entries for an ID are deleted no later than 12 months after the last transmission. On uninstall, AllFileViewer asks the server to delete the entries for this ID. The usage statistics are part of the program.
-
-Settings (last position, target folder) and the usage statistics ID are stored only in this user account under
+Settings and program data (such as the last position and target folders) are stored only in this user account under
 `HKEY_CURRENT_USER\Software\AllFileViewer` and `%LOCALAPPDATA%\AllFileViewer`. Uninstalling removes
 both.
 
@@ -90,7 +86,7 @@ the legal notice. You may lodge a complaint with the Austrian Data Protection Au
 
 ## License and liability
 
-AllFileViewer is free and licensed under the following MIT License. For consumers, statutory liability
+AllFileViewer is free and licensed under the MIT License. For consumers, statutory liability
 for intent, gross negligence and personal injury remains unaffected.
 
 {LICENSE}

@@ -18,6 +18,7 @@ pub(crate) enum HelpHit {
     Tab(usize),
     Update,
     License,
+    Hints,
     Notices,
     Legal,
     Email,
@@ -139,6 +140,7 @@ impl App {
         let (mut lx2, mut row) = (0.0, 0.0);
         for (hit, text) in [
             (HelpHit::License, if h.license { t("Lizenztext ausblenden", "Hide license text") } else { t("Lizenztext anzeigen (MIT)", "Show license text (MIT)") }),
+            (HelpHit::Hints, t("Hinweise", "Notices")),
             (HelpHit::Notices, t("Lizenzen Dritter", "Third-party licenses")),
             (HelpHit::Legal, if h.legal { t("Impressum und Datenschutz ausblenden", "Hide legal notice and privacy") } else { t("Impressum und Datenschutz", "Legal notice and privacy") }),
         ] {
@@ -219,9 +221,9 @@ impl App {
         y + card_h
     }
 
-    /// Taste bei offener Hilfe; alle Tasten außer F11 bleiben hier.
+    /// Taste bei offener Hilfe; alle Tasten außer F11, Alt+F4 und Alt+Leertaste bleiben hier.
     pub(super) fn help_key(&mut self, vk: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
-        if vk == VK_F11 {
+        if vk == VK_F11 || key_down(VK_MENU) && matches!(vk, VK_F4 | VK_SPACE) {
             return false;
         }
         let u = self.ui();
@@ -298,9 +300,13 @@ impl App {
                     h.legal = !h.legal;
                 }
             }
+            HelpHit::Hints => {
+                self.help = None;
+                self.open_notices("NOTICE.txt");
+            }
             HelpHit::Notices => {
                 self.help = None;
-                self.open_notices();
+                self.open_notices("THIRD-PARTY-NOTICES.txt");
             }
             HelpHit::Email => {
                 crate::actions::copy_text(self.hwnd, crate::about::EMAIL);
@@ -319,8 +325,18 @@ fn push_visible(hits: &mut Vec<(HelpHit, [f32; 4])>, hit: HelpHit, r: [f32; 4], 
     }
 }
 
-fn card_height(g: &Group, u: f32) -> f32 {
-    (16.0 + 20.0 + 12.0 + g.rows.len() as f32 * ROW_H + 8.0) * u
+/// Höhe des Textes einer Zeile in einer Karte der Breite `w` (umgebrochen).
+fn desc_height(gpu: &mut Gpu, desc: &str, w: f32, u: f32) -> f32 {
+    gpu.measure(desc, Font::new(13.0 * u).wrap(), (w - 32.0 * u - KEY_COL * u).max(1.0)).1
+}
+
+/// Zeilenhöhe: eine Textzeile hat `ROW_H`, umgebrochene Texte bekommen mehr.
+fn row_height(text_h: f32, u: f32) -> f32 {
+    if text_h > 24.0 * u { text_h + 12.0 * u } else { ROW_H * u }
+}
+
+fn card_height(gpu: &mut Gpu, g: &Group, w: f32, u: f32) -> f32 {
+    (16.0 + 20.0 + 12.0 + 8.0) * u + g.rows.iter().map(|(_, de, en, _)| row_height(desc_height(gpu, t(de, en), w, u), u)).sum::<f32>()
 }
 
 /// Karten zwei- oder einspaltig; gibt die Unterkante zurück.
@@ -330,7 +346,7 @@ fn draw_cards(gpu: &mut Gpu, groups: &[Group], x0: f32, y0: f32, col: f32, u: f3
     let cw = if two { (col - gap) / 2.0 } else { col };
     let mut y = y0;
     for pair in groups.chunks(if two { 2 } else { 1 }) {
-        let h = pair.iter().map(|g| card_height(g, u)).fold(0.0, f32::max);
+        let h = pair.iter().map(|g| card_height(gpu, g, cw, u)).fold(0.0, f32::max);
         for (k, g) in pair.iter().enumerate() {
             draw_card(gpu, g, x0 + k as f32 * (cw + gap), y, cw, h, u);
         }
@@ -349,10 +365,16 @@ fn draw_card(gpu: &mut Gpu, g: &Group, x: f32, y: f32, w: f32, h: f32, u: f32) {
     let mut ry = y + (16.0 + 20.0 + 12.0) * u;
     for (alts, de, en, new) in g.rows {
         let desc = t(de, en);
-        draw_caps(gpu, alts, x + 16.0 * u, ry, ROW_H * u, u);
+        let th = desc_height(gpu, desc, w, u);
+        let rh = row_height(th, u);
+        draw_caps(gpu, alts, x + 16.0 * u, ry, rh, u);
         let tx = x + 16.0 * u + KEY_COL * u;
         let tw_max = (w - 32.0 * u - KEY_COL * u).max(0.0);
-        gpu.label(desc, rect(tx, ry, tw_max, ROW_H * u), TEXT(), 1.0, text);
+        if rh > ROW_H * u {
+            gpu.label(desc, rect(tx, ry + 6.0 * u, tw_max, th + 4.0 * u), TEXT(), 1.0, text.wrap());
+        } else {
+            gpu.label(desc, rect(tx, ry, tw_max, rh), TEXT(), 1.0, text);
+        }
         if *new {
             let tw = gpu.measure(desc, text, 0.0).0;
             let badge = Font::new(10.0 * u).bold().center();
@@ -363,7 +385,7 @@ fn draw_card(gpu: &mut Gpu, g: &Group, x: f32, y: f32, w: f32, h: f32, u: f32) {
                 gpu.label(t("NEU", "NEW"), rect(bx, ry + 8.0 * u, bw, 16.0 * u), ON_ACCENT(), 1.0, badge);
             }
         }
-        ry += ROW_H * u;
+        ry += rh;
     }
 }
 

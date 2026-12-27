@@ -504,22 +504,26 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
         countdown,
     };
     d.layout(rows);
-    // Höhe: Kopf, Chips, Satz, (Trenner und Liste), Fußleiste.
+    let wa = unsafe {
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi);
+        mi.rcWork
+    };
+    // Höhe: Kopf, Chips, Satz, (Trenner und Liste), Fußleiste; höchstens der Arbeitsbereich.
+    let max_h = (600.0 * u).min((wa.bottom - wa.top) as f32);
     let mut h = (HEAD + 20.0 + 32.0 + 12.0 + 20.0) * u;
     if !d.rows.is_empty() {
         d.list_top = h + (20.0 + 1.0 + 16.0) * u;
-        d.view = d.content.min(LIST_MAX * u);
+        // Reicht der Platz nicht, rollt die Liste früher.
+        d.view = d.content.min(LIST_MAX * u).min((max_h - (20.0 + FOOT) * u - d.list_top).max(0.0));
         h = d.list_top + d.view;
     }
-    d.h = (h + (20.0 + FOOT) * u).min(600.0 * u);
+    d.h = (h + (20.0 + FOOT) * u).min(max_h);
     let (wi, hi) = ((W * u).ceil() as i32, d.h.ceil() as i32);
     // Mittig über dem Programmfenster, im Arbeitsbereich.
     let (x, y) = unsafe {
         let mut or = RECT::default();
         let _ = GetWindowRect(owner, &mut or);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let wa = mi.rcWork;
         let base = if IsWindowVisible(owner).as_bool() && !IsIconic(owner).as_bool() { or } else { wa };
         let x = (base.left + (base.right - base.left - wi) / 2).clamp(wa.left, (wa.right - wi).max(wa.left));
         let y = (base.top + (base.bottom - base.top - hi) / 2).clamp(wa.top, (wa.bottom - hi).max(wa.top));

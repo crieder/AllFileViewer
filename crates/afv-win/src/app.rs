@@ -723,7 +723,7 @@ impl App {
                     self.pdf.push(doc, DocJob::Open { path, kind: Kind::Text });
                     return;
                 }
-                d.error = Some(error);
+                d.error = Some(afv_core::lang::file_error(&error));
                 self.dirty |= self.is_shown(doc);
             }
             Output::Folder { anchor, files, sizes } => {
@@ -956,7 +956,7 @@ impl App {
             }
             Err(e) => {
                 if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
-                    d.error = Some(e);
+                    d.error = Some(afv_core::lang::file_error(&e));
                 }
             }
         }
@@ -1142,7 +1142,7 @@ impl App {
                 self.dirty = true;
                 self.frame();
             }
-            // Windows wechselt zwischen hell und dunkel: bei „Wie Windows“ mitgehen.
+            // Windows wechselt zwischen hell und dunkel: bei „Wie System“ mitgehen.
             WM_SETTINGCHANGE if !matches!(crate::setup::setting_dword(crate::setup::THEME_SETTING), Some(0 | 1)) => {
                 self.apply_theme();
                 return None;

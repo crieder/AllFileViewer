@@ -262,9 +262,8 @@ impl App {
         }
     }
 
-    /// Hilfe → Über: Lizenzen Dritter aus dem Programmordner zeigen.
-    pub(super) fn open_notices(&mut self) {
-        let file = "THIRD-PARTY-NOTICES.txt";
+    /// Hilfe → Über: Hinweise oder Lizenzen Dritter aus dem Programmordner zeigen.
+    pub(super) fn open_notices(&mut self, file: &str) {
         let path = shell::exe_dir().join(file);
         if path.exists() {
             self.open(path, None);
@@ -278,16 +277,18 @@ impl App {
         self.cur_path().or_else(|| self.store.current().map(|c| c.path.clone()).filter(|p| p.exists()))
     }
 
-    /// Strg+D: Viewer als Kandidat für die Endung bereitstellen (nur HKCU) und den Windows-Dialog
-    /// „Standard-App für .… auswählen“ zeigen (wie Adobe). Setzt der Benutzer dort den Viewer nicht,
-    /// öffnet sich „Standard-Apps → AllFileViewer“ und ein Assistent wartet, bis es erledigt ist.
+    /// Strg+D: Viewer für die Endung bereitstellen (nur HKCU). Hat der Benutzer für sie noch nichts
+    /// gewählt, gilt der Viewer sofort. Sonst zeigt Windows seine Auswahl mit „Immer“, und der
+    /// Assistent meldet, sobald es geklappt hat.
     pub(super) fn make_default(&mut self) {
         // Ohne Datei: die Seite „Standard-Apps“ von Windows.
         let Some(p) = self.default_target() else {
             crate::setup::open_default_apps();
             return;
         };
-        let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| kind_of(Path::new(&format!("a.{e}"))).is_some()) else {
+        // Auch unbekannte Endungen, nur keine, die Windows ausführt (.exe, .lnk …).
+        let known = |e: &str| kind_of(Path::new(&format!("a.{e}"))).is_some();
+        let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| known(e) || !crate::setup::is_dangerous(e)) else {
             self.toast(t("Für diesen Dateityp nicht möglich.", "Not possible for this file type."));
             return;
         };
@@ -299,22 +300,39 @@ impl App {
             self.toast(tr!("{} ist schon Standard für .{ext}.", "{} is already the default for .{ext}.", afv_core::PRODUCT_NAME));
             return;
         }
-        actions::choose_default(self.hwnd, &p);
+        if let Some(old) = crate::setup::dead_end(&ext) {
+            let main = tr!("{} als Standard für .{ext} festlegen?", "Set {} as the default for .{ext}?", afv_core::PRODUCT_NAME);
+            let text = tr!(
+                "Bisher öffnet „{old}“ diese Dateien. Windows bietet dafür keine andere Auswahl an, deshalb wird die Zuordnung gelöscht und neu gesetzt. Andere Dateitypen bleiben, wie sie sind.",
+                "So far “{old}” opens these files. Windows offers no other choice here, so the association is deleted and set again. Other file types stay as they are."
+            );
+            if !actions::ask(self.hwnd, &main, &text, t("Als Standard festlegen", "Set as default")) {
+                return;
+            }
+            if !crate::setup::clear_dead_end(&ext) {
+                self.toast_error(tr!("Windows lässt das für .{ext} nicht zu, „{old}“ bleibt Standard.", "Windows does not allow this for .{ext}, “{old}” stays the default."));
+                return;
+            }
+        }
         self.dirty = true;
-        if crate::setup::is_default_for(&ext) {
+        if crate::setup::set_class_default(&ext) {
             self.copied(tr!("{} ist jetzt Standard für .{ext}.", "{} is now the default for .{ext}.", afv_core::PRODUCT_NAME));
             return;
         }
-        crate::setup::open_default_apps();
+        let hint = if !actions::choose_default(self.hwnd, &p) {
+            // Ohne Auswahlfenster: der Weg über die Eigenschaften der Datei.
+            actions::properties(self.hwnd, &p);
+            t("Klicke auf „Ändern …“, wähle „AllFileViewer“ und bestätige.", "Click “Change…”, choose “AllFileViewer” and confirm.")
+        } else if crate::setup::has_always_button() {
+            t("Wähle „AllFileViewer“ und dann „Immer“.", "Choose “AllFileViewer”, then “Always”.")
+        } else {
+            t("Wähle „AllFileViewer“, setze den Haken bei „Immer“ und klicke auf „OK“.", "Choose “AllFileViewer”, tick “Always” and click “OK”.")
+        };
         self.default_wait = Some((ext.clone(), Instant::now()));
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_DEFAULT, 1000, None);
         }
-        self.show_toast(
-            tr!("Bei .{ext} „{}“ wählen und „Standard festlegen“ – die Meldung kommt, sobald es geklappt hat.", "For .{ext} choose “{}” and “Set default” – a message appears as soon as it has worked.", afv_core::PRODUCT_NAME),
-            false,
-            30_000,
-        );
+        self.show_toast(hint.to_string(), false, 30_000);
     }
 
     /// Assistent nach Strg+D: gesetzt? Dann melden und das Fenster nach vorne holen.
@@ -681,16 +699,16 @@ impl App {
                     Item::new(CMD_STRIP, t("Filmstreifen", "Filmstrip"), &key(CMD_STRIP)).checked(self.show_strip),
                     Item::new(CMD_CODE, t("Code gliedern", "Structure code"), &key(CMD_CODE)).checked(code_structure()),
                     Item::sep(),
-                    choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 2, CMD_THEME, [
-                        (2, t("Wie Windows", "Same as Windows")),
-                        (1, t("Hell", "Light")),
-                        (0, t("Dunkel", "Dark")),
-                    ]),
                     // In beiden Sprachen lesbar, damit man aus der falschen zurückfindet.
                     choice(t("Sprache (Language)", "Language (Sprache)"), crate::setup::LANG_SETTING, 0, CMD_LANG, [
-                        (0, t("Wie Windows", "Same as Windows")),
+                        (0, t("Wie System", "System default")),
                         (1, "Deutsch"),
                         (2, "English"),
+                    ]),
+                    choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 2, CMD_THEME, [
+                        (2, t("Wie System", "System default")),
+                        (1, t("Hell", "Light")),
+                        (0, t("Dunkel", "Dark")),
                     ]),
                     Item::sep(),
                     Item::new(CMD_OCR_HINT, t("Hinweis bei Texterkennung ohne Rahmen", "Hint when recognizing text without a frame"), "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),

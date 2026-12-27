@@ -9,11 +9,11 @@ Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellco
 
 ## Installation
 
-`AllFileViewer-<Version>-setup.exe` starten und „Installieren“ wählen (oder `allfileviewer.exe` aus der ZIP ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen); Administratorrechte sind nicht nötig. Danach „Als Standard-App festlegen …“ öffnet die passende Seite der Windows-Einstellungen. Deinstallieren über Einstellungen → Apps → Installierte Apps.
-*Run `AllFileViewer-<version>-setup.exe` and choose “Install” (or start `allfileviewer.exe` from the ZIP without a file and choose “Installieren (für diesen Benutzer)”); no administrator rights needed. “Als Standard-App festlegen …” (set as default app) then opens the matching Windows Settings page. Uninstall via Settings → Apps → Installed apps.*
+`AllFileViewer-<Version>-setup.exe` starten und „Installieren“ wählen (oder `allfileviewer.exe` aus der ZIP ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen); Administratorrechte sind nicht nötig. Danach macht „Als Standard-App festlegen …“ AllFileViewer zur Standard-App für einen Dateityp. Deinstallieren über Einstellungen → Apps → Installierte Apps.
+*Run `AllFileViewer-<version>-setup.exe` and choose “Install” (or start `allfileviewer.exe` from the ZIP without a file and choose “Install (for this user)”); no administrator rights needed. “Set as default app…” then makes AllFileViewer the default app for a file type. Uninstall via Settings → Apps → Installed apps.*
 
-Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogramm für Dateitypen machen lässt. Rechtsklick auf eine Datei → „AllFileViewer“ öffnet sie auch ohne Zuordnung. Zugeordnete Typen bekommen ein eigenes Symbol mit der Endung in der Farbe ihrer Gruppe; Fotos und Videos behalten im Explorer ihre Miniaturansicht.
-*Ctrl+D makes the viewer the default app for the type of the file shown: Windows then asks once. Associated types get their own icon with the extension in the color of their group; photos and videos keep their thumbnails in File Explorer.*
+Strg+D macht den Viewer zur Standard-App für den Typ der angezeigten Datei: direkt, wenn dafür noch nichts gewählt ist, sonst über die Auswahl von Windows („Immer“). Rechtsklick auf eine Datei → „AllFileViewer“ öffnet sie auch ohne Zuordnung. Zugeordnete Typen bekommen ein eigenes Symbol mit der Endung in der Farbe ihrer Gruppe; Fotos und Videos behalten im Explorer ihre Miniaturansicht.
+*Ctrl+D makes the viewer the default app for the type of the file shown: directly if nothing has been chosen yet, otherwise through the Windows dialog (“Always”). Associated types get their own icon with the extension in the color of their group; photos and videos keep their thumbnails in File Explorer.*
 
 ## Bedienung / Controls
 
@@ -36,7 +36,7 @@ Strg+D öffnet die Einstellungen, in denen Windows den Viewer zum Standardprogra
 | R / L | rechts / links drehen | rotate right / left |
 | Entf | in den Papierkorb | move to the Recycle Bin |
 | Alt+1–9 / Umschalt+1–9 | in Zielordner verschieben / Zielordner festlegen | move to target folder / set target folder |
-| Strg+D | Einstellungen zum Festlegen als Standard öffnen | open Settings to set as default |
+| Strg+D | als Standard für diesen Dateityp festlegen | set as default for this file type |
 | F1 | Hilfe (Tasten, Maus, Über) | help (keys, mouse, about) |
 | I | Dateiinformationen (alle Angaben, änderbar) | file information (all properties, editable) |
 | N | Navigationszeile ein/aus | show/hide the navigation bar |

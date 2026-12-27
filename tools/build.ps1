@@ -1,5 +1,5 @@
 # Build von AllFileViewer: Tests, Release-Build, PDFium (geprüfte SHA-256), Lizenzhinweise.
-# Ergebnis: dist\ mit allfileviewer.exe, afv-cad.exe (STEP/IFC), afv-setup.exe (Setup-Starter), pdfium.dll, LICENSE.txt und THIRD-PARTY-NOTICES.txt
+# Ergebnis: dist\ mit allfileviewer.exe, afv-cad.exe (STEP/IFC), afv-setup.exe (Setup-Starter), pdfium.dll, LICENSE.txt, NOTICE.txt und THIRD-PARTY-NOTICES.txt
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -26,7 +26,9 @@ if (-not (Test-Path $stamp) -or (Get-Content $stamp) -ne $PdfiumTag) {
 # Warnungen sind Fehler (VM- und Release-Build): eine Warnung kann ein echter Fehler sein, etwa ein
 # nicht importierter Name, der in einem match zur Bindung wird und alle folgenden Zweige schluckt.
 # Fremde Crates betrifft das nicht, cargo deckelt ihre Lints.
-$env:RUSTFLAGS = '-D warnings'
+# crt-static: Laufzeit von Visual C++ einbauen. Ohne sie startet kein Programm auf einem Windows, dem
+# VCRUNTIME140.dll fehlt, etwa frisch installiert.
+$env:RUSTFLAGS = '-D warnings -C target-feature=+crt-static'
 # cargo schreibt Fortschritt nach stderr; über cmd aufrufen, sonst bricht PowerShell 5 bei 'Stop' ab.
 if (-not $SkipTests) {
     cmd /c "cargo test -p afv-core --release 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -48,7 +50,12 @@ Copy-Item 'target\release\allfileviewer.exe' $dist
 Copy-Item 'target\release\afv-cad.exe' $dist
 Copy-Item 'target\release\afv-setup.exe' $dist
 Copy-Item (Join-Path $vendor 'bin\pdfium.dll') $dist
+# Kein Programm und keine DLL im Paket darf die Laufzeit von Visual C++ brauchen (auch nicht VCRUNTIME140_1.dll).
+foreach ($f in Get-ChildItem $dist -File | Where-Object Extension -in '.exe', '.dll') {
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f.FullName)) -match 'VCRUNTIME\d|MSVCP\d') { throw "$($f.Name) braucht die Laufzeit von Visual C++" }
+}
 Copy-Item 'LICENSE' (Join-Path $dist 'LICENSE.txt')
+Copy-Item 'NOTICE' (Join-Path $dist 'NOTICE.txt')
 
 # Lizenzhinweise: eigene Liste plus alle Lizenztexte aus dem PDFium-Paket
 $notice = Join-Path $dist 'THIRD-PARTY-NOTICES.txt'

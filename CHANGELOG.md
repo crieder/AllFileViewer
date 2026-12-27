@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.9.4] – 2026-12-27
+
+### Deutsch
+- Als Standard festlegen (Strg+D): Hast Du für einen Dateityp noch nichts gewählt, ist AllFileViewer sofort der Standard. Sonst öffnet sich die Auswahl von Windows mit „Immer“, nicht mehr der Hinweis auf die Einstellungen. Das geht auch bei Endungen, die Windows nicht kennt. Beim Deinstallieren gilt wieder der vorherige Wert.
+- Als Standard festlegen klappt auch, wenn Windows „Immer“ und „Ändern …“ nicht anbietet, etwa weil der klassische Editor gewählt ist: Strg+D nennt das bisherige Programm, löst die Zuordnung nach Deiner Bestätigung und trägt AllFileViewer ein.
+- „Öffnen mit“ (Umschalt+Enter) zeigt dasselbe Fenster wie der Explorer, auch mit „Immer“. Dort steht „AllFileViewer“ statt „allfileviewer.exe“.
+- Hilfe › Über: neuer Knopf „Hinweise“.
+- Einstellungen: Sprache steht über Darstellung, „Wie Windows“ heißt „Wie System“.
+- AllFileViewer und das Setup starten auch auf einem Windows, dem die Datei VCRUNTIME140.dll fehlt.
+- Fehlt eine Datei, steht eine verständliche Meldung in der Sprache der Oberfläche da.
+- Alt+F4 beendet das Programm auch bei offener Hilfe.
+- Das Update-Fenster passt auch auf niedrige Bildschirme.
+- Hilfe in schmalen Fenstern: Lange Beschreibungen werden umgebrochen statt abgeschnitten.
+
+### English
+- Set as default (Ctrl+D): if you have not chosen an app for a file type yet, AllFileViewer becomes the default right away. Otherwise the Windows dialog with “Always” opens instead of a pointer to Settings. This also works for extensions Windows does not know. Uninstalling restores the previous value.
+- Set as default also works when Windows offers neither “Always” nor “Change…”, for example because the classic Notepad is chosen: Ctrl+D names the previous app, clears the association once you confirm and sets AllFileViewer.
+- “Open with” (Shift+Enter) shows the same dialog as File Explorer, including “Always”. It lists “AllFileViewer” instead of “allfileviewer.exe”.
+- Help › About: new “Notices” button.
+- Settings: Language is listed above Appearance, “Same as Windows” is now “System default”.
+- AllFileViewer and its setup also start on a Windows that lacks the file VCRUNTIME140.dll.
+- If a file is missing, a clear message appears in the interface language.
+- Alt+F4 closes the program while the help is open, too.
+- The update window also fits on low screens.
+- Help in narrow windows: long descriptions wrap instead of being cut off.
+
 ## [1.9.3] – 2026-12-27
 
 ### Deutsch

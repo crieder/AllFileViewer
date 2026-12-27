@@ -65,7 +65,11 @@ fn open_class(hwnd: HWND, file: &HSTRING, class: &str) -> bool {
     unsafe { ShellExecuteExW(&mut info).is_ok() }
 }
 
+/// „Öffnen mit“: dasselbe Fenster wie im Explorer, also auch mit „Immer“.
 pub fn open_with(hwnd: HWND, path: &Path) {
+    if choose_default(hwnd, path) {
+        return;
+    }
     let file = HSTRING::from(path.as_os_str());
     let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC };
     unsafe {
@@ -73,18 +77,12 @@ pub fn open_with(hwnd: HWND, path: &Path) {
     }
 }
 
-/// Windows-Dialog „Standard-App für .… auswählen“: was der Benutzer dort festlegt, gilt als
-/// Standard (Windows erlaubt Programmen nicht, das selbst zu setzen).
-pub fn choose_default(hwnd: HWND, path: &Path) {
-    let file = HSTRING::from(path.as_os_str());
-    let info = OPENASINFO {
-        pcszFile: PCWSTR(file.as_ptr()),
-        pcszClass: PCWSTR::null(),
-        oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_FORCE_REGISTRATION,
-    };
-    unsafe {
-        let _ = SHOpenWithDialog(Some(hwnd), &info);
-    }
+/// Auswahl von Windows mit „Immer“ (wie im Explorer „Öffnen mit › Andere App auswählen“): was der
+/// Benutzer dort wählt, gilt als Standard. Kehrt sofort zurück, das Fenster gehört Windows.
+/// `SHOpenWithDialog` legt seit Windows 10 keinen Standard mehr fest, sondern verweist nur auf die
+/// Einstellungen. Das Verb kommt aus dem Kontextmenü der Datei, daher `SEE_MASK_INVOKEIDLIST`.
+pub fn choose_default(hwnd: HWND, path: &Path) -> bool {
+    exec(hwnd, w!("openas"), &HSTRING::from(path.as_os_str()), None, SEE_MASK_INVOKEIDLIST)
 }
 
 pub fn show_in_explorer(hwnd: HWND, path: &Path) {
@@ -394,6 +392,29 @@ pub fn hint_dialog(hwnd: HWND, main: &str, text: &str) -> bool {
     };
     let mut checked = BOOL(0);
     unsafe { f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), &mut checked) }.is_ok() && checked.as_bool()
+}
+
+/// Rückfrage mit einem Knopf für die Aktion und „Abbrechen“; true = Aktion gewählt.
+pub fn ask(hwnd: HWND, main: &str, text: &str, action: &str) -> bool {
+    use windows::Win32::UI::Controls::*;
+    let Ok(f) = crate::dialog::load() else { return false };
+    // Eigener Knopf „Abbrechen“: den von Windows gibt es nur in der Sprache von Windows.
+    let [title, main, text, action, cancel] = [afv_core::PRODUCT_NAME, main, text, action, t("Abbrechen", "Cancel")].map(HSTRING::from);
+    let buttons = [(100, &action), (2, &cancel)].map(|(id, s)| TASKDIALOG_BUTTON { nButtonID: id, pszButtonText: PCWSTR(s.as_ptr()) }); // 2 = IDCANCEL
+    let cfg = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: hwnd,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(main.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: 100,
+        ..Default::default()
+    };
+    let mut pressed = 0i32;
+    unsafe { f(&cfg, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) }.is_ok() && pressed == 100
 }
 
 /// Frage vor dem Ändern eines Bilds: Some(true) = Original ersetzen, Some(false) = als Kopie

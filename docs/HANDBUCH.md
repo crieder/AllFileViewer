@@ -16,11 +16,11 @@ verändert nie eine Datei.
 2. Alternativ Windows Portable (ZIP) entpacken, allfileviewer.exe ohne Datei starten und im Startfenster
    **Installieren (für diesen Benutzer)** wählen.
 3. **Als Standard-App für .jpg festlegen …** im Startfenster (mit der Endung der zuletzt geöffneten Datei) oder
-   **Strg+D** bei einer geöffneten Datei öffnet die Windows-Auswahl „Wie möchten Sie .jpg-Dateien öffnen?“, wie
-   bei anderen Programmen. AllFileViewer wählen, **Immer** – fertig. Wird die Auswahl geschlossen, ohne dass
-   AllFileViewer Standard ist, öffnet sich die Seite *Einstellungen → Apps → Standard-Apps → AllFileViewer*; ein
-   Hinweis sagt, was dort zu tun ist, und meldet „Geschafft“, sobald die Zuordnung steht. Windows erlaubt einem
-   Programm nicht, sich selbst als Standard einzutragen; AllFileViewer ändert die Zuordnung nie selbst.
+   **Strg+D** bei einer geöffneten Datei: Hast Du für den Dateityp noch kein Programm gewählt, ist AllFileViewer
+   sofort der Standard, ohne weiteres Fenster. Sonst öffnet sich die Auswahl von Windows: **AllFileViewer** wählen,
+   dann **Immer** (Windows 10: Haken bei „Immer“ setzen, dann **OK**). AllFileViewer meldet „Geschafft“, sobald die
+   Zuordnung steht. Das geht auch bei Endungen, die Windows nicht kennt, aber nicht bei Programmdateien wie .exe.
+   Beim Deinstallieren gilt für direkt eingetragene Dateitypen wieder der vorherige Wert.
    Ohne Standard geht es auch per Rechtsklick auf die Datei → **AllFileViewer**.
 
 Zugeordnete Dateitypen zeigen im Explorer ein eigenes Symbol: die Endung („PDF“, „DOCX“) auf einem Blatt in
@@ -105,14 +105,14 @@ mit Umschalt+Leertaste zur vorigen.
 | Entf | löschen (in den Papierkorb) |
 | Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
 | Alt+1 … 9 | Datei in den Zielordner verschieben |
-| Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (Windows-Auswahl) |
-| F1 | Hilfe: Tasten, Maus, Über (Version, Updates, Lizenz, Impressum, Datenschutz) |
+| Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (direkt oder mit der Auswahl von Windows) |
+| F1 | Hilfe: Tasten, Maus, Über (Version, Updates, Lizenz, Hinweise, Impressum, Datenschutz) |
 | Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten); ist AllFileViewer selbst der Standard, das Programm, das es vorher war |
 | Umschalt+Enter | in anderer App öffnen (Windows-Auswahl „Öffnen mit“); im Menü unter *Öffnen in* stehen die passenden Programme von A bis Z, gleichnamige mit Version |
 | Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
-| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern, Darstellung Wie Windows/Hell/Dunkel, Sprache), Hilfe |
+| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern, Sprache, Darstellung Wie System/Hell/Dunkel), Hilfe |
 | R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
 | Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
@@ -230,7 +230,7 @@ nach Updates.
 - AllFileViewer öffnet Dateien nur zum Lesen und verändert sie nicht (Ausnahmen: Entf, Verschieben mit Alt+Ziffer).
 - Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllFileViewer`;
   dort liegen auch die Dateisymbole.
-- Einstellungen und die Kennung der Nutzungsstatistik stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+- Einstellungen und Programmdaten stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
 - Was AllFileViewer an unseren Server sendet, steht in der Hilfe (F1) unter „Über“ › „Impressum und Datenschutz“.
 
 ## 8. Hilfe bei Problemen
@@ -242,7 +242,8 @@ nach Updates.
 | Video oder Audio ohne Bild bzw. Wellenform | Codec fehlt; unter Windows N das „Media Feature Pack“ installieren. |
 | winmail.dat zeigt nur Text ohne Formatierung | Windows fehlt die MHT-Vorschau (Microsoft Windows Mail Mime Preview Handler); der Inhalt ist vollständig, nur ohne Gestaltung. |
 | Anhang öffnet sich nicht („zeigt AllFileViewer nicht an“) | Der Dateityp wird nicht angezeigt; ⤓ speichert ihn, dann im passenden Programm öffnen. |
-| Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.2.0 bei Strg+D; ab 1.3.0 öffnet Strg+D direkt die Einstellungen. |
+| Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.9.3 bei Strg+D; ab 1.9.4 öffnet Strg+D die Auswahl von Windows mit „Immer“. |
+| Im Fenster „Öffnen mit“ fehlt „Immer“, in den Eigenschaften fehlt „Ändern …“ | Windows sperrt die Auswahl, wenn der Dateityp einem Programm wie dem klassischen Editor (`notepad.exe`) zugeordnet ist. Datei in AllFileViewer öffnen, Strg+D drücken und bestätigen (ab 1.9.4). |
 
 ## 9. Systemvoraussetzungen
 

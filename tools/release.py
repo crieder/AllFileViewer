@@ -3,7 +3,7 @@
 Aufruf: python tools/release.py <schlüssel.pem> <ausgabeordner>
         python tools/release.py --ohne-signatur <ausgabeordner>   (nur ZIP und Setup, zum Testen)
   - Produktname und Dateiname aus crates/afv-core/src/lib.rs (product_name!/product_file!), Version aus Cargo.toml
-  - Paket: <ausgabe>/<version>/<Produkt>-<version>-win-x64.zip (Exe, afv-cad.exe, pdfium.dll, LICENSE.txt, THIRD-PARTY-NOTICES.txt)
+  - Paket: <ausgabe>/<version>/<Produkt>-<version>-win-x64.zip (Exe, afv-cad.exe, pdfium.dll, LICENSE.txt, NOTICE.txt, THIRD-PARTY-NOTICES.txt)
   - Setup: <ausgabe>/<version>/<Produkt>-<version>-setup.exe = afv-setup.exe + ZIP + Länge (u64 LE) + b"AFVSETUP"
     (kleiner Setup-Starter, siehe crates/afv-setup)
   - Signatur: ECDSA P-256 über SHA-256 von „<version>\n<sha256 der ZIP>“, als r‖s Base64
@@ -113,7 +113,7 @@ def packages(out):
     zpath = os.path.join(vdir, pkg)
     dist = os.path.join(ROOT, "dist")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for f in (f"{file}.exe", "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
+        for f in (f"{file}.exe", "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "NOTICE.txt", "THIRD-PARTY-NOTICES.txt"):
             z.write(os.path.join(dist, f), f)
     data = open(zpath, "rb").read()
     setup = f"{name}-{version}-setup.exe"

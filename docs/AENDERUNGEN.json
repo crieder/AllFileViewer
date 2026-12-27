@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.9.4",
+    "improved": [
+      { "de": ["Als Standard festlegen", "sofort oder mit einem Klick auf „Immer“, auch für .md"],
+        "en": ["Set as default", "right away or with a click on “Always”, also for .md"] },
+      { "de": ["Hilfe", "bricht lange Texte um, Hinweise unter „Über“"],
+        "en": ["Help", "wraps long texts, notices under “About”"] }
+    ],
+    "fixed": [
+      { "de": ["Programmstart", "klappt auch auf frisch installiertem Windows"],
+        "en": ["Starting", "also works on a freshly installed Windows"] },
+      { "de": ["Fehlende Dateien", "verständliche Meldung in Deiner Sprache"],
+        "en": ["Missing files", "clear message in your language"] },
+      { "de": ["Alt+F4", "beendet auch bei offener Hilfe"],
+        "en": ["Alt+F4", "also closes while the help is open"] },
+      { "de": ["Update-Fenster", "passt auf niedrige Bildschirme"],
+        "en": ["Update window", "fits on low screens"] }
+    ]
+  },
+  {
     "version": "1.9.3",
     "new": [
       { "de": ["Englische Oberfläche", "folgt Windows, wählbar in den Einstellungen"],
