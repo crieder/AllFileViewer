@@ -104,6 +104,10 @@ def changes_from(listed_changes):
     return all_versions[i] if i < len(all_versions) else ""
 
 
+# Inhalt des Pakets; None = das Programm selbst.
+FILES = (None, "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "NOTICE.txt", "THIRD-PARTY-NOTICES.txt")
+
+
 def packages(out):
     """ZIP und Setup-Exe in <out>/<version>/; gibt (Pfad der ZIP, Name der ZIP, Name des Setups) zurück."""
     name, file, _, version = product()
@@ -113,7 +117,8 @@ def packages(out):
     zpath = os.path.join(vdir, pkg)
     dist = os.path.join(ROOT, "dist")
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for f in (f"{file}.exe", "afv-cad.exe", "pdfium.dll", "LICENSE.txt", "NOTICE.txt", "THIRD-PARTY-NOTICES.txt"):
+        for f in FILES:
+            f = f or f"{file}.exe"
             z.write(os.path.join(dist, f), f)
     data = open(zpath, "rb").read()
     setup = f"{name}-{version}-setup.exe"
@@ -127,9 +132,36 @@ def packages(out):
     return zpath, pkg, setup
 
 
+# Bis 1.9.4 hieß das Programm AllFileViewer. Dessen Updater nimmt nur Pakete unter /allfileviewer/ und
+# sucht darin allfileviewer.exe. Für genau diese Version entsteht deshalb ein zweites, sonst gleiches Paket;
+# die alte Adresse zeigt danach für immer darauf und wird nie wieder geändert.
+BRIDGE_VERSION = "1.9.5"
+OLD_NAME, OLD_FILE = "AllFileViewer", "allfileviewer"
+
+
+def bridge(out):
+    """Umstiegspaket <out>/umstieg/<version>/…zip; gibt den Pfad zurück."""
+    _, file, _, version = product()
+    vdir = os.path.join(out, "umstieg", version)
+    os.makedirs(vdir, exist_ok=True)
+    path = os.path.join(vdir, f"{OLD_NAME}-{version}-win-x64.zip")
+    dist = os.path.join(ROOT, "dist")
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for f in FILES:
+            z.write(os.path.join(dist, f"{file}.exe" if f is None else f), f"{OLD_FILE}.exe" if f is None else f)
+    return path
+
+
+def sign(pem, version, digest):
+    der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=f"{version}\n{digest}".encode(), capture_output=True, check=True).stdout
+    return base64.b64encode(der_to_raw(der)).decode()
+
+
 def main():
     if sys.argv[1] == "--ohne-signatur":
         packages(sys.argv[2])
+        if product()[3] == BRIDGE_VERSION:
+            bridge(sys.argv[2])
         return
     # Testfassung (Statistik an einen Testserver, siehe crates/afv-win/src/usage.rs) nie veröffentlichen.
     if os.environ.get("AFV_STATISTIK_TESTPORT") is not None:
@@ -142,8 +174,6 @@ def main():
     zpath, pkg, setup = packages(out)
     data = open(zpath, "rb").read()
     digest = hashlib.sha256(data).hexdigest()
-    signed = f"{version}\n{digest}".encode()
-    der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", pem], input=signed, capture_output=True, check=True).stdout
     listed = changes(version)
     latest = {
         "version": version,
@@ -153,7 +183,7 @@ def main():
         # Für die Website (Download-Knopf); die App lädt beim Update die ZIP.
         "setup_url": f"{base}/{version}/{setup}",
         "sha256": digest,
-        "signature": base64.b64encode(der_to_raw(der)).decode(),
+        "signature": sign(pem, version, digest),
         "changes": listed,
         "changes_from": changes_from(listed),
     }
@@ -161,10 +191,19 @@ def main():
         print(f"::warning::Keine Versionshinweise für {version} im CHANGELOG")
     with open(os.path.join(out, "latest.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(latest, f, ensure_ascii=False, indent=2)
+    has_bridge = version == BRIDGE_VERSION
+    if has_bridge:
+        path = bridge(out)
+        digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        old_base = base[: -len(file)] + OLD_FILE
+        old = latest | {"url": f"{old_base}/{version}/{os.path.basename(path)}", "sha256": digest, "signature": sign(pem, version, digest)}
+        with open(os.path.join(out, "umstieg", "latest.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(old, f, ensure_ascii=False, indent=2)
+        print(f"Umstiegspaket: {os.path.basename(path)}, SHA-256 {digest}")
     gh = os.environ.get("GITHUB_OUTPUT")
     if gh:
         with open(gh, "a", encoding="utf-8") as f:
-            f.write(f"version={version}\nbase={base}\nproduct={name}\nfile={file}\npackage={pkg}\nsetup={setup}\n")
+            f.write(f"version={version}\nbase={base}\nproduct={name}\nfile={file}\npackage={pkg}\nsetup={setup}\nbridge={int(has_bridge)}\n")
 
 
 if __name__ == "__main__":

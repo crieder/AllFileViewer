@@ -117,9 +117,9 @@ impl App {
         let body = Font::new(13.0 * u).wrap();
         let installed = crate::update::installed();
         let upd = if installed {
-            t("Updates kommen von selbst: Gibt es eine neue Version, lädt AllFileViewer sie im Hintergrund und fragt beim Beenden, ob sie installiert werden soll.", "Updates arrive on their own: when there is a new version, AllFileViewer downloads it in the background and asks on exit whether to install it.")
+            t("Updates kommen von selbst: Gibt es eine neue Version, lädt AllroundFileViewer sie im Hintergrund und fragt beim Beenden, ob sie installiert werden soll.", "Updates arrive on their own: when there is a new version, AllroundFileViewer downloads it in the background and asks on exit whether to install it.")
         } else {
-            t("Windows Portable aktualisiert sich nicht automatisch. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren.", "Windows Portable does not update automatically. You can install AllFileViewer for this user from the start window.")
+            t("Windows Portable aktualisiert sich nicht automatisch. Im Startfenster lässt sich AllroundFileViewer für diesen Benutzer installieren.", "Windows Portable does not update automatically. You can install AllroundFileViewer for this user from the start window.")
         };
         // Höhe vorab: Kopfzeile, Updatetext, Knopf, Links, aufgeklappte Texte.
         let upd_h = gpu.measure(upd, body, inner).1;

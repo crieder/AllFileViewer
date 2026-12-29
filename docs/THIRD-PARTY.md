@@ -1,7 +1,7 @@
-AllFileViewer – Hinweise zu Komponenten Dritter
+AllroundFileViewer – Hinweise zu Komponenten Dritter
 ================================================
 
-AllFileViewer enthält bzw. nutzt folgende Komponenten. Die vollständigen
+AllroundFileViewer enthält bzw. nutzt folgende Komponenten. Die vollständigen
 Lizenztexte folgen unten.
 
 * PDFium (https://pdfium.googlesource.com/pdfium/), BSD-3-Clause, Teile Apache-2.0.

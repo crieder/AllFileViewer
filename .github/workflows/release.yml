@@ -158,6 +158,37 @@ jobs:
             echo "Online ($K): $URL, $SETUP"
           done
 
+      # Einmalig bei der Umbenennung: Installationen bis 1.9.4 suchen unter /allfileviewer/. Erst wenn die
+      # neue Version online geprüft ist; danach bleibt die alte Adresse für immer so stehen.
+      - name: Umstiegspaket für Installationen bis 1.9.4
+        if: startsWith(github.ref, 'refs/tags/') && steps.v.outputs.bridge == '1'
+        env:
+          V: ${{ steps.v.outputs.version }}
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USER: ${{ secrets.SFTP_USER }}
+          SFTP_KEY: ${{ secrets.SFTP_KEY }}
+          SFTP_KNOWN_HOSTS: ${{ secrets.SFTP_KNOWN_HOSTS }}
+          SFTP_DIR: ${{ secrets.SFTP_DIR }}
+        run: |
+          K="$RUNNER_TEMP/upload_key" H="$RUNNER_TEMP/known_hosts" D="$SFTP_DIR/allfileviewer"
+          trap 'rm -f "$K"' EXIT
+          printf '%s\n' "$SFTP_KEY" > "$K" && chmod 600 "$K"
+          printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$H"
+          printf '%s\n' "-mkdir $D/$V" "put out/umstieg/$V/* $D/$V/" > batch.txt
+          for C in stable rc; do
+            printf '%s\n' "-mkdir $D/$C" "put out/umstieg/latest.json $D/$C/latest.json.tmp" "-rm $D/$C/latest.json" \
+              "rename $D/$C/latest.json.tmp $D/$C/latest.json" >> batch.txt
+          done
+          sftp -b batch.txt -i "$K" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$H" "$SFTP_USER@$SFTP_HOST"
+          for C in stable rc; do
+            curl -fsS "https://software.solutions.foryou.at/allfileviewer/$C/latest.json" -o check.json
+            URL=$(python -c "import json,sys; j=json.load(open('check.json')); sys.exit('latest.json meldet '+j['version']) if j['version']!='$V' else print(j['url'])")
+            curl -fsS "$URL" -o check.zip
+            python -c "import hashlib,json,sys; sys.exit(hashlib.sha256(open('check.zip','rb').read()).hexdigest()!=json.load(open('check.json'))['sha256'])"
+            echo "Online (alte Adresse, $C): $URL"
+          done
+
   aufraeumen:
     if: ${{ inputs.aufraeumen }}
     runs-on: ubuntu-latest

@@ -6,7 +6,7 @@
 //! trägt den Viewer nur bei Endungen ohne Wahl des Benutzers selbst ein, sonst wählt der Benutzer
 //! im Fenster von Windows. Einzige Ausnahme ist `clear_dead_end`: gelöscht wird dort, nie geschrieben.
 //!
-//! Aufrufe: `allfileviewer.exe --install [--still]` (aus einem beliebigen Ordner, kopiert sich
+//! Aufrufe: `allroundfileviewer.exe --install [--still]` (aus einem beliebigen Ordner, kopiert sich
 //! selbst; `--still` startet danach kein Fenster), `--register` (nur Registrierung am aktuellen
 //! Ort), `--uninstall` (rückstandslos entfernen). `--kanal-rc` / `--kanal-stable` wählen den
 //! Update-Kanal, `--updates-an` / `--updates-aus` die automatische Suche nach Updates.
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use afv_core::PRODUCT_NAME;
 use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
 use windows::Win32::Storage::FileSystem::{CommitTransaction, CreateTransaction};
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::{
@@ -32,17 +32,25 @@ use windows::core::{HSTRING, Interface, Owned, PCWSTR, PWSTR, w};
 /// ProgID-Präfix; je Endung `<Produkt>.<endung>`.
 const PROGID_PREFIX: &str = concat!(afv_core::product_name!(), ".");
 /// Gemeinsame ProgID älterer Versionen (bleibt, falls ein Benutzer sie schon als Standard gewählt hat).
-const OLD_PROGID: &str = concat!(afv_core::product_name!(), ".Datei");
+const OLD_PROGID: &str = "AllFileViewer.Datei";
+/// ProgID-Präfix bis 1.9.4.
+const OLD_PREFIX: &str = "AllFileViewer.";
+const OLD_APP_KEY: &str = r"Software\AllFileViewer";
+const OLD_UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\AllFileViewer";
+/// 1 = Einstellungen der Versionen bis 1.9.4 sind übernommen, 2 = danach ist auch aufgeräumt.
+const TAKEN_SETTING: &str = "Uebernommen";
+/// Gesetzt, solange `take_over` läuft: Nach einem Abbruch holt der nächste Start den Rest nach.
+const PENDING_SETTING: &str = "UebernahmeOffen";
 pub(crate) const APP_KEY: &str = concat!(r"Software\", afv_core::product_name!());
 const CLASSES: &str = r"Software\Classes";
-/// Direkter Eintrag „AllFileViewer“ im Rechtsklick-Menü jeder Datei (ohne Untermenü, ohne Extended).
+/// Direkter Eintrag „AllroundFileViewer“ im Rechtsklick-Menü jeder Datei (ohne Untermenü, ohne Extended).
 const CONTEXT_MENU: &str = concat!(r"Software\Classes\*\shell\", afv_core::product_name!());
 const UNINSTALL: &str = concat!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\", afv_core::product_name!());
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Leertasten-Dienst älterer Versionen: Autostart-Wert, Einstellung, Fensterklasse.
-const OLD_SPACE_RUN: &str = concat!(afv_core::product_name!(), " Leertaste");
+const OLD_SPACE_RUN: &str = "AllFileViewer Leertaste";
 const OLD_SPACE_SETTING: &str = "Leertaste";
-const OLD_SPACE_CLASS: &str = concat!(afv_core::product_name!(), "-Leertaste");
+const OLD_SPACE_CLASS: &str = "AllFileViewer-Leertaste";
 /// Frühere Standardprogramme je Endung (ProgID), siehe `remember_original`.
 const ORIGINALS: &str = concat!(r"Software\", afv_core::product_name!(), r"\Vorgaenger");
 const PUBLISHER: &str = "Software.Solutions.ForYou.at";
@@ -72,6 +80,8 @@ pub fn handle_args() -> Option<i32> {
         "--updates-aus" => set_dword(APP_KEY, crate::update::ENABLED_SETTING, 0),
         "--register" => std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| register(&exe)),
         "--uninstall" => uninstall(),
+        // Startet diese Exe und lädt PDFium? Prüft die Installation, bevor sie eine alte ersetzt.
+        "--startprobe" => return Some(i32::from(afv_core::pdf::Pdfium::load(&crate::shell::exe_dir()).is_err())),
         // Update-Fenster mit einer lokalen latest.json zeigen (Abnahme durch Design, Prüfungen).
         "--update-vorschau" => {
             let path = std::env::args_os().nth(2)?;
@@ -115,17 +125,35 @@ fn install(show: bool) -> Result<(), String> {
     if !crate::shell::same_file(&src, &dst) {
         std::fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
         // Update: alter Leertasten-Dienst und offenes Viewer-Fenster halten die alte Exe, vorher beenden.
-        remove_space_service();
-        crate::instance::close_running();
-        // Die Exe selbst, auch wenn sie umbenannt wurde („AllFileViewer (1).exe“).
-        let me = std::env::current_exe().map_err(|e| e.to_string())?;
-        copy_retry(&me, &dst.join(FILES[0])).map_err(|e| format!("{}: {e}", FILES[0]))?;
-        for f in &FILES[1..] {
-            let from = src.join(f);
-            if from.exists() {
-                copy_retry(&from, &dst.join(f)).map_err(|e| format!("{f}: {e}"))?;
-            }
+        // Eine Fassung unter dem alten Namen läuft weiter, bis die neue vollständig ist und startet.
+        let fresh = !dst.join(FILES[0]).exists();
+        if !fresh {
+            remove_space_service();
+            crate::instance::close_running();
         }
+        // Die Exe selbst, auch wenn sie umbenannt wurde („AllroundFileViewer (1).exe“).
+        let me = std::env::current_exe().map_err(|e| e.to_string())?;
+        let copied = (|| {
+            copy_retry(&me, &dst.join(FILES[0])).map_err(|e| format!("{}: {e}", FILES[0]))?;
+            for f in &FILES[1..] {
+                let from = src.join(f);
+                if from.exists() {
+                    copy_retry(&from, &dst.join(f)).map_err(|e| format!("{f}: {e}"))?;
+                }
+            }
+            match std::process::Command::new(dst.join(FILES[0])).arg("--startprobe").status() {
+                Ok(s) if s.success() => Ok(()),
+                _ => Err(t("Das Programm startet nach dem Kopieren nicht.", "The program does not start after copying.").to_string()),
+            }
+        })();
+        if let Err(e) = copied {
+            if fresh {
+                let _ = std::fs::remove_dir_all(&dst);
+            }
+            return Err(e);
+        }
+        crate::instance::close_running();
+        take_settings();
     }
     let exe = dst.join(FILES[0]);
     register(&exe)?;
@@ -142,6 +170,227 @@ fn install(show: bool) -> Result<(), String> {
     }
     let _ = std::process::Command::new(&exe).current_dir(&dst).spawn();
     Ok(())
+}
+
+/// Einstellungen, Statistikkennung und gemerkte Standardprogramme der Versionen bis 1.9.4 einmal
+/// übernehmen (Installation und erster Start, auch von Windows Portable). Die alten Werte bleiben stehen,
+/// bis `take_over` die alte Installation entfernt.
+pub fn take_settings() {
+    if setting_dword(TAKEN_SETTING).is_some() || !key_exists(OLD_APP_KEY) {
+        return;
+    }
+    // Über einen Zwischenschlüssel ohne die Dateitypen: Sie gehören noch zum alten Namen und
+    // überschrieben sonst, was `register` für den neuen schon eingetragen hat.
+    let temp = format!("{APP_KEY}.neu");
+    let mut ok = copy_key(OLD_APP_KEY, &temp);
+    delete_tree(&format!(r"{temp}\Capabilities"));
+    ok = ok && copy_key(&temp, APP_KEY);
+    delete_tree(&temp);
+    if !ok {
+        return;
+    }
+    // Letzte Position und Zielordner; die Symbole entstehen neu.
+    let (old, new) = (crate::shell::data_dir().with_file_name(afv_core::OLD_NAME), crate::shell::data_dir());
+    let _ = std::fs::create_dir_all(&new);
+    for e in std::fs::read_dir(&old).into_iter().flatten().flatten() {
+        let to = new.join(e.file_name());
+        if e.path().is_file() && !to.exists() {
+            let _ = std::fs::copy(e.path(), to);
+        }
+    }
+    let _ = set_dword(APP_KEY, TAKEN_SETTING, 1);
+}
+
+fn copy_key(from: &str, to: &str) -> bool {
+    let (mut a, mut b) = (HKEY::default(), HKEY::default());
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(from), None, KEY_READ, &mut a) != ERROR_SUCCESS {
+            return false;
+        }
+        let r = RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(to), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_ALL_ACCESS, None, &mut b, None);
+        let ok = r == ERROR_SUCCESS && RegCopyTreeW(a, PCWSTR::null(), b) == ERROR_SUCCESS;
+        if r == ERROR_SUCCESS {
+            let _ = RegCloseKey(b);
+        }
+        let _ = RegCloseKey(a);
+        ok
+    }
+}
+
+fn delete_tree(path: &str) {
+    unsafe {
+        let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(path));
+    }
+}
+
+/// Alte Installation (bis 1.9.4) ablösen, nachdem die neue vollständig registriert ist. Hat der Benutzer
+/// das Programm unter dem alten Namen als Standard gewählt, steht die alte ProgID in `UserChoice`; dort
+/// schreibt nur Windows. Für genau diese Endungen bleibt sie deshalb bestehen und startet die neue Exe.
+/// Läuft bei jeder Installation: wechselt der Benutzer später, verschwindet die alte ProgID.
+fn take_over(exe: &Path) {
+    if key_exists(OLD_UNINSTALL) || key_exists(OLD_APP_KEY) {
+        let _ = set_dword(APP_KEY, PENDING_SETTING, 1);
+    }
+    // Die alte Fassung wurde wieder installiert: noch einmal ganz ablösen.
+    if key_exists(OLD_UNINSTALL) && setting_dword(TAKEN_SETTING) == Some(2) {
+        let _ = set_dword(APP_KEY, TAKEN_SETTING, 1);
+    }
+    let old_app = format!("{}.exe", afv_core::OLD_FILE);
+    let mut app_chosen = false;
+    let mut shared_chosen = false;
+    let mut exts: std::collections::BTreeSet<String> = afv_core::formats::all_extensions().map(String::from).collect();
+    exts.extend(sub_keys(CLASSES).iter().filter_map(|k| k.strip_prefix(OLD_PREFIX)).filter(|e| *e != "Datei").map(String::from));
+    for ext in &exts {
+        let old = format!("{OLD_PREFIX}{ext}");
+        let chosen = chosen_old(ext);
+        app_chosen |= chosen.as_deref().is_some_and(|p| p.starts_with("Applications"));
+        shared_chosen |= chosen.as_deref() == Some(OLD_PROGID);
+        // Mit Strg+D ohne Fenster eingetragen: dort steht jetzt die neue ProgID.
+        if chosen.as_ref() != Some(&old) && class_default(ext).is_some_and(|p| p.eq_ignore_ascii_case(&old)) {
+            if !key_exists(&format!(r"{CLASSES}\{PROGID_PREFIX}{ext}")) {
+                let _ = register_ext(exe, ext, None);
+            }
+            let _ = set_str(&format!(r"{CLASSES}\.{ext}"), "", &format!("{PROGID_PREFIX}{ext}"));
+        }
+        let owp = format!(r"{CLASSES}\.{ext}\OpenWithProgids");
+        if chosen.is_some() {
+            let icon = icons_dir().join(format!("{ext}.ico"));
+            let _ = register_ext(exe, ext, icon.exists().then_some(icon));
+        }
+        if chosen.as_ref() != Some(&old) {
+            delete_tree(&format!(r"{CLASSES}\{old}"));
+            delete_value(&owp, &old);
+        }
+        delete_if_empty(&owp);
+        delete_if_empty(&format!(r"{CLASSES}\.{ext}"));
+    }
+    let cmd = format!("\"{}\" \"%1\"", exe.display());
+    for (chosen, class) in [(app_chosen, format!(r"Applications\{old_app}")), (shared_chosen, OLD_PROGID.to_string())] {
+        let key = format!(r"{CLASSES}\{class}");
+        delete_tree(&key);
+        if chosen {
+            let _ = set_str(&format!(r"{key}\shell\open\command"), "", &cmd);
+            let _ = set_str(&key, "FriendlyAppName", PRODUCT_NAME);
+        }
+    }
+    let old_exe = afv_core::old_install_dir().join(&old_app);
+    move_links(&old_exe, exe);
+    delete_tree(&format!(r"{CLASSES}\*\shell\{}", afv_core::OLD_NAME));
+    delete_value(r"Software\RegisteredApplications", afv_core::OLD_NAME);
+    forget_cached_name(&old_exe);
+    let _ = std::fs::remove_file(start_menu_link().with_file_name(format!("{}.lnk", afv_core::OLD_NAME)));
+    delete_tree(OLD_UNINSTALL);
+    take_settings();
+    delete_value(APP_KEY, PENDING_SETTING);
+    remove_old_files();
+}
+
+/// Beim Start der installierten Fassung, im eigenen Thread: unterbrochene Übernahme abschließen, sonst nur
+/// Reste löschen.
+pub fn finish_take_over() {
+    if setting_dword(PENDING_SETTING).is_some() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let _ = register(&install_dir().join(FILES[0]));
+            CoUninitialize();
+        }
+    } else if setting_dword(TAKEN_SETTING) != Some(2) {
+        remove_old_files();
+        // Nur einmal: Danach gehören Schlüssel und Ordner einer portabel weiter genutzten alten Fassung.
+        if !key_exists(OLD_APP_KEY) && !afv_core::old_install_dir().exists() {
+            let _ = set_dword(APP_KEY, TAKEN_SETTING, 2);
+        }
+    }
+}
+
+/// Einstellungen, Programm- und Datenordner und geladene Updates der Versionen bis 1.9.4 löschen, außer es
+/// gibt (wieder) eine eingetragene alte Installation oder die Einstellungen sind noch nicht übernommen.
+/// Was gerade noch gesperrt ist oder die alte Fassung beim Beenden neu anlegt, nimmt der erste Start mit.
+fn remove_old_files() {
+    let taken = setting_dword(TAKEN_SETTING);
+    if taken == Some(2) || key_exists(OLD_UNINSTALL) || (key_exists(OLD_APP_KEY) && taken.is_none()) {
+        return;
+    }
+    delete_tree(OLD_APP_KEY);
+    for dir in [
+        afv_core::old_install_dir(),
+        crate::shell::data_dir().with_file_name(afv_core::OLD_NAME),
+        std::env::temp_dir().join(format!("{}-update", afv_core::OLD_FILE)),
+    ] {
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Verknüpfungen auf Desktop und Taskleiste, die auf die alte Exe zeigen, auf die neue umstellen.
+fn move_links(old: &Path, new: &Path) {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath};
+    let desktop = unsafe { SHGetKnownFolderPath(&FOLDERID_Desktop, KNOWN_FOLDER_FLAG(0), None) }.ok().map(|p| unsafe {
+        let s = PathBuf::from(p.to_string().unwrap_or_default());
+        CoTaskMemFree(Some(p.0 as *const _));
+        s
+    });
+    let pins = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
+    for (dir, rename) in [(desktop, true), (pins, false)] {
+        let Some(dir) = dir else { continue };
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let link = e.path();
+            if !link.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) || !matches!(retarget(&link, old, new), Ok(true)) {
+                continue;
+            }
+            // Namen angehefteter Verknüpfungen merkt sich die Taskleiste, die bleiben.
+            let name = link.file_name().map(|n| n.to_string_lossy().replace(afv_core::OLD_NAME, PRODUCT_NAME)).unwrap_or_default();
+            let to = link.with_file_name(name);
+            if rename && to != link && !to.exists() {
+                let _ = std::fs::rename(&link, &to);
+            }
+        }
+    }
+}
+
+/// Zeigt die Verknüpfung auf `old`, dann auf `new` umstellen (Argumente und Tastenkombination bleiben).
+fn retarget(link: &Path, old: &Path, new: &Path) -> windows::core::Result<bool> {
+    use windows::Win32::System::Com::STGM_READWRITE;
+    unsafe {
+        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let pf: IPersistFile = sl.cast()?;
+        pf.Load(&HSTRING::from(link.as_os_str()), STGM_READWRITE)?;
+        let mut buf = [0u16; 1024];
+        sl.GetPath(&mut buf, std::ptr::null_mut(), 0)?;
+        let target = String::from_utf16_lossy(&buf[..buf.iter().position(|c| *c == 0).unwrap_or(buf.len())]);
+        if !target.eq_ignore_ascii_case(&old.to_string_lossy()) {
+            return Ok(false);
+        }
+        sl.SetPath(&HSTRING::from(new.as_os_str()))?;
+        if let Some(dir) = new.parent() {
+            sl.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
+        }
+        sl.SetIconLocation(&HSTRING::from(new.as_os_str()), 0)?;
+        pf.Save(&HSTRING::from(link.as_os_str()), true)?;
+        Ok(true)
+    }
+}
+
+/// Namen der Unterschlüssel.
+fn sub_keys(path: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut key = HKEY::default();
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, KEY_READ, &mut key) != ERROR_SUCCESS {
+            return out;
+        }
+        let mut buf = [0u16; 256];
+        loop {
+            let mut len = buf.len() as u32;
+            if RegEnumKeyExW(key, out.len() as u32, Some(PWSTR(buf.as_mut_ptr())), &mut len, None, None, None, None) != ERROR_SUCCESS {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&buf[..len as usize]));
+        }
+        let _ = RegCloseKey(key);
+    }
+    out
 }
 
 /// Kopieren; ist das Ziel noch gesperrt (Prozess endet gerade), bis zu 3 s erneut versuchen.
@@ -175,13 +424,6 @@ pub fn register(exe: &Path) -> Result<(), String> {
         remember_original(ext);
         register_ext(exe, ext, icons.then(|| icons_dir().join(format!("{ext}.ico"))))?;
     }
-    // Ältere Versionen: gemeinsame ProgID nicht mehr anbieten (Schlüssel bleibt für gewählte Standards).
-    for ext in afv_core::formats::all_extensions() {
-        delete_value(&format!(r"{CLASSES}\.{ext}\OpenWithProgids"), OLD_PROGID);
-    }
-    if old_progid_exists() {
-        set_str(&format!(r"{CLASSES}\{OLD_PROGID}\shell\open\command"), "", &format!("\"{exe_s}\" \"%1\""))?;
-    }
     // „Installierte Apps“ (Einstellungen), nur wenn im Programmordner installiert.
     if crate::shell::same_file(Path::new(&dir), &install_dir()) {
         set_str(UNINSTALL, "DisplayName", PRODUCT_NAME)?;
@@ -195,6 +437,7 @@ pub fn register(exe: &Path) -> Result<(), String> {
         let kb = FILES.iter().filter_map(|f| std::fs::metadata(exe.with_file_name(f)).ok()).map(|m| m.len()).sum::<u64>() / 1024;
         set_dword(UNINSTALL, "EstimatedSize", kb as u32)?;
         let _ = create_link(exe, &start_menu_link());
+        take_over(exe);
     }
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
     Ok(())
@@ -214,7 +457,7 @@ fn register_app(exe: &Path) -> Result<(), String> {
     set_str(r"Software\RegisteredApplications", PRODUCT_NAME, &format!(r"{APP_KEY}\Capabilities"))
 }
 
-/// Namen dieser Exe aus dem Zwischenspeicher von Windows löschen (kann noch „allfileviewer.exe“ sein).
+/// Namen dieser Exe aus dem Zwischenspeicher von Windows löschen (kann noch „allroundfileviewer.exe“ sein).
 fn forget_cached_name(exe: &Path) {
     const MUI_CACHE: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
     for v in ["FriendlyAppName", "ApplicationCompany"] {
@@ -222,9 +465,8 @@ fn forget_cached_name(exe: &Path) {
     }
 }
 
-/// Eine Endung: eigene ProgID mit Symbol und Befehl, als Kandidat eintragen.
-fn register_ext(exe: &Path, ext: &str, icon: Option<PathBuf>) -> Result<(), String> {
-    let progid = format!("{PROGID_PREFIX}{ext}");
+/// ProgID einer Endung mit Name, Symbol und Befehl.
+fn write_progid(exe: &Path, ext: &str, progid: &str, icon: Option<PathBuf>) -> Result<(), String> {
     let prog = format!(r"{CLASSES}\{progid}");
     let icon = match icon {
         Some(p) => p.display().to_string(),
@@ -239,9 +481,48 @@ fn register_ext(exe: &Path, ext: &str, icon: Option<PathBuf>) -> Result<(), Stri
     }) {
         set_str(&prog, "TypeOverlay", "")?;
     }
-    set_value(&format!(r"{CLASSES}\.{ext}\OpenWithProgids"), &progid, REG_NONE, &[])?;
-    set_str(&format!(r"{APP_KEY}\Capabilities\FileAssociations"), &format!(".{ext}"), &progid)?;
-    set_str(&format!(r"{CLASSES}\Applications\{}\SupportedTypes", afv_core::EXE_NAME), &format!(".{ext}"), "")
+    Ok(())
+}
+
+/// Eine Endung: eigene ProgID, als Kandidat eintragen.
+fn register_ext(exe: &Path, ext: &str, icon: Option<PathBuf>) -> Result<(), String> {
+    let new = format!("{PROGID_PREFIX}{ext}");
+    let owp = format!(r"{CLASSES}\.{ext}\OpenWithProgids");
+    let assoc = format!(r"{APP_KEY}\Capabilities\FileAssociations");
+    let types = format!(r"{CLASSES}\Applications\{}\SupportedTypes", afv_core::EXE_NAME);
+    let dot = format!(".{ext}");
+    if let Some(old) = chosen_old(ext) {
+        delete_value(&owp, &new);
+        delete_value(&assoc, &dot);
+        delete_value(&types, &dot);
+        delete_tree(&format!(r"{CLASSES}\{new}"));
+        if old.starts_with(OLD_PREFIX) {
+            // Die gemeinsame Kennung „Datei“ gilt für alle Endungen, `take_over` schreibt sie einmal.
+            if old != OLD_PROGID {
+                write_progid(exe, ext, &old, icon)?;
+            }
+            set_value(&owp, &old, REG_NONE, &[])?;
+            set_str(&assoc, &dot, &old)?;
+        }
+        return Ok(());
+    }
+    write_progid(exe, ext, &new, icon)?;
+    set_value(&owp, &new, REG_NONE, &[])?;
+    // Kennungen bis 1.9.4 nicht mehr anbieten.
+    delete_value(&owp, &format!("{OLD_PREFIX}{ext}"));
+    delete_value(&owp, OLD_PROGID);
+    set_str(&assoc, &dot, &new)?;
+    set_str(&types, &dot, "")
+}
+
+/// Hat der Benutzer den Viewer unter dem Namen bis 1.9.4 gewählt? Dann bleibt für die Endung genau diese
+/// Kennung angemeldet: Eine zweite, neue Kennung hielte Windows für ein neues Programm und fragte beim
+/// Öffnen wieder nach der App.
+fn chosen_old(ext: &str) -> Option<String> {
+    let p = user_choice(ext)?;
+    [format!("{OLD_PREFIX}{ext}"), OLD_PROGID.to_string(), format!(r"Applications\{}.exe", afv_core::OLD_FILE)]
+        .into_iter()
+        .find(|o| p.eq_ignore_ascii_case(o))
 }
 
 /// Strg+D: die Endung als Kandidat bereitstellen (installierte Exe, sonst diese), mit Symbol.
@@ -397,7 +678,14 @@ pub fn clear_dead_end(ext: &str) -> bool {
 }
 
 fn is_ours(ext: &str, progid: &str) -> bool {
-    [format!("{PROGID_PREFIX}{ext}"), OLD_PROGID.to_string(), format!(r"Applications\{}", afv_core::EXE_NAME)]
+    // Auch die Namen bis 1.9.4: Der Benutzer kann sie als Standard gewählt haben, siehe `take_over`.
+    [
+        format!("{PROGID_PREFIX}{ext}"),
+        format!(r"Applications\{}", afv_core::EXE_NAME),
+        format!("{OLD_PREFIX}{ext}"),
+        format!(r"Applications\{}.exe", afv_core::OLD_FILE),
+        OLD_PROGID.to_string(),
+    ]
         .iter()
         .any(|o| progid.eq_ignore_ascii_case(o))
 }
@@ -420,10 +708,6 @@ fn icons_dir() -> PathBuf {
     crate::shell::data_dir().join("Symbole")
 }
 
-fn old_progid_exists() -> bool {
-    key_exists(&format!(r"{CLASSES}\{OLD_PROGID}"))
-}
-
 /// Leertasten-Dienst älterer Versionen beenden und samt Autostart und Einstellung entfernen.
 fn remove_space_service() {
     delete_value(RUN, OLD_SPACE_RUN);
@@ -442,22 +726,28 @@ pub fn unregister() {
     // Auch Endungen, die der Benutzer mit Strg+D dazugenommen hat.
     let mut exts: std::collections::BTreeSet<String> = afv_core::formats::all_extensions().map(String::from).collect();
     exts.extend(value_names(&format!(r"{APP_KEY}\Capabilities\FileAssociations")).iter().filter_map(|n| n.strip_prefix('.')).map(String::from));
+    exts.extend(sub_keys(CLASSES).iter().filter_map(|k| k.strip_prefix(OLD_PREFIX)).map(String::from));
     for ext in &exts {
         restore_class_default(ext);
         let owp = format!(r"{CLASSES}\.{ext}\OpenWithProgids");
         let progid = format!("{PROGID_PREFIX}{ext}");
         delete_value(&owp, &progid);
         delete_value(&owp, OLD_PROGID);
+        delete_value(&owp, &format!("{OLD_PREFIX}{ext}"));
         delete_if_empty(&owp);
         delete_if_empty(&format!(r"{CLASSES}\.{ext}"));
-        unsafe {
-            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{CLASSES}\{progid}")));
-        }
+        delete_tree(&format!(r"{CLASSES}\{progid}"));
+        delete_tree(&format!(r"{CLASSES}\{OLD_PREFIX}{ext}"));
     }
-    for k in [CONTEXT_MENU.to_string(), format!(r"{CLASSES}\{OLD_PROGID}"), format!(r"{CLASSES}\Applications\{}", afv_core::EXE_NAME), APP_KEY.to_string(), UNINSTALL.to_string()] {
-        unsafe {
-            let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(k.as_str()));
-        }
+    for k in [
+        CONTEXT_MENU.to_string(),
+        format!(r"{CLASSES}\{OLD_PROGID}"),
+        format!(r"{CLASSES}\Applications\{}", afv_core::EXE_NAME),
+        format!(r"{CLASSES}\Applications\{}.exe", afv_core::OLD_FILE),
+        APP_KEY.to_string(),
+        UNINSTALL.to_string(),
+    ] {
+        delete_tree(&k);
     }
     delete_value(r"Software\RegisteredApplications", PRODUCT_NAME);
     remove_space_service();
@@ -471,6 +761,7 @@ fn uninstall() -> Result<(), String> {
     crate::usage::forget();
     unregister();
     let _ = std::fs::remove_dir_all(crate::shell::data_dir());
+    let _ = std::fs::remove_dir_all(crate::update::work_dir());
     // Die laufende Exe kann sich nicht selbst löschen: das übernimmt cmd, kurz nach dem Ende.
     let dir = install_dir();
     if dir.exists() {
@@ -487,7 +778,7 @@ fn uninstall() -> Result<(), String> {
     Ok(())
 }
 
-/// Windows-Einstellungen bei „Standard-Apps → AllFileViewer“ öffnen.
+/// Windows-Einstellungen bei „Standard-Apps → AllroundFileViewer“ öffnen.
 pub fn open_default_apps() {
     let uri = HSTRING::from(format!("ms-settings:defaultapps?registeredAppUser={PRODUCT_NAME}"));
     unsafe {
@@ -539,10 +830,14 @@ pub(crate) fn setting_dword(name: &str) -> Option<u32> {
     (r == ERROR_SUCCESS).then_some(v)
 }
 
-/// Darstellung (Menü › Einstellungen): 0 = dunkel, 1 = hell, 2 oder nichts = wie System (Standard).
+/// Darstellung (Menü › Einstellungen): 0 oder nichts = dunkel (Standard), 1 = hell, 2 = System.
 pub(crate) const THEME_SETTING: &str = "Darstellung";
 
-/// Sprache (Menü › Einstellungen): 0 = wie System (Standard), 1 = Deutsch, 2 = Englisch.
+/// Eingeblendete Leisten der letzten Sitzung, Bits: 1 Dateiinformationen,
+/// 2 Navigationszeile, 4 Filmstreifen.
+pub(crate) const VIEWS_SETTING: &str = "Ansichten";
+
+/// Sprache (Menü › Einstellungen): 0 = System (Standard), 1 = Deutsch, 2 = Englisch.
 pub(crate) const LANG_SETTING: &str = "Sprache";
 
 /// Sprache der Oberfläche nach der Einstellung setzen.
@@ -554,12 +849,11 @@ pub(crate) fn apply_language() {
     });
 }
 
-/// Soll AllFileViewer hell erscheinen?
+/// Soll AllroundFileViewer hell erscheinen?
 pub(crate) fn light_theme() -> bool {
     match setting_dword(THEME_SETTING) {
-        Some(0) => false,
         Some(1) => true,
-        _ => {
+        Some(2) => {
             let (mut v, mut size) = (0u32, 4u32);
             let r = unsafe {
                 RegGetValueW(
@@ -575,6 +869,7 @@ pub(crate) fn light_theme() -> bool {
             // Ohne den Wert ist Windows hell.
             r != ERROR_SUCCESS || v == 1
         }
+        _ => false,
     }
 }
 
@@ -678,9 +973,12 @@ mod tests {
         let keep = |v: &str| value_to_keep("md", Some(v.to_string()));
         assert_eq!(value_to_keep("md", None).as_deref(), Some(""));
         assert_eq!(keep("md_auto_file").as_deref(), Some("md_auto_file"));
-        assert_eq!(keep("AllFileViewer.md"), None);
-        assert_eq!(keep("allfileviewer.MD"), None);
+        assert_eq!(keep("AllroundFileViewer.md"), None);
+        assert_eq!(keep("allroundfileviewer.MD"), None);
         assert_eq!(keep(OLD_PROGID), None);
+        // Bis 1.9.4 hieß das Programm anders: auch diese Einträge sind eigene.
+        assert_eq!(keep("AllFileViewer.md"), None);
         assert_eq!(keep(r"Applications\allfileviewer.exe"), None);
+        assert_eq!(keep(r"Applications\allroundfileviewer.exe"), None);
     }
 }

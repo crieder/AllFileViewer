@@ -15,7 +15,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient, ValidateRect,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
@@ -236,6 +236,8 @@ impl App {
         store: StateStore,
         screen: (u32, u32),
     ) -> App {
+        // Leisten wie zuletzt; beim ersten Start nur die Navigationszeile.
+        let views = crate::setup::setting_dword(crate::setup::VIEWS_SETTING).unwrap_or(2);
         App {
             hwnd: HWND::default(),
             gpu: None,
@@ -268,8 +270,8 @@ impl App {
             fullscreen: None,
             first_shown: false,
             sharp_shown: false,
-            show_info: false,
-            show_nav: true,
+            show_info: views & 1 != 0,
+            show_nav: views & 2 != 0,
             flash: None,
             update_manual: false,
             rdrag: None,
@@ -278,7 +280,7 @@ impl App {
             info_doc: None,
             info_hot: None,
             info_edit: None,
-            show_strip: false,
+            show_strip: views & 4 != 0,
             thumbs: HashMap::new(),
             strip_hits: Vec::new(),
             search: None,
@@ -1129,6 +1131,7 @@ impl App {
                 }
                 self.vw = w as f32;
                 self.vh = h as f32;
+                self.update_title();
                 self.info_end_edit(true);
                 if let Some(g) = self.gpu.as_mut() {
                     if g.resize(w, h).is_err() {
@@ -1142,8 +1145,8 @@ impl App {
                 self.dirty = true;
                 self.frame();
             }
-            // Windows wechselt zwischen hell und dunkel: bei „Wie System“ mitgehen.
-            WM_SETTINGCHANGE if !matches!(crate::setup::setting_dword(crate::setup::THEME_SETTING), Some(0 | 1)) => {
+            // Windows wechselt zwischen hell und dunkel: bei „System“ mitgehen.
+            WM_SETTINGCHANGE if crate::setup::setting_dword(crate::setup::THEME_SETTING) == Some(2) => {
                 self.apply_theme();
                 return None;
             }
@@ -1161,6 +1164,7 @@ impl App {
                         SWP_NOZORDER | SWP_NOACTIVATE,
                     );
                 }
+                self.update_title();
                 self.rescale_pdfs();
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -1828,10 +1832,89 @@ impl App {
             .unwrap_or_default();
         let pos = if self.files.len() > 1 { format!(" ({}/{})", self.index + 1, self.files.len()) } else { String::new() };
         // Ohne Datei (Startfenster) nur der Produktname, ohne führenden Strich.
-        let title = if name.is_empty() { afv_core::PRODUCT_NAME.to_string() } else { format!("{name}{pos} – {}", afv_core::PRODUCT_NAME) };
+        // Windows kürzte sonst hinten, also den Programmnamen: lieber den Dateinamen in der Mitte.
+        let title = if name.is_empty() {
+            afv_core::PRODUCT_NAME.to_string()
+        } else {
+            let tail = format!("{pos} – {}", afv_core::PRODUCT_NAME);
+            // Neben dem Text stehen Symbol und drei Knöpfe.
+            let room = self.vw - 184.0 * self.ui();
+            let caption = CaptionFont::new(self.dpi as u32);
+            format!("{}{tail}", shorten_middle(&name, |n| caption.width(&format!("{n}{tail}")) <= room))
+        };
         unsafe {
-            let _ = SetWindowTextW(self.hwnd, &HSTRING::from(title));
+            let mut old = [0u16; 1024];
+            let n = GetWindowTextW(self.hwnd, &mut old) as usize;
+            if String::from_utf16_lossy(&old[..n]) != title {
+                let _ = SetWindowTextW(self.hwnd, &HSTRING::from(title));
+            }
         }
+    }
+}
+
+/// Schrift der Titelleiste, nur zum Messen.
+struct CaptionFont(windows::Win32::Graphics::Gdi::HDC, windows::Win32::Graphics::Gdi::HFONT);
+
+impl CaptionFont {
+    fn new(dpi: u32) -> CaptionFont {
+        use windows::Win32::Graphics::Gdi::{CreateCompatibleDC, CreateFontIndirectW, SelectObject};
+        let size = size_of::<NONCLIENTMETRICSW>() as u32;
+        let mut m = NONCLIENTMETRICSW { cbSize: size, ..Default::default() };
+        unsafe {
+            let _ = SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, size, Some((&mut m as *mut NONCLIENTMETRICSW).cast()), 0, dpi);
+            let (dc, font) = (CreateCompatibleDC(None), CreateFontIndirectW(&m.lfCaptionFont));
+            SelectObject(dc, font.into());
+            CaptionFont(dc, font)
+        }
+    }
+
+    fn width(&self, s: &str) -> f32 {
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        let mut size = windows::Win32::Foundation::SIZE::default();
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::GetTextExtentPoint32W(self.0, &wide, &mut size);
+        }
+        size.cx as f32
+    }
+}
+
+impl Drop for CaptionFont {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::DeleteDC(self.0);
+            let _ = windows::Win32::Graphics::Gdi::DeleteObject(self.1.into());
+        }
+    }
+}
+
+/// `s` in der Mitte mit „…“ kürzen, bis es passt (Anfang und Dateityp bleiben lesbar).
+fn shorten_middle(s: &str, mut fits: impl FnMut(&str) -> bool) -> String {
+    if fits(s) {
+        return s.to_string();
+    }
+    let c: Vec<char> = s.chars().collect();
+    let cut = |keep: usize| -> String {
+        c[..keep.div_ceil(2)].iter().chain(&['…']).chain(&c[c.len() - keep / 2..]).collect()
+    };
+    let (mut lo, mut hi) = (0, c.len().saturating_sub(1));
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if fits(&cut(mid)) { lo = mid } else { hi = mid - 1 }
+    }
+    cut(lo)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten_middle;
+
+    #[test]
+    fn file_name_is_cut_in_the_middle() {
+        let fit = |n: usize| move |s: &str| s.chars().count() <= n;
+        assert_eq!(shorten_middle("kurz.jpg", fit(8)), "kurz.jpg");
+        assert_eq!(shorten_middle("Ein sehr langer Name.jpg", fit(11)), "Ein s…e.jpg");
+        assert_eq!(shorten_middle("Größe.png", fit(1)), "…");
+        assert_eq!(shorten_middle("", fit(0)), "");
     }
 }
 

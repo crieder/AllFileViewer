@@ -67,7 +67,7 @@ pub fn objected(status: u16, body: &str) -> bool {
     status == 410 && body.split_whitespace().collect::<String>().contains(r#""status":"widersprochen""#)
 }
 
-/// Abstand zwischen zwei Meldungen (beim Start und während AllFileViewer läuft).
+/// Abstand zwischen zwei Meldungen (beim Start und während AllroundFileViewer läuft).
 pub const INTERVAL_SECS: u64 = 3 * 3600;
 
 /// Wieder melden? Nach einem Widerspruch (`off`) nie. `last`: Zeitpunkt der letzten Meldung (Unix-Sekunden), `now` jetzt. Eine Uhr, die

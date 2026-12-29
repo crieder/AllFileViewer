@@ -111,7 +111,7 @@ unsafe fn read() -> Result<Content, String> {
         if let Some(dib) = global_bytes(CF_DIB.0 as u32) {
             return Ok(Content::Bytes("bmp", dib));
         }
-        Err(t("In der Zwischenablage liegt nichts, was AllFileViewer anzeigen kann.", "The clipboard contains nothing AllFileViewer can display.").into())
+        Err(t("In der Zwischenablage liegt nichts, was AllroundFileViewer anzeigen kann.", "The clipboard contains nothing AllroundFileViewer can display.").into())
     }
 }
 

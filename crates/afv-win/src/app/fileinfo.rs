@@ -183,7 +183,7 @@ impl App {
             InfoAct::Resize => {
                 let Some(cur) = self.cur().and_then(|d| d.sizes.as_ref()).and_then(|s| s.first()).map(|s| (s.0 as u32, s.1 as u32)) else { return };
                 let Some(size) = parse_size(text, cur) else {
-                    self.toast_error(t("Größe bitte als „Breite × Höhe“, nur Breite oder in Prozent eingeben (z. B. 1920, 1920 × 1080, 50 %).", "Please enter the size as “width × height”, width only or in percent (e.g. 1920, 1920 × 1080, 50 %)."));
+                    self.toast_error(t("Größe bitte so eingeben: 1920 × 1080, 1920 oder 50 %", "Please enter the size like this: 1920 × 1080, 1920 or 50 %"));
                     return;
                 };
                 if size == cur {

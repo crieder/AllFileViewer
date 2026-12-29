@@ -1,5 +1,5 @@
-# Build von AllFileViewer: Tests, Release-Build, PDFium (geprüfte SHA-256), Lizenzhinweise.
-# Ergebnis: dist\ mit allfileviewer.exe, afv-cad.exe (STEP/IFC), afv-setup.exe (Setup-Starter), pdfium.dll, LICENSE.txt, NOTICE.txt und THIRD-PARTY-NOTICES.txt
+# Build von AllroundFileViewer: Tests, Release-Build, PDFium (geprüfte SHA-256), Lizenzhinweise.
+# Ergebnis: dist\ mit allroundfileviewer.exe, afv-cad.exe (STEP/IFC), afv-setup.exe (Setup-Starter), pdfium.dll, LICENSE.txt, NOTICE.txt und THIRD-PARTY-NOTICES.txt
 param([switch]$SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -46,7 +46,7 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory $dist | Out-Null
-Copy-Item 'target\release\allfileviewer.exe' $dist
+Copy-Item 'target\release\allroundfileviewer.exe' $dist
 Copy-Item 'target\release\afv-cad.exe' $dist
 Copy-Item 'target\release\afv-setup.exe' $dist
 Copy-Item (Join-Path $vendor 'bin\pdfium.dll') $dist
@@ -70,4 +70,4 @@ $py = if ($env:AFV_PYTHON) { $env:AFV_PYTHON } else { (Get-Command python -Error
 if ($py) { cmd /c "call `"$py`" tools\drittlizenzen.py `"$notice`" 2>&1"; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
 else { Write-Warning 'python fehlt: Rust-Lizenzen nicht in THIRD-PARTY-NOTICES.txt' }
 Get-ChildItem $dist | Select-Object Name, Length
-(Get-FileHash (Join-Path $dist 'allfileviewer.exe')).Hash
+(Get-FileHash (Join-Path $dist 'allroundfileviewer.exe')).Hash

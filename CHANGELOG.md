@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.9.5] – 2026-12-29
+
+### Deutsch
+- Neuer Name: AllFileViewer heißt jetzt AllroundFileViewer. Das Update übernimmt Einstellungen, zugeordnete Dateitypen, letzte Position und Verknüpfungen auf Desktop und Taskleiste.
+- PDF: Sichtbare Signaturen und andere Formularfelder werden angezeigt.
+- Dunkel ist jetzt voreingestellt. Wer schon gewählt hat, behält seine Wahl. Zur Auswahl stehen Hell, Dunkel und System.
+- Filmstreifen, Dateiinformationen und Navigationszeile sind beim nächsten Start so eingestellt wie zuletzt.
+- Dateiinformationen: Bei mehrseitigen Dokumenten nutzt die Seitenleiste die volle Höhe. „Größe“ heißt „Dateigröße“, „Abmessungen“ heißt „Größe“.
+- „Öffnen in“ zeigt alle passenden Programme und keine leeren Einträge mehr.
+- Beim Umwandeln eines Bilds bleibt im Dateinamen nur ein Dateityp in der Klammer stehen.
+- Lange Dateinamen werden in der Titelleiste und in Meldungen in der Mitte gekürzt, der Rest bleibt lesbar. Das Fenster hat eine Mindestgröße.
+- Die Rückfrage beim Ändern eines Bilds ist auch auf einem deutschen Windows ganz in der Sprache der Oberfläche.
+
+### English
+- New name: AllFileViewer is now AllroundFileViewer. The update keeps your settings, file type associations, last position and shortcuts on the desktop and taskbar.
+- PDF: visible signatures and other form fields are shown.
+- Dark is now the default. If you have already chosen, your choice stays. You can pick Light, Dark or System.
+- Filmstrip, file information and navigation bar start the way you left them.
+- File information: for documents with several pages the sidebar uses the full height. “Size” is now “File size”, “Dimensions” is now “Size”.
+- “Open in” lists all suitable programs and no more empty entries.
+- When you convert an image, only one file type stays in brackets in the file name.
+- Long file names are shortened in the middle in the title bar and in messages, so the rest stays readable. The window has a minimum size.
+- The question before changing an image is entirely in the interface language, also on a Windows in another language.
+
 ## [1.9.4] – 2026-12-27
 
 ### Deutsch

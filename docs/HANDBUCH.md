@@ -1,48 +1,48 @@
-# AllFileViewer – Handbuch (Entwurf)
+# AllroundFileViewer – Handbuch (Entwurf)
 
-> Entwurf. AllFileViewer steht für den Produktnamen, der noch festgelegt wird (im Programm: `afv_core::PRODUCT_NAME`);
-> allfileviewer steht für den Dateinamen in Kleinbuchstaben (`product_file!`). Beim Namensentscheid beide Platzhalter
+> Entwurf. AllroundFileViewer steht für den Produktnamen, der noch festgelegt wird (im Programm: `afv_core::PRODUCT_NAME`);
+> allroundfileviewer steht für den Dateinamen in Kleinbuchstaben (`product_file!`). Beim Namensentscheid beide Platzhalter
 > ersetzen. Das Logo ist endgültig (`assets/logo.svg`), Bildschirmfotos folgen.
 
-AllFileViewer zeigt Dateien sofort an: Fotos, PDFs, Text, Office-Dokumente, 3D-Modelle, Videos und Musik, ohne
+AllroundFileViewer zeigt Dateien sofort an: Fotos, PDFs, Text, Office-Dokumente, 3D-Modelle, Videos und Musik, ohne
 das jeweilige Programm zu öffnen. Es startet in Sekundenbruchteilen, blättert flüssig durch ganze Ordner und
 verändert nie eine Datei.
 
 ## 1. Installieren
 
-1. **AllFileViewer-<Version>-setup.exe** von der Website starten und **Installieren** wählen. Installiert wird nur
-   für Deinen Windows-Benutzer, Administratorrechte sind nicht nötig. Zum Schluss startet „AllFileViewer jetzt
-   starten“ das Programm. Ohne Fenster (Verteilung per Skript): `AllFileViewer-<Version>-setup.exe /S`.
-2. Alternativ Windows Portable (ZIP) entpacken, allfileviewer.exe ohne Datei starten und im Startfenster
+1. **AllroundFileViewer-<Version>-setup.exe** von der Website starten und **Installieren** wählen. Installiert wird nur
+   für Deinen Windows-Benutzer, Administratorrechte sind nicht nötig. Zum Schluss startet „AllroundFileViewer jetzt
+   starten“ das Programm. Ohne Fenster (Verteilung per Skript): `AllroundFileViewer-<Version>-setup.exe /S`.
+2. Alternativ Windows Portable (ZIP) entpacken, allroundfileviewer.exe ohne Datei starten und im Startfenster
    **Installieren (für diesen Benutzer)** wählen.
 3. **Als Standard-App für .jpg festlegen …** im Startfenster (mit der Endung der zuletzt geöffneten Datei) oder
-   **Strg+D** bei einer geöffneten Datei: Hast Du für den Dateityp noch kein Programm gewählt, ist AllFileViewer
-   sofort der Standard, ohne weiteres Fenster. Sonst öffnet sich die Auswahl von Windows: **AllFileViewer** wählen,
-   dann **Immer** (Windows 10: Haken bei „Immer“ setzen, dann **OK**). AllFileViewer meldet „Geschafft“, sobald die
+   **Strg+D** bei einer geöffneten Datei: Hast Du für den Dateityp noch kein Programm gewählt, ist AllroundFileViewer
+   sofort der Standard, ohne weiteres Fenster. Sonst öffnet sich die Auswahl von Windows: **AllroundFileViewer** wählen,
+   dann **Immer** (Windows 10: Haken bei „Immer“ setzen, dann **OK**). AllroundFileViewer meldet „Geschafft“, sobald die
    Zuordnung steht. Das geht auch bei Endungen, die Windows nicht kennt, aber nicht bei Programmdateien wie .exe.
    Beim Deinstallieren gilt für direkt eingetragene Dateitypen wieder der vorherige Wert.
-   Ohne Standard geht es auch per Rechtsklick auf die Datei → **AllFileViewer**.
+   Ohne Standard geht es auch per Rechtsklick auf die Datei → **AllroundFileViewer**.
 
 Zugeordnete Dateitypen zeigen im Explorer ein eigenes Symbol: die Endung („PDF“, „DOCX“) auf einem Blatt in
 der Farbe ihrer Gruppe (Fotos, PDF, Text, Office, Video, Audio …). Fotos und Videos behalten ihre
 Miniaturansicht; das Symbol erscheint bei ihnen nur in kleinen Ansichten.
 
-AllFileViewer liegt danach unter `%LOCALAPPDATA%\Programs\AllFileViewer` und steht im Startmenü und unter
+AllroundFileViewer liegt danach unter `%LOCALAPPDATA%\Programs\AllroundFileViewer` und steht im Startmenü und unter
 *Einstellungen → Apps → Installierte Apps*.
 
-**Deinstallieren:** *Einstellungen → Apps → Installierte Apps → AllFileViewer → Deinstallieren*. Dabei
+**Deinstallieren:** *Einstellungen → Apps → Installierte Apps → AllroundFileViewer → Deinstallieren*. Dabei
 verschwinden auch alle Einträge in der Registrierung und die gespeicherten Positionen.
 
 ## 2. Dateien öffnen
 
-- Im Explorer doppelklicken (wenn AllFileViewer die Standard-App ist) oder *Öffnen mit → AllFileViewer*.
-- Rechtsklick auf eine Datei → **AllFileViewer** (Windows 11: im klassischen Menü, *Weitere Optionen anzeigen* oder Umschalt+F10).
+- Im Explorer doppelklicken (wenn AllroundFileViewer die Standard-App ist) oder *Öffnen mit → AllroundFileViewer*.
+- Rechtsklick auf eine Datei → **AllroundFileViewer** (Windows 11: im klassischen Menü, *Weitere Optionen anzeigen* oder Umschalt+F10).
 - Datei ins Fenster ziehen.
 - **Strg+O** oder im Startfenster **Datei öffnen …**.
 - **Strg+V** oder im Startfenster **Aus der Zwischenablage**: kopierte Dateien, Bilder (z. B. ein Ausschnitt aus dem
   Snipping Tool) und Text. Bilder und Text landen dafür in einem Temp-Ordner, der beim Beenden gelöscht wird.
 
-Läuft AllFileViewer schon, übernimmt das oberste Fenster eine geöffnete Datei. Ohne Datei gestartet, öffnet sich ein
+Läuft AllroundFileViewer schon, übernimmt das oberste Fenster eine geöffnete Datei. Ohne Datei gestartet, öffnet sich ein
 weiteres Fenster mit dem Startfenster; ebenso mit **Strg+N** (*Neues Fenster* im Menü). Das Startfenster zeigt das
 Logo groß im Hintergrund und darüber die Knöpfe; **Zuletzt: <Datei>** (oder Strg+L) öffnet die zuletzt angesehene
 Datei an derselben Stelle. Im Startfenster reicht das Logo bis an den oberen Fensterrand.
@@ -55,8 +55,8 @@ erscheint sie, wenn die Maus an den unteren Rand kommt oder eine Meldung eintrif
 **Sprache:** Die Oberfläche ist deutsch auf einem deutschen Windows, sonst englisch. *Menü → Einstellungen → Sprache
 (Language)* legt Deutsch oder English fest, unabhängig von Windows.
 
-**Hell oder dunkel:** Ohne eigene Wahl folgt die Darstellung Windows. *Menü → Einstellungen → Darstellung* legt Hell
-oder Dunkel fest.
+**Hell oder dunkel:** Voreingestellt ist Dunkel. *Menü → Einstellungen → Darstellung* bietet Hell, Dunkel und System
+(wie Windows).
 
 **Hilfe (F1):** eine eigene Seite im Fenster mit den Tabs **Tasten**, **Maus** und **Über** (Version, Updates,
 Lizenz, Impressum und Datenschutz). F1, Esc oder ✕ schließen sie; das Dokument darunter bleibt geladen.
@@ -105,9 +105,9 @@ mit Umschalt+Leertaste zur vorigen.
 | Entf | löschen (in den Papierkorb) |
 | Umschalt+1 … 9 | Zielordner für die Ziffer festlegen |
 | Alt+1 … 9 | Datei in den Zielordner verschieben |
-| Strg+D | AllFileViewer als Standard für diesen Dateityp festlegen (direkt oder mit der Auswahl von Windows) |
+| Strg+D | AllroundFileViewer als Standard für diesen Dateityp festlegen (direkt oder mit der Auswahl von Windows) |
 | F1 | Hilfe: Tasten, Maus, Über (Version, Updates, Lizenz, Hinweise, Impressum, Datenschutz) |
-| Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten); ist AllFileViewer selbst der Standard, das Programm, das es vorher war |
+| Enter, Doppelklick | im Standardprogramm öffnen (z. B. zum Bearbeiten); ist AllroundFileViewer selbst der Standard, das Programm, das es vorher war |
 | Umschalt+Enter | in anderer App öffnen (Windows-Auswahl „Öffnen mit“); im Menü unter *Öffnen in* stehen die passenden Programme von A bis Z, gleichnamige mit Version |
 | Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
@@ -131,7 +131,7 @@ Rahmen auf (bei Rasterbildern mit der Größe in Pixeln); mit gedrückter Strg-T
 kopiert den markierten Text bzw. den Ausschnitt in voller Auflösung.
 
 **Text in Bildern (Texterkennung):** Steht die Maus über einem Foto, einem Bildschirmfoto oder einer gescannten
-PDF-Seite, erkennt AllFileViewer den Text darin mit der Texterkennung von Windows (wie das Snipping Tool). Danach
+PDF-Seite, erkennt AllroundFileViewer den Text darin mit der Texterkennung von Windows (wie das Snipping Tool). Danach
 markiert und kopiert man ihn wie gewohnt: Ziehen, Doppelklick, Strg+A, Strg+C. Die Erkennung läuft im Hintergrund
 und erst, wenn die Maus über dem Bild steht; Öffnen und Blättern werden dadurch nicht langsamer. Erkannt werden die
 Sprachen, die in Windows installiert sind. **Strg+Umschalt+T** (oder *Text erkennen und kopieren* im Menü) kopiert
@@ -141,7 +141,7 @@ erinnert ein Hinweis daran, dass ein Rahmen den Bereich eingrenzt. Der Hinweis l
 Ziehen, einen Rahmen zieht man dort mit Umschalt oder Strg. Ein Klick daneben oder Esc hebt die Markierung auf. Office-Dateien
 und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, entscheidet dieser.
 
-## 5. Was AllFileViewer anzeigt
+## 5. Was AllroundFileViewer anzeigt
 
 | Art | Dateien | Hinweise |
 |---|---|---|
@@ -164,21 +164,21 @@ und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, e
 | Audio | .mp3, .wav, .flac, .m4a, .ogg u. a. | spielt sofort, mit Wellenform und Abspielmarke; Dauer, Abtastrate |
 
 **3D-Modelle:** Ziehen mit der Maus dreht, das Mausrad und + / − zoomen, ↑ / ↓ kippen, Umschalt+← / → drehen,
-Pos1 oder 0 stellt die Ansicht zurück. Die Dateiinformationen nennen Dreiecke und Abmessungen.
+Pos1 oder 0 stellt die Ansicht zurück. Die Dateiinformationen nennen Dreiecke und Größe.
 
 **STEP und IFC** liest das Hilfsprogramm afv-cad.exe im Programmordner, getrennt vom Viewer und mit Zeit- und
 Speichergrenze. Lässt sich eine Datei nicht zerlegen (fehlerhaft, zu groß, nicht unterstützte Flächenart),
 erscheint „nicht darstellbar“ mit dem Grund; der Viewer läuft weiter.
 
 **winmail.dat:** Outlook verschickt Nachrichten manchmal als winmail.dat, die viele Mailprogramme nicht öffnen.
-AllFileViewer zeigt Betreff, Absender, Empfänger, Datum und den Nachrichtentext mit Formatierung und Bildern im Text.
+AllroundFileViewer zeigt Betreff, Absender, Empfänger, Datum und den Nachrichtentext mit Formatierung und Bildern im Text.
 Die Anhänge stehen in einer Leiste darunter: Ein Klick auf den Namen öffnet den Anhang im passenden Viewer, ← / →
 blättern zwischen den Anhängen, die **Rücktaste** (oder Alt+←) führt zur Nachricht zurück. **⤓** speichert einen
 Anhang, **Alle speichern …** bzw. **Strg+S** legt alle in einem Ordner ab, vorhandene Dateien bleiben erhalten.
 Steckt eine weitere Outlook-Nachricht als Anhang darin, öffnet sie sich ebenso. Skripte in der Nachricht laufen
 nicht, und Bilder aus dem Internet werden nicht nachgeladen. Geöffnete Anhänge liegen nur vorübergehend im
 Temp-Ordner und werden beim Beenden gelöscht. Erkannt wird die Datei am Inhalt, nicht am Namen: Andere .dat-Dateien
-öffnet AllFileViewer nicht.
+öffnet AllroundFileViewer nicht.
 
 **I** blendet die Dateiinformationen ein: rechts neben dem Bild und so hoch wie es, mit allen Angaben, die Windows
 zur Datei kennt, geordnet in Datei, Bild bzw. Inhalt, Beschreibung (Titel, Autor, Markierungen …) und System. Bei
@@ -190,15 +190,15 @@ ab), Werte mit Pfeil öffnen eine Auswahl:
 | Name | umbenennen (markiert ist der Name ohne Endung) |
 | Ordner | Datei in einen anderen Ordner verschieben |
 | Dateityp | Bild als JPEG, PNG, TIFF, BMP, GIF oder JPEG XR speichern (neue Datei daneben) |
-| Größe | Ziel eingeben, z. B. „500 KB“: JPEG über die Qualität, sonst über kleinere Abmessungen |
-| Abmessungen | „1920 × 1080“, nur die Breite („1920“, Seitenverhältnis bleibt) oder „50 %“ |
+| Dateigröße | Ziel eingeben, z. B. „500 KB“: JPEG über die Qualität, sonst über eine kleinere Bildgröße |
+| Größe | „1920 × 1080“, nur die Breite („1920“, Seitenverhältnis bleibt) oder „50 %“ |
 | Farbtiefe | Graustufen, Farbe, Farbe mit Transparenz |
 | Auflösung | dpi; bei JPEG und PNG ohne Neuberechnung des Bildes |
 | Attribute | schreibgeschützt, versteckt, Archiv umschalten |
 | Erstellt | als TT.MM.JJJJ hh:mm |
 | Titel, Betreff, Markierungen, Kommentar, Autoren, Copyright, Kamera, Firma | in die Datei schreiben |
 
-Vor Änderungen am Bild fragt AllFileViewer, ob das Original ersetzt oder eine Kopie daneben gespeichert wird.
+Vor Änderungen am Bild fragt AllroundFileViewer, ob das Original ersetzt oder eine Kopie daneben gespeichert wird.
 Aufnahmedatum und andere EXIF-Angaben bleiben dabei erhalten. **F** blendet den Filmstreifen mit Vorschaubildern
 des Ordners ein.
 
@@ -207,11 +207,11 @@ Nach dem Kopieren und nach der Texterkennung blitzt das Bild kurz auf und ein le
 ## 6. Updates
 
 Die installierte Fassung sieht höchstens einmal je Stunde nach, ob es eine neue Version gibt, und zwar erst, wenn nach
-dem Start bzw. dem Öffnen einer Datei alles fertig geladen ist. Gibt es eine, lädt sie AllFileViewer im Hintergrund,
+dem Start bzw. dem Öffnen einer Datei alles fertig geladen ist. Gibt es eine, lädt sie AllroundFileViewer im Hintergrund,
 prüft die Signatur und meldet in der Statuszeile „Update … ist geladen“. Beim Beenden zeigt das Fenster
 **Update bereit** die installierte und die neue Version und darunter die Neuerungen, gegliedert in Neu, Verbessert und
 Behoben: **Jetzt installieren** (Enter) aktualisiert nach dem Schließen, **Später** (Esc) fragt beim nächsten
-Beenden wieder. Ohne Wahl installiert AllFileViewer nach 60 Sekunden von selbst; ein Balken über den Knöpfen und
+Beenden wieder. Ohne Wahl installiert AllroundFileViewer nach 60 Sekunden von selbst; ein Balken über den Knöpfen und
 die Sekunden im Knopf zeigen den Countdown. Beim ersten Start nach einem Update zeigt **Update installiert**
 einmal, was seit der vorherigen Version neu ist, auch übersprungene Versionen. **Strg+U** (oder *Nach Updates suchen* im Menü bzw. in der
 Hilfe) sucht sofort bzw. installiert ein geladenes Update gleich und startet neu. Windows Portable sucht nicht
@@ -219,19 +219,19 @@ nach Updates.
 
 | Befehl | Wirkung |
 |---|---|
-| `allfileviewer.exe --updates-aus` / `--updates-an` | Suche nach Updates aus- bzw. einschalten |
-| `allfileviewer.exe --kanal-rc` | auch Vorabversionen (Release Candidates) anbieten |
-| `allfileviewer.exe --kanal-stable` | nur stabile Versionen (Standard) |
+| `allroundfileviewer.exe --updates-aus` / `--updates-an` | Suche nach Updates aus- bzw. einschalten |
+| `allroundfileviewer.exe --kanal-rc` | auch Vorabversionen (Release Candidates) anbieten |
+| `allroundfileviewer.exe --kanal-stable` | nur stabile Versionen (Standard) |
 
 Übertragen wird dabei nur die Anfrage nach der Datei `latest.json`.
 
 ## 7. Datenschutz und Daten
 
-- AllFileViewer öffnet Dateien nur zum Lesen und verändert sie nicht (Ausnahmen: Entf, Verschieben mit Alt+Ziffer).
-- Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllFileViewer`;
+- AllroundFileViewer öffnet Dateien nur zum Lesen und verändert sie nicht (Ausnahmen: Entf, Verschieben mit Alt+Ziffer).
+- Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllroundFileViewer`;
   dort liegen auch die Dateisymbole.
-- Einstellungen und Programmdaten stehen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
-- Was AllFileViewer an unseren Server sendet, steht in der Hilfe (F1) unter „Über“ › „Impressum und Datenschutz“.
+- Einstellungen und Programmdaten stehen unter `HKEY_CURRENT_USER\Software\AllroundFileViewer`.
+- Was AllroundFileViewer an unseren Server sendet, steht in der Hilfe (F1) unter „Über“ › „Impressum und Datenschutz“.
 
 ## 8. Hilfe bei Problemen
 
@@ -241,9 +241,9 @@ nach Updates.
 | Office-Datei zeigt „keine Vorschau“ | Es ist kein Vorschau-Handler installiert (z. B. ohne Microsoft Office); Enter öffnet die Datei im Standardprogramm. |
 | Video oder Audio ohne Bild bzw. Wellenform | Codec fehlt; unter Windows N das „Media Feature Pack“ installieren. |
 | winmail.dat zeigt nur Text ohne Formatierung | Windows fehlt die MHT-Vorschau (Microsoft Windows Mail Mime Preview Handler); der Inhalt ist vollständig, nur ohne Gestaltung. |
-| Anhang öffnet sich nicht („zeigt AllFileViewer nicht an“) | Der Dateityp wird nicht angezeigt; ⤓ speichert ihn, dann im passenden Programm öffnen. |
+| Anhang öffnet sich nicht („zeigt AllroundFileViewer nicht an“) | Der Dateityp wird nicht angezeigt; ⤓ speichert ihn, dann im passenden Programm öffnen. |
 | Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.9.3 bei Strg+D; ab 1.9.4 öffnet Strg+D die Auswahl von Windows mit „Immer“. |
-| Im Fenster „Öffnen mit“ fehlt „Immer“, in den Eigenschaften fehlt „Ändern …“ | Windows sperrt die Auswahl, wenn der Dateityp einem Programm wie dem klassischen Editor (`notepad.exe`) zugeordnet ist. Datei in AllFileViewer öffnen, Strg+D drücken und bestätigen (ab 1.9.4). |
+| Im Fenster „Öffnen mit“ fehlt „Immer“, in den Eigenschaften fehlt „Ändern …“ | Windows sperrt die Auswahl, wenn der Dateityp einem Programm wie dem klassischen Editor (`notepad.exe`) zugeordnet ist. Datei in AllroundFileViewer öffnen, Strg+D drücken und bestätigen (ab 1.9.4). |
 
 ## 9. Systemvoraussetzungen
 

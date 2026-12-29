@@ -99,7 +99,7 @@ pub fn encode(src: &Path, out_ext: &str, e: &Edit) -> Result<Vec<u8>, String> {
         let dec = f.CreateDecoderFromFilename(&HSTRING::from(src.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnLoad).map_err(err)?;
         // Animation oder mehrseitiges TIFF: nur das erste Bild würde übernommen.
         if dec.GetFrameCount().unwrap_or(1) > 1 {
-            return Err(t("Die Datei enthält mehrere Bilder (Animation oder Seiten); AllFileViewer ändert nur einzelne Bilder.", "The file contains several images (animation or pages); AllFileViewer only edits single images.").into());
+            return Err(t("Die Datei enthält mehrere Bilder (Animation oder Seiten); AllroundFileViewer ändert nur einzelne Bilder.", "The file contains several images (animation or pages); AllroundFileViewer only edits single images.").into());
         }
         let same = dec.GetContainerFormat().is_ok_and(|c| c == target);
         let frame = dec.GetFrame(0).map_err(err)?;
@@ -246,9 +246,23 @@ pub fn save(bytes: &[u8], dst: &Path) -> Result<(), String> {
     res
 }
 
+/// „Foto (JPEG)“ und „Foto (JPEG 2)“ ohne die Klammer vom letzten Umwandeln: nur ein Typ bleibt stehen.
+fn without_format(stem: &str) -> &str {
+    let mut s = stem;
+    while let Some((head, inner)) = s.strip_suffix(')').and_then(|r| r.rsplit_once(" (")) {
+        let ours = FORMATS.iter().any(|(n, _)| inner.strip_prefix(n).is_some_and(|r| r.is_empty() || r.strip_prefix(' ').is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))));
+        if !ours || head.is_empty() {
+            break;
+        }
+        s = head;
+    }
+    s
+}
+
 /// Freier Name neben `path`: „Name (Zusatz).ext“, bei Bedarf mit Zähler.
 pub fn sibling(path: &Path, note: &str, ext: &str) -> PathBuf {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let stem = if FORMATS.iter().any(|(n, _)| *n == note) { without_format(&stem) } else { &stem };
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut n = 1;
     loop {
@@ -258,5 +272,23 @@ pub fn sibling(path: &Path, note: &str, ext: &str) -> PathBuf {
             return p;
         }
         n += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn one_format_in_brackets() {
+        for (a, b) in [
+            ("Foto", "Foto"),
+            ("Foto (JPEG)", "Foto"),
+            ("Foto (JPEG) (PNG 2)", "Foto"),
+            ("Foto (JPEG XR)", "Foto"),
+            ("Foto (Urlaub)", "Foto (Urlaub)"),
+            ("Foto (Urlaub) (GIF)", "Foto (Urlaub)"),
+            ("Foto (PNGs)", "Foto (PNGs)"),
+        ] {
+            assert_eq!(super::without_format(a), b);
+        }
     }
 }

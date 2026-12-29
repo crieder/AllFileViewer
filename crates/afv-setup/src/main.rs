@@ -124,17 +124,41 @@ struct Texts {
     failed: &'static str,
 }
 
-fn texts(dir: &Path, update: bool) -> Texts {
+/// Installierte Version laut „Installierte Apps“, auch unter dem Namen bis 1.9.4; None = keine.
+fn installed_version() -> Option<String> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let dirs = [(PRODUCT_NAME, installed_exe()), (afv_core::OLD_NAME, afv_core::old_install_dir())];
+    let (name, _) = dirs.into_iter().find(|(_, p)| p.exists())?;
+    let key = HSTRING::from(format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{name}"));
+    let mut buf = [0u16; 64];
+    let mut len = size_of_val(&buf) as u32;
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &key, windows::core::w!("DisplayVersion"), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut len))
+    };
+    let n = if r.is_ok() { (len as usize / 2).saturating_sub(1) } else { 0 };
+    Some(String::from_utf16_lossy(&buf[..n]))
+}
+
+fn texts(dir: &Path, installed: Option<&str>) -> Texts {
+    let german = dialog::german();
+    let note = match installed {
+        None => String::new(),
+        Some(VERSION) if german => "\n\nDiese Version ist schon installiert, sie wird noch einmal eingerichtet.".into(),
+        Some(VERSION) => "\n\nThis version is already installed and will be set up again.".into(),
+        Some("") if german => "\n\nDie installierte Version wird ersetzt.".into(),
+        Some("") => "\n\nThe installed version will be replaced.".into(),
+        Some(v) if german => format!("\n\nVersion {v} ist installiert, sie wird ersetzt."),
+        Some(v) => format!("\n\nVersion {v} is installed and will be replaced."),
+    };
     let dir = dir.display();
-    if dialog::german() {
+    if german {
         Texts {
             title: format!("{PRODUCT_NAME} {VERSION} – Setup"),
             welcome: concat!(afv_core::product_name!(), " installieren"),
             intro: format!(
                 "Der schnelle Viewer für Bilder, PDF, Office-Dokumente, Videos, 3D-Modelle und vieles mehr.\n\n\
                  {PRODUCT_NAME} wird nur für Deinen Windows-Benutzer installiert, Administratorrechte sind nicht nötig. \
-                 Updates kommen danach von selbst.{}\n\nOrdner: {dir}",
-                if update { "\n\nEine ältere Version ist installiert, sie wird ersetzt." } else { "" }
+                 Updates kommen danach von selbst.{note}\n\nOrdner: {dir}"
             ),
             install: "Installieren",
             license_show: "Lizenz anzeigen (MIT)",
@@ -157,8 +181,7 @@ fn texts(dir: &Path, update: bool) -> Texts {
             intro: format!(
                 "The fast viewer for images, PDF, Office documents, videos, 3D models and much more.\n\n\
                  {PRODUCT_NAME} is installed for your Windows user only, no administrator rights needed. \
-                 Updates arrive by themselves afterwards.{}\n\nFolder: {dir}",
-                if update { "\n\nAn older version is installed and will be replaced." } else { "" }
+                 Updates arrive by themselves afterwards.{note}\n\nFolder: {dir}"
             ),
             install: "Install",
             license_show: "Show license (MIT)",
@@ -279,7 +302,7 @@ fn wizard(data: &[u8]) -> Result<bool, String> {
     let f = dialog::load()?;
     let dir = afv_core::install_dir();
     let w = Wizard {
-        t: texts(&dir, installed_exe().exists()),
+        t: texts(&dir, installed_version().as_deref()),
         data: Arc::new(data.to_vec()),
         result: Arc::new(Mutex::new(None)),
         phase: Cell::new(Phase::Welcome),

@@ -8,7 +8,7 @@ param(
     # Ordner für Testdateien und Ergebnisse, sonst AFV_MESS_DIR oder %TEMP%\afv-messung
     [string]$Dir = $(if ($env:AFV_MESS_DIR) { $env:AFV_MESS_DIR } else { Join-Path $env:TEMP 'afv-messung' }),
     # zu messende Exe, sonst AFV_EXE oder dist\ im Repository
-    [string]$Exe = $(if ($env:AFV_EXE) { $env:AFV_EXE } else { Join-Path $PSScriptRoot '..\dist\allfileviewer.exe' }),
+    [string]$Exe = $(if ($env:AFV_EXE) { $env:AFV_EXE } else { Join-Path $PSScriptRoot '..\dist\allroundfileviewer.exe' }),
     [int]$Runs = 6,
     # Exe des Vorgängers (letzter Archiv-Build); ist sie da, gilt die Regressionsschranke.
     [string]$Vorgaenger = '',
@@ -108,7 +108,7 @@ $exes = [ordered]@{ neu = $Exe }
 if ($Vorgaenger) { $exes = [ordered]@{ alt = $Vorgaenger; neu = $Exe } }
 $env:AFV_EXIT_AFTER_FIRST = '1'
 # Ein noch offener Viewer würde die Starts übernehmen (zweiter Start nutzt dasselbe Fenster).
-Get-Process allfileviewer -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process allroundfileviewer -ErrorAction SilentlyContinue | Stop-Process -Force
 function Log-Of($k) { Join-Path $Dir $(if ($k -eq 'neu') { 'timing.txt' } else { "timing-$k.txt" }) }
 foreach ($k in $exes.Keys) { Remove-Item (Log-Of $k) -ErrorAction SilentlyContinue }
 function Measure-Files($list, [string]$Raster = '') {
@@ -134,7 +134,7 @@ function Get-Median($k) {
         $v = $_.Group.Ms | Sort-Object
         $m["$($_.Group[0].Datei) $($_.Group[0].Was)"] = $v[[int][math]::Floor($v.Count / 2)]
     }
-    $m['allfileviewer.exe groesse'] = (Get-Item $exes[$k]).Length / 1KB
+    $m['allroundfileviewer.exe groesse'] = (Get-Item $exes[$k]).Length / 1KB
     # Hilfsprogramm für STEP/IFC (ab 1.2.0) getrennt; fehlt es beim Vorgänger, erscheint es als NEU.
     $cad = Join-Path (Split-Path $exes[$k]) 'afv-cad.exe'
     if (Test-Path $cad) { $m['afv-cad.exe groesse'] = (Get-Item $cad).Length / 1KB }

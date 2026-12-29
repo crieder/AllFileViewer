@@ -1,4 +1,4 @@
-# AllFileViewer {VERSION}
+# AllroundFileViewer {VERSION}
 
 Schneller Datei-Viewer für Windows. Alle Tastenkürzel zeigt die Hilfe (F1) unter „Tasten“ und „Maus“.
 
@@ -13,7 +13,7 @@ E-Mail: {EMAIL_KOPIEREN}
 
 Verantwortlich ist der im Impressum genannte Inhaber.
 
-AllFileViewer zeigt Dateien nur auf diesem Rechner an. Inhalte und Dateinamen verlassen den Rechner nicht. Für manche Formate, etwa Office-Dokumente, nutzt das Programm die in Windows
+AllroundFileViewer zeigt Dateien nur auf diesem Rechner an. Inhalte und Dateinamen verlassen den Rechner nicht. Für manche Formate, etwa Office-Dokumente, nutzt das Programm die in Windows
 installierten Vorschau-Handler; sie stammen von der jeweils installierten Software und arbeiten lokal.
 
 **Update-Abfrage:** Einmal am Tag fragt das Programm bei software.solutions.foryou.at nach, ob es eine
@@ -25,10 +25,10 @@ Versionsinformation und der sichere Betrieb des Servers; Rechtsgrundlage ist das
 Programm sie im Hintergrund von derselben Adresse; für IP-Adresse und Serverprotokoll gilt dabei dasselbe. Es prüft
 ihre Signatur und fragt beim Beenden, ob sie installiert werden soll.
 
-Abschalten: `allfileviewer.exe --updates-aus` (wieder an: `--updates-an`).
+Abschalten: `allroundfileviewer.exe --updates-aus` (wieder an: `--updates-an`).
 
 Einstellungen und Programmdaten (etwa letzte Position und Zielordner) liegen nur in diesem Benutzerkonto unter
-`HKEY_CURRENT_USER\Software\AllFileViewer` und `%LOCALAPPDATA%\AllFileViewer`. Die Deinstallation
+`HKEY_CURRENT_USER\Software\AllroundFileViewer` und `%LOCALAPPDATA%\AllroundFileViewer`. Die Deinstallation
 entfernt beides.
 
 **Deine Rechte:** Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Widerspruch;
@@ -37,7 +37,7 @@ möglich.
 
 ## Lizenz und Haftung
 
-AllFileViewer ist kostenlos und steht unter der MIT-Lizenz. Gegenüber Verbrauchern bleibt die
+AllroundFileViewer ist kostenlos und steht unter der MIT-Lizenz. Gegenüber Verbrauchern bleibt die
 gesetzliche Haftung bei Vorsatz, grober Fahrlässigkeit und Personenschäden unberührt.
 
 {LICENSE}
@@ -48,7 +48,7 @@ gesetzliche Haftung bei Vorsatz, grober Fahrlässigkeit und Personenschäden unb
 
 ---
 
-# AllFileViewer {VERSION}
+# AllroundFileViewer {VERSION}
 
 Fast file viewer for Windows. All keyboard shortcuts are listed in the help (F1) under “Keys” and “Mouse”.
 
@@ -63,7 +63,7 @@ Email: {EMAIL_COPY}
 
 The controller is the owner named in the legal notice.
 
-AllFileViewer displays files only on this computer. Contents and file names do not leave the computer. For some formats, such as Office documents, the program uses the preview handlers
+AllroundFileViewer displays files only on this computer. Contents and file names do not leave the computer. For some formats, such as Office documents, the program uses the preview handlers
 installed in Windows; they come from the software you have installed and work locally.
 
 **Update check:** Once a day the program asks software.solutions.foryou.at whether a new version is
@@ -75,10 +75,10 @@ about 31 days. If a new version is available, the program downloads it in the ba
 address; the same applies to the IP address and the server log. It verifies the signature and asks on
 exit whether to install it.
 
-Turn off: `allfileviewer.exe --updates-aus` (turn on again: `--updates-an`).
+Turn off: `allroundfileviewer.exe --updates-aus` (turn on again: `--updates-an`).
 
 Settings and program data (such as the last position and target folders) are stored only in this user account under
-`HKEY_CURRENT_USER\Software\AllFileViewer` and `%LOCALAPPDATA%\AllFileViewer`. Uninstalling removes
+`HKEY_CURRENT_USER\Software\AllroundFileViewer` and `%LOCALAPPDATA%\AllroundFileViewer`. Uninstalling removes
 both.
 
 **Your rights:** access, rectification, erasure, restriction of processing and objection; contact via
@@ -86,7 +86,7 @@ the legal notice. You may lodge a complaint with the Austrian Data Protection Au
 
 ## License and liability
 
-AllFileViewer is free and licensed under the MIT License. For consumers, statutory liability
+AllroundFileViewer is free and licensed under the MIT License. For consumers, statutory liability
 for intent, gross negligence and personal injury remains unaffected.
 
 {LICENSE}

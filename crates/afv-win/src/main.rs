@@ -1,4 +1,4 @@
-//! AllFileViewer für Windows: natives Fenster, GPU-Darstellung, kein WebView.
+//! AllroundFileViewer für Windows: natives Fenster, GPU-Darstellung, kein WebView.
 #![windows_subsystem = "windows"]
 
 mod about;
@@ -34,7 +34,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 
 use afv_core::state::{Position, StateStore};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -54,6 +54,10 @@ fn main() {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok();
+    }
+    // Nicht bei Setup-Aufrufen: `--install` übernimmt die Einstellungen erst, wenn alles kopiert ist.
+    if !std::env::args_os().nth(1).is_some_and(|a| a.to_string_lossy().starts_with("--")) {
+        setup::take_settings();
     }
     gpu::theme::set_light(setup::light_theme());
     setup::apply_language();
@@ -108,6 +112,10 @@ fn main() {
         let _ = ShowWindow(hwnd, SW_SHOW);
     }
     with_app(|a| a.check_update());
+    // Reste einer Installation bis 1.9.4, die beim Update noch gesperrt waren oder nach einem Abbruch blieben.
+    if update::installed() {
+        std::thread::spawn(setup::finish_take_over);
+    }
     run(hwnd);
     usage::add_runtime();
     let install = with_app(|a| {
@@ -150,8 +158,12 @@ fn create_window(screen: (u32, u32)) -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassExW(&class);
-        let (w, h) = ((screen.0 as f32 * 0.8) as i32, (screen.1 as f32 * 0.85) as i32);
-        let (x, y) = ((screen.0 as i32 - w) / 2, (screen.1 as i32 - h) / 2);
+        // In die Arbeitsfläche einpassen: Bei hoher Skalierung ragte das Fenster sonst unter die Taskleiste.
+        let mut area = RECT { left: 0, top: 0, right: screen.0 as i32, bottom: screen.1 as i32 };
+        let _ = SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&mut area as *mut RECT).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+        let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+        let (w, h) = (((screen.0 as f32 * 0.8) as i32).min(aw), ((screen.1 as f32 * 0.85) as i32).min(ah));
+        let (x, y) = (area.left + (aw - w) / 2, area.top + (ah - h) / 2);
         CreateWindowExW(
             WINDOW_EX_STYLE::default(),
             &name,
@@ -229,6 +241,22 @@ fn run_deferred(app: &mut App) {
     }
 }
 
+/// Mindestgröße 480 × 360 bei 100 %, darunter passt der Programmname nicht mehr; nie größer als die
+/// Arbeitsfläche des Bildschirms.
+fn min_size(hwnd: HWND, m: &mut MINMAXINFO) {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) as i32;
+        let (mut w, mut h) = (480 * dpi / 96, 360 * dpi / 96);
+        if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            w = w.min(mi.rcWork.right - mi.rcWork.left);
+            h = h.min(mi.rcWork.bottom - mi.rcWork.top);
+        }
+        m.ptMinTrackSize = windows::Win32::Foundation::POINT { x: w, y: h };
+    }
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_DESTROY => {
@@ -236,6 +264,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             return LRESULT(0);
         }
         WM_ERASEBKGND => return LRESULT(1),
+        WM_GETMINMAXINFO => {
+            min_size(hwnd, unsafe { &mut *(lp.0 as *mut MINMAXINFO) });
+            return LRESULT(0);
+        }
         // Eingabefeld der Dateiinformationen dunkel (auch während die App beschäftigt ist).
         WM_CTLCOLOREDIT => return app::edit_colors(wp),
         _ => {}

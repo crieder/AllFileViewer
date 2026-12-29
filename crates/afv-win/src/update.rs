@@ -41,7 +41,7 @@ pub fn installed_from() -> Option<String> {
     }
     let from = match last {
         Some(v) => afv_core::update::is_newer(afv_core::VERSION, &v).then_some(v),
-        // Bis 1.9.1 gab es den Eintrag nicht: Hat AllFileViewer schon nach Updates gesucht, lief vorher
+        // Bis 1.9.1 gab es den Eintrag nicht: Hat AllroundFileViewer schon nach Updates gesucht, lief vorher
         // eine ältere Version.
         None => crate::setup::setting_str(LAST_CHECK_SETTING).map(|_| String::new()),
     };
@@ -231,7 +231,7 @@ fn com_init() {
     }
 }
 
-fn work_dir() -> PathBuf {
+pub(crate) fn work_dir() -> PathBuf {
     std::env::temp_dir().join(concat!(afv_core::product_file!(), "-update"))
 }
 

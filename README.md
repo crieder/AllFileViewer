@@ -1,4 +1,4 @@
-# AllFileViewer
+# AllroundFileViewer
 
 Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellcode, Markdown, ZIP/CBZ, 3D-Modelle (STL, 3MF, OBJ), CAD-Zeichnungen (DWG, DXF) und CAD-Modelle (STEP, IFC), dazu Office-Dokumente und E-Mails über die Windows-Vorschau sowie Outlook-winmail.dat mit Anhängen. GPU-beschleunigt, ohne WebView.
 *Fast file viewer for Windows: images, PDF, SVG, JPEG XL, text and source code, Markdown, ZIP/CBZ, 3D models (STL, 3MF, OBJ), CAD drawings (DWG, DXF) and CAD models (STEP, IFC), plus Office documents and e-mails through the Windows preview. GPU-accelerated, no WebView.*
@@ -9,10 +9,10 @@ Schneller Datei-Viewer für Windows: Bilder, PDF, SVG, JPEG XL, Text und Quellco
 
 ## Installation
 
-`AllFileViewer-<Version>-setup.exe` starten und „Installieren“ wählen (oder `allfileviewer.exe` aus der ZIP ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen); Administratorrechte sind nicht nötig. Danach macht „Als Standard-App festlegen …“ AllFileViewer zur Standard-App für einen Dateityp. Deinstallieren über Einstellungen → Apps → Installierte Apps.
-*Run `AllFileViewer-<version>-setup.exe` and choose “Install” (or start `allfileviewer.exe` from the ZIP without a file and choose “Install (for this user)”); no administrator rights needed. “Set as default app…” then makes AllFileViewer the default app for a file type. Uninstall via Settings → Apps → Installed apps.*
+`AllroundFileViewer-<Version>-setup.exe` starten und „Installieren“ wählen (oder `allroundfileviewer.exe` aus der ZIP ohne Datei starten und „Installieren (für diesen Benutzer)“ wählen); Administratorrechte sind nicht nötig. Danach macht „Als Standard-App festlegen …“ AllroundFileViewer zur Standard-App für einen Dateityp. Deinstallieren über Einstellungen → Apps → Installierte Apps.
+*Run `AllroundFileViewer-<version>-setup.exe` and choose “Install” (or start `allroundfileviewer.exe` from the ZIP without a file and choose “Install (for this user)”); no administrator rights needed. “Set as default app…” then makes AllroundFileViewer the default app for a file type. Uninstall via Settings → Apps → Installed apps.*
 
-Strg+D macht den Viewer zur Standard-App für den Typ der angezeigten Datei: direkt, wenn dafür noch nichts gewählt ist, sonst über die Auswahl von Windows („Immer“). Rechtsklick auf eine Datei → „AllFileViewer“ öffnet sie auch ohne Zuordnung. Zugeordnete Typen bekommen ein eigenes Symbol mit der Endung in der Farbe ihrer Gruppe; Fotos und Videos behalten im Explorer ihre Miniaturansicht.
+Strg+D macht den Viewer zur Standard-App für den Typ der angezeigten Datei: direkt, wenn dafür noch nichts gewählt ist, sonst über die Auswahl von Windows („Immer“). Rechtsklick auf eine Datei → „AllroundFileViewer“ öffnet sie auch ohne Zuordnung. Zugeordnete Typen bekommen ein eigenes Symbol mit der Endung in der Farbe ihrer Gruppe; Fotos und Videos behalten im Explorer ihre Miniaturansicht.
 *Ctrl+D makes the viewer the default app for the type of the file shown: directly if nothing has been chosen yet, otherwise through the Windows dialog (“Always”). Associated types get their own icon with the extension in the color of their group; photos and videos keep their thumbnails in File Explorer.*
 
 ## Bedienung / Controls
@@ -27,7 +27,7 @@ Strg+D macht den Viewer zur Standard-App für den Typ der angezeigten Datei: dir
 | Strg+0 / Strg+1 / Strg+2 | Einpassen / 100 % / Breite | fit / 100% / fit width |
 | F11 | Vollbild | full screen |
 | Strg+L | zur letzten Position der vorigen Sitzung | jump to the last position of the previous session |
-| Enter, Doppelklick | im Standardprogramm öffnen (ist AllFileViewer der Standard: im vorigen Programm) | open in the default app (if AllFileViewer is the default: in the previous app) |
+| Enter, Doppelklick | im Standardprogramm öffnen (ist AllroundFileViewer der Standard: im vorigen Programm) | open in the default app (if AllroundFileViewer is the default: in the previous app) |
 | Umschalt+Enter | „Öffnen mit“ | "Open with" |
 | Strg+N | neues Fenster | new window |
 | Alt+Enter | Eigenschaften der Datei | file properties |

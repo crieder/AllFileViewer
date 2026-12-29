@@ -91,8 +91,9 @@ impl App {
             }
             x += 28.0 * u;
         }
-        // Rechts: Menü, davor Hilfe (unter 560 px nur die Symbole).
-        let words = self.vw >= 560.0 * u;
+        // Rechts: Menü, davor Hilfe (unter 560 px nur die Symbole, ebenso solange eine lange Meldung den Platz braucht).
+        let long = self.toast.as_ref().is_some_and(|(msg, _)| gpu.measure(msg, small, 0.0).0 > self.vw - 440.0 * u);
+        let words = self.vw >= 560.0 * u && !long;
         let mut right = self.vw - 4.0 * u;
         for (b, g, word, key) in [(StatusBtn::Menu, "\u{E700}", t("Menü", "Menu"), ""), (StatusBtn::Help, "\u{E897}", t("Hilfe", "Help"), "F1")] {
             let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
@@ -296,7 +297,16 @@ fn fit_path(gpu: &mut Gpu, msg: &str, f: Font, w: f32) -> String {
         return msg.to_string();
     }
     let start = msg.char_indices().map(|(i, _)| i).find(|&i| msg[i..].starts_with("\\\\") || msg.get(i + 1..i + 3) == Some(":\\"));
-    let Some(start) = start else { return msg.to_string() };
+    let Some(start) = start else {
+        // Ohne Pfad: den Namen in Anführungszeichen kürzen, damit der Grund dahinter lesbar bleibt.
+        let (Some(a), Some(b)) = (msg.find(['„', '“']), msg.rfind(['“', '”'])) else { return msg.to_string() };
+        let a = a + '„'.len_utf8();
+        if a >= b {
+            return msg.to_string();
+        }
+        let (pre, name, post) = (&msg[..a], &msg[a..b], &msg[b..]);
+        return format!("{pre}{}{post}", shorten_middle(name, |n| gpu.measure(&format!("{pre}{n}{post}"), f, 0.0).0 <= w));
+    };
     let (pre, path) = msg.split_at(start);
     let parts: Vec<&str> = path.split('\\').collect();
     if parts.len() < 3 {

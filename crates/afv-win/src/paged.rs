@@ -118,7 +118,7 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
                         let [x, y, z] = m.size;
                         let lines = vec![
                             (t("Dreiecke", "Triangles").to_string(), m.triangles.to_string()),
-                            (t("Abmessungen", "Dimensions").into(), afv_core::lang::decimal(tr!("{x:.1} × {y:.1} × {z:.1} (Einheit der Datei, meist mm)", "{x:.1} × {y:.1} × {z:.1} (file units, usually mm)"))),
+                            (t("Größe", "Size").into(), afv_core::lang::decimal(tr!("{x:.1} × {y:.1} × {z:.1} (Einheit der Datei, meist mm)", "{x:.1} × {y:.1} × {z:.1} (file units, usually mm)"))),
                         ];
                         sink.send(Output::Info { doc, lines });
                         sink.send(Output::Model { doc, verts: m.verts });
@@ -213,13 +213,13 @@ fn open<'a>(
         Kind::Svg => {
             let s = Svg::open(path)?;
             let (w, h) = s.size();
-            let info = vec![(t("Abmessungen", "Dimensions").into(), tr!("{w:.0} × {h:.0} px (Vektor)", "{w:.0} × {h:.0} px (vector)"))];
+            let info = vec![(t("Größe", "Size").into(), tr!("{w:.0} × {h:.0} px (Vektor)", "{w:.0} × {h:.0} px (vector)"))];
             (Paged::Svg(s), vec![(w * PT_PER_PX, h * PT_PER_PX)], info)
         }
         Kind::Jxl => {
             let j = Jxl::open(path)?;
             let (w, h) = j.size();
-            let info = vec![(t("Abmessungen", "Dimensions").into(), format!("{w} × {h} px"))];
+            let info = vec![(t("Größe", "Size").into(), format!("{w} × {h} px"))];
             (Paged::Jxl(Raster { jxl: j, full: OnceCell::new() }), vec![px(w, h)], info)
         }
         Kind::Archive => {

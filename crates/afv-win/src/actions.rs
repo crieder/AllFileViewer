@@ -12,7 +12,7 @@ use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenC
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::Shell::*;
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, MSG, PM_NOREMOVE, PeekMessageW, SW_SHOWNORMAL};
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 fn wide(p: &Path) -> Vec<u16> {
@@ -66,15 +66,45 @@ fn open_class(hwnd: HWND, file: &HSTRING, class: &str) -> bool {
 }
 
 /// „Öffnen mit“: dasselbe Fenster wie im Explorer, also auch mit „Immer“.
-pub fn open_with(hwnd: HWND, path: &Path) {
-    if choose_default(hwnd, path) {
-        return;
+/// false = Windows hat kein Fenster geöffnet.
+pub fn open_with(hwnd: HWND, path: &Path) -> bool {
+    // Windows meldet auch dann Erfolg, wenn kein Fenster erscheint (gesehen unter Windows 11 23H2).
+    if choose_default(hwnd, path) && window_appeared() {
+        return true;
+    }
+    if let Some((_, _, h)) = handler_list(path).iter().find(|(name, _, _)| orphan(name)) {
+        // Der Rückgabewert sagt nichts: Windows meldet hier auch bei offener Auswahl einen Fehler.
+        open_with_handler(h, path);
+        if window_appeared() {
+            return true;
+        }
     }
     let file = HSTRING::from(path.as_os_str());
     let info = OPENASINFO { pcszFile: PCWSTR(file.as_ptr()), pcszClass: PCWSTR::null(), oaifInFlags: OAIF_EXEC };
-    unsafe {
-        let _ = SHOpenWithDialog(Some(hwnd), &info);
+    match unsafe { SHOpenWithDialog(Some(hwnd), &info) } {
+        Ok(()) => true,
+        // Abgebrochen: Das Fenster war da.
+        Err(e) => e.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult(),
     }
+}
+
+/// Wartet bis zu 3 s, dass das Fenster eines anderen Programms nach vorne kommt.
+fn window_appeared() -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while std::time::Instant::now() < end {
+        let mut pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+            let mut msg = MSG::default();
+            // Nur hineinsehen: So gilt das Fenster nicht als hängend, und keine Nachricht geht verloren.
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+        }
+        if pid != 0 && pid != std::process::id() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    false
 }
 
 /// Auswahl von Windows mit „Immer“ (wie im Explorer „Öffnen mit › Andere App auswählen“): was der
@@ -282,9 +312,8 @@ pub fn drag_file(hwnd: HWND, path: &Path) {
     }
 }
 
-/// Passende Programme für die Datei, wie „Öffnen mit“ im Explorer, ohne den Viewer selbst:
-/// Anzeigename und Handler, von A bis Z. Gleichnamige Programme bekommen ihre Version dazu.
-pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
+/// Einträge von „Öffnen mit“ im Explorer ohne den Viewer selbst: Anzeigename, Exe und Handler.
+fn handler_list(path: &Path) -> Vec<(String, String, IAssocHandler)> {
     let Some(ext) = path.extension() else { return Vec::new() };
     let ext = HSTRING::from(format!(".{}", ext.to_string_lossy()));
     let take = |p: windows::core::Result<windows::core::PWSTR>| unsafe {
@@ -297,7 +326,7 @@ pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
     let mut out: Vec<(String, String, IAssocHandler)> = Vec::new();
     unsafe {
         let Ok(list) = SHAssocEnumHandlers(&ext, ASSOC_FILTER_RECOMMENDED) else { return Vec::new() };
-        while out.len() < 16 {
+        loop {
             let mut one = [None];
             let mut n = 0u32;
             if list.Next(&mut one, Some(&mut n)).is_err() || n == 0 {
@@ -308,12 +337,20 @@ pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
             if Path::new(&exe).file_name().is_some_and(|f| f.eq_ignore_ascii_case(afv_core::EXE_NAME)) {
                 continue;
             }
-            if let Some(name) = take(h.GetUIName()).filter(|n| !n.is_empty()) {
+            if let Some(name) = take(h.GetUIName()) {
                 out.push((name, exe, h));
             }
         }
     }
-    out.sort_by_key(|(name, _, _)| name.to_lowercase());
+    out
+}
+
+/// Passende Programme für die Datei von A bis Z. Gleichnamige Programme bekommen ihre Version dazu.
+pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
+    let mut out = handler_list(path);
+    out.retain(|(name, _, _)| real_name(name));
+    out.sort_by_key(|(name, exe, _)| (name.to_lowercase(), exe.to_lowercase()));
+    out.dedup_by(|a, b| a.0 == b.0 && a.1.eq_ignore_ascii_case(&b.1));
     let twins: Vec<bool> = (0..out.len())
         .map(|i| (i > 0 && out[i - 1].0 == out[i].0) || out.get(i + 1).is_some_and(|n| n.0 == out[i].0))
         .collect();
@@ -324,6 +361,17 @@ pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
             None => (name, h),
         })
         .collect()
+}
+
+/// Verwaiste Einträge liefert Windows mit leerem Namen oder nur „\“: nicht anbieten.
+fn real_name(name: &str) -> bool {
+    name.chars().any(char::is_alphanumeric)
+}
+
+/// Der Eintrag „\“ bleibt von einem deinstallierten Programm zurück, dessen Befehl nur noch `"%1"` heißt
+/// (etwa QuickTime): Er öffnet die Datei selbst, und Windows fragt nach der App.
+fn orphan(name: &str) -> bool {
+    name == "\\"
 }
 
 /// Dateiversion einer Exe („25.1.20432“), None ohne Versionsangabe.
@@ -425,12 +473,13 @@ pub fn ask_replace(hwnd: HWND, main: &str) -> Option<bool> {
     let (title, main) = (HSTRING::from(afv_core::PRODUCT_NAME), HSTRING::from(main));
     let copy = HSTRING::from(t("Als Kopie speichern\nDas Original bleibt unverändert.", "Save as a copy\nThe original stays unchanged."));
     let replace = HSTRING::from(t("Original ersetzen\nDie bisherige Fassung geht verloren.", "Replace the original\nThe previous version is lost."));
-    let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: PCWSTR(copy.as_ptr()) }, TASKDIALOG_BUTTON { nButtonID: 101, pszButtonText: PCWSTR(replace.as_ptr()) }];
+    // „Abbrechen“ als eigener Knopf (2 = IDCANCEL): den von Windows gibt es nur in der Sprache von Windows.
+    let cancel = HSTRING::from(t("Abbrechen", "Cancel"));
+    let buttons = [(100, &copy), (101, &replace), (2, &cancel)].map(|(id, s)| TASKDIALOG_BUTTON { nButtonID: id, pszButtonText: PCWSTR(s.as_ptr()) });
     let cfg = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: hwnd,
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW | TDF_USE_COMMAND_LINKS,
-        dwCommonButtons: TDCBF_CANCEL_BUTTON,
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszMainInstruction: PCWSTR(main.as_ptr()),
         cButtons: buttons.len() as u32,

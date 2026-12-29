@@ -121,7 +121,7 @@ struct Texts {
 
 const DE: Texts = Texts {
     title: "Update bereit",
-    sub: "AllFileViewer wurde geladen und geprüft.",
+    sub: "AllroundFileViewer wurde geladen und geprüft.",
     old: "Installiert",
     new: "Neu",
     sentence: "Die Installation dauert nur einen Moment und startet von selbst.",
@@ -130,7 +130,7 @@ const DE: Texts = Texts {
 };
 const EN: Texts = Texts {
     title: "Update ready",
-    sub: "AllFileViewer has been downloaded and verified.",
+    sub: "AllroundFileViewer has been downloaded and verified.",
     old: "Installed",
     new: "New",
     sentence: "Installing takes just a moment and starts on its own.",
@@ -140,7 +140,7 @@ const EN: Texts = Texts {
 /// Hinweis nach einem Update (einmal beim ersten Start der neuen Version).
 const DE_DONE: Texts = Texts {
     title: "Update installiert",
-    sub: "AllFileViewer ist auf dem neuesten Stand.",
+    sub: "AllroundFileViewer ist auf dem neuesten Stand.",
     old: "Vorher",
     new: "Jetzt",
     sentence: "Das ist neu seit der vorherigen Version.",
@@ -149,7 +149,7 @@ const DE_DONE: Texts = Texts {
 };
 const EN_DONE: Texts = Texts {
     title: "Update installed",
-    sub: "AllFileViewer is up to date.",
+    sub: "AllroundFileViewer is up to date.",
     old: "Before",
     new: "Now",
     sentence: "Here is what changed since the previous version.",

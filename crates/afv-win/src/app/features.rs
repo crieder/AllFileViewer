@@ -204,7 +204,7 @@ impl App {
             }
             None => crate::update::inform(
                 self.hwnd,
-                t("Windows Portable aktualisiert sich nicht automatisch. Im Startfenster lässt sich AllFileViewer für diesen Benutzer installieren; danach kommen Updates von selbst.", "Windows Portable does not update automatically. You can install AllFileViewer for this user from the start window; after that, updates arrive on their own."),
+                t("Windows Portable aktualisiert sich nicht automatisch. Im Startfenster lässt sich AllroundFileViewer für diesen Benutzer installieren; danach kommen Updates von selbst.", "Windows Portable does not update automatically. You can install AllroundFileViewer for this user from the start window; after that, updates arrive on their own."),
                 false,
                 true,
             ),
@@ -322,11 +322,11 @@ impl App {
         let hint = if !actions::choose_default(self.hwnd, &p) {
             // Ohne Auswahlfenster: der Weg über die Eigenschaften der Datei.
             actions::properties(self.hwnd, &p);
-            t("Klicke auf „Ändern …“, wähle „AllFileViewer“ und bestätige.", "Click “Change…”, choose “AllFileViewer” and confirm.")
+            t("Klicke auf „Ändern …“, wähle „AllroundFileViewer“ und bestätige.", "Click “Change…”, choose “AllroundFileViewer” and confirm.")
         } else if crate::setup::has_always_button() {
-            t("Wähle „AllFileViewer“ und dann „Immer“.", "Choose “AllFileViewer”, then “Always”.")
+            t("Wähle „AllroundFileViewer“ und dann „Immer“.", "Choose “AllroundFileViewer”, then “Always”.")
         } else {
-            t("Wähle „AllFileViewer“, setze den Haken bei „Immer“ und klicke auf „OK“.", "Choose “AllFileViewer”, tick “Always” and click “OK”.")
+            t("Wähle „AllroundFileViewer“, setze den Haken bei „Immer“ und klicke auf „OK“.", "Choose “AllroundFileViewer”, tick “Always” and click “OK”.")
         };
         self.default_wait = Some((ext.clone(), Instant::now()));
         unsafe {
@@ -701,14 +701,14 @@ impl App {
                     Item::sep(),
                     // In beiden Sprachen lesbar, damit man aus der falschen zurückfindet.
                     choice(t("Sprache (Language)", "Language (Sprache)"), crate::setup::LANG_SETTING, 0, CMD_LANG, [
-                        (0, t("Wie System", "System default")),
+                        (0, "System"),
                         (1, "Deutsch"),
                         (2, "English"),
                     ]),
-                    choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 2, CMD_THEME, [
-                        (2, t("Wie System", "System default")),
+                    choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 0, CMD_THEME, [
                         (1, t("Hell", "Light")),
                         (0, t("Dunkel", "Dark")),
+                        (2, "System"),
                     ]),
                     Item::sep(),
                     Item::new(CMD_OCR_HINT, t("Hinweis bei Texterkennung ohne Rahmen", "Hint when recognizing text without a frame"), "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
@@ -774,9 +774,9 @@ impl App {
     }
 
     /// Umschalt+Enter: Windows-Dialog „Öffnen mit“.
-    pub(super) fn open_with(&self) {
-        if let Some(p) = self.cur_path() {
-            actions::open_with(self.hwnd, &p);
+    pub(super) fn open_with(&mut self) {
+        if self.cur_path().is_some_and(|p| !actions::open_with(self.hwnd, &p)) {
+            self.toast_error(t("Windows hat die App-Auswahl nicht geöffnet.", "Windows did not open the app selection."));
         }
     }
 
@@ -795,14 +795,17 @@ impl App {
     }
 
     pub(super) fn toggle_info(&mut self) {
+        if self.start_screen() {
+            return;
+        }
         self.show_info = !self.show_info;
-        self.fit_view();
+        self.views_changed();
     }
 
     /// N: Navigationszeile (Statuszeile unten) ein- und ausblenden.
     pub(super) fn toggle_nav(&mut self) {
         self.show_nav = !self.show_nav;
-        self.fit_view();
+        self.views_changed();
     }
 
     /// G: Code gliedern (JSON und gepresstes XML eingerückt) oder wie in der Datei zeigen. Textdateien
@@ -859,7 +862,17 @@ impl App {
     }
 
     pub(super) fn toggle_strip(&mut self) {
+        if self.start_screen() {
+            return;
+        }
         self.show_strip = !self.show_strip;
+        self.views_changed();
+    }
+
+    /// Leisten ein- oder ausgeblendet: gleich merken, der nächste Start zeigt dieselben.
+    fn views_changed(&mut self) {
+        let v = u32::from(self.show_info) | u32::from(self.show_nav) << 1 | u32::from(self.show_strip) << 2;
+        let _ = crate::setup::set_setting_dword(crate::setup::VIEWS_SETTING, v);
         self.fit_view();
     }
 

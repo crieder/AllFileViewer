@@ -1,6 +1,6 @@
-//! Nutzungsstatistik senden (Logik und Format: `afv_core::usage`). Beim Start und während AllFileViewer
+//! Nutzungsstatistik senden (Logik und Format: `afv_core::usage`). Beim Start und während AllroundFileViewer
 //! läuft höchstens alle 3 Stunden, im Hintergrund, erst wenn alles geladen ist; kurzes Zeitlimit, bei
-//! Fehlern still beim nächsten Mal wieder. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllFileViewer`.
+//! Fehlern still beim nächsten Mal wieder. Kennung und Zähler liegen unter `HKEY_CURRENT_USER\Software\AllroundFileViewer`.
 //!
 //! Ist die Kennung auf dem Server gesperrt oder steht hier `UsageOff`, geht nichts mehr hinaus.
 use std::ffi::c_void;
@@ -202,7 +202,7 @@ fn post(action: &str, body: &str) -> Option<(u16, String)> {
         let read: Read = std::mem::transmute(GetProcAddress(lib, s!("WinHttpReadData"))?);
         let close: Close = std::mem::transmute(GetProcAddress(lib, s!("WinHttpCloseHandle"))?);
 
-        let agent = HSTRING::from(format!("{}/{} (+https://{}/allfileviewer/)", afv_core::PRODUCT_NAME, afv_core::VERSION, logic::HOST));
+        let agent = HSTRING::from(format!("{}/{} (+https://{}/allroundfileviewer/)", afv_core::PRODUCT_NAME, afv_core::VERSION, logic::HOST));
         let session = open(PCWSTR(agent.as_ptr()), ACCESS_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0);
         if session.is_null() {
             return None;

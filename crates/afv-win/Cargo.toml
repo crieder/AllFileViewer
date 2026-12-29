@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "allfileviewer"
+name = "allroundfileviewer"
 path = "src/main.rs"
 
 [dependencies]

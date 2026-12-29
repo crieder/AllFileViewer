@@ -1,5 +1,26 @@
 [
   {
+    "version": "1.9.5",
+    "new": [
+      { "de": ["Neuer Name", "AllroundFileViewer, Einstellungen und Dateitypen bleiben"],
+        "en": ["New name", "AllroundFileViewer, settings and file types stay"] }
+    ],
+    "improved": [
+      { "de": ["Darstellung", "Dunkel voreingestellt, zur Wahl Hell, Dunkel, System"],
+        "en": ["Appearance", "Dark by default, choose Light, Dark or System"] },
+      { "de": ["Ansicht", "Filmstreifen und Seitenleiste bleiben wie zuletzt"],
+        "en": ["View", "filmstrip and sidebar stay the way you left them"] },
+      { "de": ["Dateiinformationen", "volle Höhe bei mehrseitigen Dokumenten"],
+        "en": ["File information", "full height for documents with several pages"] }
+    ],
+    "fixed": [
+      { "de": ["PDF", "zeigt Signaturen und andere Formularfelder"],
+        "en": ["PDF", "shows signatures and other form fields"] },
+      { "de": ["Öffnen in", "zeigt alle passenden Programme, keine leeren Einträge"],
+        "en": ["Open in", "lists all suitable programs, no empty entries"] }
+    ]
+  },
+  {
     "version": "1.9.4",
     "improved": [
       { "de": ["Als Standard festlegen", "sofort oder mit einem Klick auf „Immer“, auch für .md"],

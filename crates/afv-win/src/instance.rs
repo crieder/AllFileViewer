@@ -51,7 +51,11 @@ pub fn received_path(lp: LPARAM) -> Option<Option<PathBuf>> {
 
 /// Hauptfenster des Viewers (falls offen).
 pub fn find_window() -> Option<HWND> {
-    unsafe { FindWindowW(&HSTRING::from(afv_core::PRODUCT_NAME), PCWSTR::null()).ok() }
+    find_class(afv_core::PRODUCT_NAME)
+}
+
+fn find_class(name: &str) -> Option<HWND> {
+    unsafe { FindWindowW(&HSTRING::from(name), PCWSTR::null()).ok() }
 }
 
 pub fn window_open() -> bool {
@@ -71,13 +75,13 @@ pub fn other_window(own: HWND) -> bool {
     false
 }
 
-/// Alle Viewer-Fenster schließen (Update, Deinstallation) und je bis zu 10 s warten, bis ihr
+/// Alle Viewer-Fenster schließen, auch die der Versionen bis 1.9.4 (Update, Deinstallation) und je bis zu 10 s warten, bis ihr
 /// Prozess beendet ist (danach ist die Exe frei zum Ersetzen).
 pub fn close_running() {
     let mut tried = Vec::new();
     for _ in 0..16 {
         // Ein Fenster, das nach 10 s noch da ist (Dialog offen), nicht erneut abwarten.
-        let Some(hwnd) = find_window().filter(|h| !tried.contains(h)) else { return };
+        let Some(hwnd) = [afv_core::PRODUCT_NAME, afv_core::OLD_NAME].into_iter().filter_map(find_class).find(|h| !tried.contains(h)) else { return };
         tried.push(hwnd);
         close_one(hwnd);
     }

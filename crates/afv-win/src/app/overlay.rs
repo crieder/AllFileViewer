@@ -23,6 +23,15 @@ impl App {
         self.dpi / 96.0
     }
 
+    /// Die Ansichten sind gemerkt, im Startfenster gehören sie aber zu keiner Datei.
+    fn info_open(&self) -> bool {
+        self.show_info && !self.start_screen()
+    }
+
+    fn strip_open(&self) -> bool {
+        self.show_strip && !self.start_screen()
+    }
+
     fn info_w(&self) -> f32 {
         INFO_W * self.ui()
     }
@@ -33,7 +42,7 @@ impl App {
 
     /// Breite der Dokumentfläche (ohne Dateiinformationen).
     pub(super) fn view_w(&self) -> f32 {
-        if self.show_info { (self.vw - self.info_w()).max(1.0) } else { self.vw }
+        if self.info_open() { (self.vw - self.info_w()).max(1.0) } else { self.vw }
     }
 
     /// Höhe der Dokumentfläche (ohne Filmstreifen, Anhangleiste und Statuszeile).
@@ -43,31 +52,31 @@ impl App {
 
     /// Oberkante des Filmstreifens (ohne Filmstreifen: der Statuszeile).
     fn strip_top(&self) -> f32 {
-        let strip = if self.show_strip { self.strip_h() } else { 0.0 };
+        let strip = if self.strip_open() { self.strip_h() } else { 0.0 };
         self.vh - self.status_h() - strip
     }
 
     /// Liegt der Punkt auf dem Filmstreifen?
     pub(super) fn on_strip(&self, y: f32) -> bool {
-        self.show_strip && y >= self.strip_top() && y < self.vh - self.status_h()
+        self.strip_open() && y >= self.strip_top() && y < self.vh - self.status_h()
     }
 
     pub(super) fn draw_overlays(&mut self, gpu: &mut Gpu) {
         let u = self.ui();
         self.draw_store_button(gpu);
-        if self.show_info {
+        if self.info_open() {
             self.draw_info(gpu);
         } else {
             self.info_end_edit(false);
         }
-        if self.show_strip {
+        if self.strip_open() {
             self.draw_strip(gpu);
         } else {
             self.strip_hits.clear();
         }
         self.draw_mail_bar(gpu);
         if let Some(s) = &self.search {
-            let x = (self.vw - 380.0 * u - if self.show_info { self.info_w() } else { 0.0 }).max(8.0 * u);
+            let x = (self.vw - 380.0 * u - if self.info_open() { self.info_w() } else { 0.0 }).max(8.0 * u);
             let r = rect(x, 16.0 * u, 364.0 * u, 36.0 * u);
             gpu.fill(r, SURFACE(), 0.96);
             gpu.outline(r, ACCENT(), 1.5 * u);
@@ -107,13 +116,13 @@ impl App {
         self.store_btn = Some(b);
     }
 
-    /// Dateiinformationen: rechts, so hoch wie das angezeigte Bild bzw. die Seite; bei flachen oder
-    /// kleinen Bildern mindestens `INFO_MIN_H` (mittig zum Bild), damit genug Zeilen Platz haben.
+    /// Dateiinformationen: rechts über die volle Höhe; bei einem einzelnen Bild so hoch wie dieses,
+    /// mindestens aber `INFO_MIN_H` (mittig zum Bild), damit genug Zeilen Platz haben.
     fn info_rect(&self) -> [f32; 4] {
         let (iw, vh) = (self.info_w(), self.view_h());
         let (mut y0, mut y1) = (0.0, vh);
-        // Rasteransicht: volle Höhe (die Seite ist dort nur ein Vorschaubild).
-        if let Some(v) = self.view.as_ref().filter(|v| v.page_count() > 0 && self.grid_mode().is_none()) {
+        let image = self.cur().is_some_and(|d| d.kind == Kind::Image) && self.grid_mode().is_none();
+        if let Some(v) = self.view.as_ref().filter(|v| image && v.page_count() == 1) {
             let r = v.page_rect(v.current_page());
             let (t, b) = (r.y.max(0.0), (r.y + r.h).min(vh));
             let min = (INFO_MIN_H * self.ui()).min(vh);
@@ -156,13 +165,13 @@ impl App {
         if let Some(dir) = d.path.parent() {
             add(File, t("Ordner", "Folder").into(), dir.to_string_lossy().into_owned(), Some(InfoAct::Move));
         }
-        add(File, t("Größe", "Size").into(), human_size(d.file_size), on(img, InfoAct::Shrink));
+        add(File, t("Dateigröße", "File size").into(), human_size(d.file_size), on(img, InfoAct::Shrink));
         if !d.modified.is_empty() {
             add(File, t("Geändert", "Modified").into(), d.modified.clone(), None);
         }
         if let (Some((page, count)), Some(sizes)) = (view_info, &d.sizes) {
             match d.kind {
-                Kind::Image => add(Content, t("Abmessungen", "Dimensions").into(), format!("{} × {} px", sizes[0].0, sizes[0].1), on(img, InfoAct::Resize)),
+                Kind::Image => add(Content, t("Größe", "Size").into(), format!("{} × {} px", sizes[0].0, sizes[0].1), on(img, InfoAct::Resize)),
                 _ if count > 1 => add(Content, t("Seiten", "Pages").into(), tr!("{} von {count}", "{} of {count}", page + 1), None),
                 _ => {}
             }
@@ -303,7 +312,7 @@ impl App {
     }
 
     pub(super) fn over_info(&self, x: f32, y: f32) -> bool {
-        self.show_info && self.help.is_none() && inside(&self.info_rect(), x, y)
+        self.info_open() && self.help.is_none() && inside(&self.info_rect(), x, y)
     }
 
     /// Maus über den Dateiinformationen: neu zeichnen, wenn ein anderer Wert darunter liegt.
@@ -549,12 +558,15 @@ impl App {
         }
         gpu.round(card, 16.0 * u, SURFACE(), 0.92);
         gpu.round_line(card, 16.0 * u, EDGE(), 0.12, 1.0 * u);
-        // Kopf: Symbol und Wortmarke „AllFile“ + „Viewer“, darunter die Version.
+        // Kopf: Symbol und Wortmarke, „Viewer“ farbig, darunter die Version. Passt sie nicht, wird die Schrift kleiner.
         let (px, mut py) = (cx + 28.0 * u, cy + 28.0 * u);
         gpu.logo(px + 24.0 * u, py + 26.0 * u, 48.0 * u / 240.0, 1.0, true);
-        let mark = Font::new(26.0 * u).bold();
-        let aw = gpu.advance("AllFile", mark, 0.0).0;
-        gpu.label("AllFile", rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT(), 1.0, mark);
+        let mut mark = Font::new(26.0 * u).bold();
+        let full = gpu.advance(afv_core::PRODUCT_NAME, mark, 0.0).0;
+        mark.px *= ((cw - 88.0 * u) / full.max(1.0)).min(1.0);
+        let first = afv_core::PRODUCT_NAME.trim_end_matches("Viewer");
+        let aw = gpu.advance(first, mark, 0.0).0;
+        gpu.label(first, rect(px + 58.0 * u, py, aw + 2.0 * u, 52.0 * u), TEXT(), 1.0, mark);
         gpu.label("Viewer", rect(px + 58.0 * u + aw, py, cw, 52.0 * u), ACCENT(), 1.0, mark);
         py += 56.0 * u;
         let ver = format!("Version {}", afv_core::VERSION);

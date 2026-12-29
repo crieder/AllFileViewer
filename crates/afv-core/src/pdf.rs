@@ -17,6 +17,7 @@ type Page = *mut c_void;
 type Bitmap = *mut c_void;
 type TextPage = *mut c_void;
 type Search = *mut c_void;
+type Form = *mut c_void;
 
 #[repr(C)]
 struct FileAccess {
@@ -70,6 +71,12 @@ api! {
     FPDFBitmap_CreateEx: fn(c_int, c_int, c_int, *mut c_void, c_int) -> Bitmap;
     FPDFBitmap_FillRect: fn(Bitmap, c_int, c_int, c_int, c_int, c_ulong) -> c_int;
     FPDFBitmap_Destroy: fn(Bitmap);
+    FPDF_GetFormType: fn(Doc) -> c_int;
+    FPDFDOC_InitFormFillEnvironment: fn(Doc, *mut c_void) -> Form;
+    FPDFDOC_ExitFormFillEnvironment: fn(Form);
+    FORM_OnAfterLoadPage: fn(Page, Form);
+    FORM_OnBeforeClosePage: fn(Page, Form);
+    FPDF_FFLDraw: fn(Form, Bitmap, Page, c_int, c_int, c_int, c_int, c_int, c_int);
     FPDF_GetMetaText: fn(Doc, *const c_char, *mut c_void, c_ulong) -> c_ulong;
     FPDFText_LoadPage: fn(Page) -> TextPage;
     FPDFText_ClosePage: fn(TextPage);
@@ -84,6 +91,45 @@ api! {
     FPDFText_GetUnicode: fn(TextPage, c_int) -> c_uint;
     FPDFText_IsGenerated: fn(TextPage, c_int) -> c_int;
     FPDFText_GetLooseCharBox: fn(TextPage, c_int, *mut RectF) -> c_int;
+}
+
+/// `FPDF_FORMFILLINFO` (Version 1): PDFium zeichnet Formularfelder, auch das sichtbare Feld einer
+/// Signatur, nur über eine Formularumgebung. AFV füllt nichts aus, die Rückrufe tun nichts.
+/// Als Zeigerfeld: Version, dann die Rückrufe in der Reihenfolge von `fpdf_formfill.h`; der Rest bleibt leer.
+fn form_info() -> Box<[usize; 48]> {
+    type P = *mut c_void;
+    #[repr(C)]
+    struct SystemTime([u16; 8]);
+    unsafe extern "C" fn invalidate(_: P, _: Page, _: f64, _: f64, _: f64, _: f64) {}
+    unsafe extern "C" fn set_int(_: P, _: c_int) {}
+    unsafe extern "C" fn set_timer(_: P, _: c_int, _: P) -> c_int {
+        0
+    }
+    unsafe extern "C" fn local_time(_: P) -> SystemTime {
+        SystemTime([0; 8])
+    }
+    unsafe extern "C" fn get_page(_: P, _: Doc, _: c_int) -> Page {
+        std::ptr::null_mut()
+    }
+    unsafe extern "C" fn current_page(_: P, _: Doc) -> Page {
+        std::ptr::null_mut()
+    }
+    unsafe extern "C" fn rotation(_: P, _: Page) -> c_int {
+        0
+    }
+    unsafe extern "C" fn named_action(_: P, _: *const c_char) {}
+    let mut i = Box::new([0usize; 48]);
+    i[0] = 1;
+    i[2] = invalidate as *const () as usize; // FFI_Invalidate
+    i[4] = set_int as *const () as usize; // FFI_SetCursor
+    i[5] = set_timer as *const () as usize; // FFI_SetTimer
+    i[6] = set_int as *const () as usize; // FFI_KillTimer
+    i[7] = local_time as *const () as usize; // FFI_GetLocalTime
+    i[9] = get_page as *const () as usize; // FFI_GetPage
+    i[10] = current_page as *const () as usize; // FFI_GetCurrentPage
+    i[11] = rotation as *const () as usize; // FFI_GetRotation
+    i[12] = named_action as *const () as usize; // FFI_ExecuteNamedAction
+    i
 }
 
 /// Fundstelle einer Textsuche. Rechtecke in Punkt, Ursprung links oben.
@@ -157,7 +203,12 @@ impl Pdfium {
             unsafe { (self.api.FPDF_GetPageSizeByIndexF)(doc, i, &mut s) };
             sizes.push((s.width.max(1.0), s.height.max(1.0)));
         }
-        Ok(Document { pdf: self, doc, sizes, _reader: reader })
+        // Nur PDFs mit Formular brauchen die Umgebung (0 = keines).
+        let mut form_info = form_info();
+        let form = unsafe {
+            if (self.api.FPDF_GetFormType)(doc) == 0 { std::ptr::null_mut() } else { (self.api.FPDFDOC_InitFormFillEnvironment)(doc, form_info.as_mut_ptr().cast()) }
+        };
+        Ok(Document { pdf: self, doc, form, sizes, _form_info: form_info, _reader: reader })
     }
 }
 
@@ -165,7 +216,11 @@ impl Pdfium {
 pub struct Document<'a> {
     pdf: &'a Pdfium,
     doc: Doc,
+    /// Formularumgebung, null ohne Formular.
+    form: Form,
     pub sizes: Vec<(f32, f32)>,
+    /// PDFium behält den Zeiger darauf bis zum Schließen.
+    _form_info: Box<[usize; 48]>,
     _reader: Box<File>,
 }
 
@@ -188,6 +243,12 @@ impl Document<'_> {
             }
             (api.FPDFBitmap_FillRect)(bmp, 0, 0, w, h, 0xFFFF_FFFF);
             (api.FPDF_RenderPageBitmap)(bmp, p, 0, 0, w, h, 0, RENDER_ANNOT);
+            // Formularfelder (Signatur, Text, Kästchen) lässt FPDF_RenderPageBitmap aus.
+            if !self.form.is_null() {
+                (api.FORM_OnAfterLoadPage)(p, self.form);
+                (api.FPDF_FFLDraw)(self.form, bmp, p, 0, 0, w, h, 0, RENDER_ANNOT);
+                (api.FORM_OnBeforeClosePage)(p, self.form);
+            }
             (api.FPDFBitmap_Destroy)(bmp);
             (api.FPDF_ClosePage)(p);
         }
@@ -310,7 +371,12 @@ impl Document<'_> {
 
 impl Drop for Document<'_> {
     fn drop(&mut self) {
-        unsafe { (self.pdf.api.FPDF_CloseDocument)(self.doc) };
+        unsafe {
+            if !self.form.is_null() {
+                (self.pdf.api.FPDFDOC_ExitFormFillEnvironment)(self.form);
+            }
+            (self.pdf.api.FPDF_CloseDocument)(self.doc);
+        }
     }
 }
 
@@ -415,6 +481,50 @@ impl Drop for Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sichtbares Signaturfeld (rot) auf leerer Seite: muss im Bild stehen. Braucht `vendor/pdfium`
+    /// (holt tools/build.ps1).
+    #[test]
+    fn signature_field_is_drawn() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/pdfium/bin");
+        if !dir.join("pdfium.dll").exists() {
+            eprintln!("ohne pdfium.dll übersprungen");
+            return;
+        }
+        let ap = "1 0 0 rg 0 0 50 20 re f";
+        let objs = [
+            "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]/SigFlags 3>>>>".to_string(),
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_string(),
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Annots[4 0 R]>>".to_string(),
+            "<</Type/Annot/Subtype/Widget/FT/Sig/T(Signatur)/F 132/Rect[10 10 60 30]/P 3 0 R/AP<</N 5 0 R>>>>".to_string(),
+            format!("<</Type/XObject/Subtype/Form/BBox[0 0 50 20]/Length {}>>stream\n{ap}\nendstream", ap.len()),
+        ];
+        let mut pdf = String::from("%PDF-1.7\n");
+        let mut offs = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offs.push(pdf.len());
+            pdf += &format!("{} 0 obj\n{o}\nendobj\n", i + 1);
+        }
+        let xref = pdf.len();
+        pdf += "xref\n0 6\n0000000000 65535 f \n";
+        for o in offs {
+            pdf += &format!("{o:010} 00000 n \n");
+        }
+        pdf += &format!("trailer<</Size 6/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+        let file = std::env::temp_dir().join(format!("afv-signatur-{}.pdf", std::process::id()));
+        std::fs::write(&file, pdf).unwrap();
+        let lib = Pdfium::load(&dir).unwrap();
+        let doc = lib.open(&file).unwrap();
+        // Zweimal: Die Formularumgebung muss mehrere Seitenaufrufe aushalten.
+        for _ in 0..2 {
+            let img = doc.render(0, 100, 100).unwrap();
+            let at = |x: usize, y: usize| <[u8; 3]>::try_from(&img[(y * 100 + x) * 4..][..3]).unwrap();
+            assert_eq!(at(35, 80), [0, 0, 255]);
+            assert_eq!(at(35, 20), [255, 255, 255]);
+        }
+        drop(doc);
+        let _ = std::fs::remove_file(&file);
+    }
 
     #[test]
     fn hit_rect_padded() {

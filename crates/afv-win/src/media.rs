@@ -122,7 +122,7 @@ pub fn first_frame(path: &Path) -> Res<(u32, u32, Vec<u8>, Vec<(String, String)>
             r.ReadSample(s, 0, None, Some(&mut flags), None, Some(&mut sample)).map_err(err)?;
             if let Some(sample) = sample {
                 let (w, h, out) = copy_frame(&r, s, &sample)?;
-                let mut info = vec![(t("Abmessungen", "Dimensions").to_string(), format!("{w} × {h} px"))];
+                let mut info = vec![(t("Größe", "Size").to_string(), format!("{w} × {h} px"))];
                 if let Some(d) = duration(&r) {
                     info.push((t("Dauer", "Duration").into(), clock(d)));
                 }

@@ -9,7 +9,7 @@ use std::process::Command;
 fn main() {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
     println!("cargo:rerun-if-changed={}", assets.join("app.rc").display());
-    println!("cargo:rerun-if-changed={}", assets.join("allfileviewer.ico").display());
+    println!("cargo:rerun-if-changed={}", assets.join("allroundfileviewer.ico").display());
     println!("cargo:rerun-if-changed={}", assets.join("app.manifest").display());
     let Some(rc) = find_rc() else {
         println!("cargo:warning=rc.exe nicht gefunden, Build ohne Icon");

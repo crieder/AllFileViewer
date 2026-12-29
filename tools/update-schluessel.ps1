@@ -3,7 +3,7 @@
 # - Legt den privaten Teil als GitHub-Secret AFV_SIGN_KEY im Repository ab (gh CLI, angemeldet). Er wird
 #   weder ausgegeben noch gespeichert; ein neuer Schlüssel braucht ein App-Update mit neuem PUBLIC_KEY.
 # - Gibt nur den öffentlichen Teil aus: als PUBLIC_KEY in crates/afv-win/src/update.rs eintragen.
-param([string]$Repo = 'crieder/AllFileViewer')
+param([string]$Repo = 'crieder/AllroundFileViewer')
 $ErrorActionPreference = 'Stop'
 $openssl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
 if (-not $openssl) { $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe' }

@@ -60,7 +60,7 @@ pub const EDITABLE: [&str; 9] = [
 ];
 
 /// Ohne Nutzen in den Dateiinformationen (Besitzer, Computer, Freigabe) oder doppelt (Breite und
-/// Höhe stehen schon unter „Abmessungen“, der Typ oben, die vertikale Auflösung bei „Auflösung“).
+/// Höhe stehen schon unter „Größe“, der Typ oben, die vertikale Auflösung bei „Auflösung“).
 const HIDDEN: [&str; 15] = [
     "System.FileExtension",
     "System.ItemType",

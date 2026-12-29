@@ -105,10 +105,10 @@ mod tests {
 
     #[test]
     fn paths_do_not_break_but_copy_clean() {
-        let t = code_nobreak("unter `%LOCALAPPDATA%\\AllFileViewer` und mehr");
+        let t = code_nobreak("unter `%LOCALAPPDATA%\\AllroundFileViewer` und mehr");
         assert!(t.contains("%\u{2060}L"), "Pfad ohne Umbruchstelle");
         assert!(!t.contains('`'));
-        assert_eq!(plain(&t), "unter %LOCALAPPDATA%\\AllFileViewer und mehr");
+        assert_eq!(plain(&t), "unter %LOCALAPPDATA%\\AllroundFileViewer und mehr");
         assert!(!plain(&t).contains(NOBREAK));
     }
 
@@ -125,8 +125,8 @@ mod tests {
     #[test]
     fn sections_keep_paths_whole() {
         let all: String = sections().into_iter().map(|(h, t)| h + &t).collect();
-        assert!(all.contains(&code_nobreak("`%LOCALAPPDATA%\\AllFileViewer`")));
-        assert!(plain(&all).contains("%LOCALAPPDATA%\\AllFileViewer"));
+        assert!(all.contains(&code_nobreak("`%LOCALAPPDATA%\\AllroundFileViewer`")));
+        assert!(plain(&all).contains("%LOCALAPPDATA%\\AllroundFileViewer"));
         assert!(!plain(&all).contains(NOBREAK));
     }
 }

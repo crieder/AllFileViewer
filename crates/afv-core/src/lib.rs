@@ -1,4 +1,4 @@
-//! Plattformneutraler Kern von AllFileViewer: Zustand, Layout, Formate, PDFium, Text, SVG, JPEG XL, ZIP,
+//! Plattformneutraler Kern von AllroundFileViewer: Zustand, Layout, Formate, PDFium, Text, SVG, JPEG XL, ZIP,
 //! 3D-Modelle (STL, 3MF), Audio-Wellenform, winmail.dat (TNEF).
 
 /// Produktname, an einer Stelle.
@@ -7,7 +7,7 @@
 #[macro_export]
 macro_rules! product_name {
     () => {
-        "AllFileViewer"
+        "AllroundFileViewer"
     };
 }
 
@@ -16,7 +16,7 @@ macro_rules! product_name {
 #[macro_export]
 macro_rules! product_file {
     () => {
-        "allfileviewer"
+        "allroundfileviewer"
     };
 }
 
@@ -28,6 +28,15 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Programmordner der Installation: `%LOCALAPPDATA%\Programs\<Produkt>` (Viewer und Setup).
 pub fn install_dir() -> std::path::PathBuf {
     std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_default().join("Programs").join(PRODUCT_NAME)
+}
+
+/// Bis 1.9.4 hieß das Programm so. Installationen unter diesem Namen übernimmt das Setup.
+pub const OLD_NAME: &str = "AllFileViewer";
+pub const OLD_FILE: &str = "allfileviewer";
+
+/// Programmordner bis 1.9.4.
+pub fn old_install_dir() -> std::path::PathBuf {
+    install_dir().with_file_name(OLD_NAME)
 }
 
 /// Fehlertext einer fehlgeschlagenen Installation (`--install` schreibt, Setup und Startfenster lesen).
