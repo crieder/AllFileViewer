@@ -204,8 +204,8 @@ impl App {
         }
         let Some(p) = md.files.as_ref().and_then(|f| f.get(i).cloned().flatten()) else { return };
         if detect(&p, true).is_none() {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            return self.toast(tr!("„{name}“ zeigt {} nicht an. ⤓ speichert den Anhang.", "“{name}” cannot be shown by {}. ⤓ saves the attachment.", afv_core::PRODUCT_NAME));
+            let name = crate::shell::name(&p);
+            return self.toast_info(tr!("„{name}“ zeigt {} nicht an. ⤓ speichert den Anhang.", "“{name}” cannot be shown by {}. ⤓ saves the attachment.", afv_core::PRODUCT_NAME));
         }
         self.mail_back = Some(mail_path);
         self.open(p, None);

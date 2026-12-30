@@ -26,21 +26,41 @@ use crate::gpu::{Bitmap, Face, Gpu, Rgb, accent_ink, mix, rect};
 use crate::model::{ModelGpu, Pose};
 use crate::shell;
 
+/// Zeichen vor einer Meldung.
+#[derive(Clone, Copy, PartialEq)]
+enum Sign {
+    Done,
+    Info,
+    Warn,
+}
+
+/// Mit der Tabulatortaste gewähltes Element außerhalb des Dokuments.
+#[derive(Clone, Copy, PartialEq)]
+enum Focus {
+    Info(InfoAct),
+    /// Knopf der Meldung in der Statuszeile.
+    Notice,
+}
+
 /// Vorschauhandler starten (nachdem „wird geladen“ gezeichnet ist).
 pub(crate) const WM_PREVIEW: u32 = crate::decode::WM_RESULTS + 1;
 
+mod clean;
 mod features;
-pub(crate) use features::utc_to_local;
+pub(crate) use features::{local_time, parse_local, utc_to_local};
 mod fileinfo;
 use fileinfo::InfoAct;
 mod grid;
 mod help;
+mod info;
+pub(crate) use info::edit_colors;
 mod mail;
+mod outside;
 mod overlay;
 mod press;
-pub(crate) use overlay::edit_colors;
 mod select;
 mod status;
+mod tips;
 
 use crate::gpu::theme::*;
 const PAPER_PENDING: Rgb = Rgb(0.85, 0.85, 0.85);
@@ -88,17 +108,25 @@ struct Doc {
     info: Vec<(String, String)>,
     /// Windows-Eigenschaften (erst geladen, wenn die Dateiinformationen offen sind).
     props: Option<Vec<crate::props::Prop>>,
+    /// Bild: mehrere Bilder, Transparenz (kommt mit `props`).
+    facts: crate::imgedit::Facts,
     /// Eigenschaften geändert: neu lesen, bis dahin bleiben die alten Zeilen stehen.
     props_stale: bool,
     /// Dateiattribute, gelesen zusammen mit `props` (nicht bei jedem Zeichnen).
     attrs: u32,
+    /// Von außen gelöscht oder verschoben; der Inhalt bleibt zu sehen, Änderungen sind gesperrt.
+    missing: bool,
     /// 3D-Modell in der GPU und seine Lage.
     model: Option<Box<ModelGpu>>,
     pose: Pose,
     file_size: u64,
     modified: String,
+    /// Dieselbe Zeit genau, zum Vergleichen.
+    stamp: Option<std::time::SystemTime>,
     /// winmail.dat: Nachricht, Anzeigedatei und Anhänge.
     mail: Option<Box<mail::MailDoc>>,
+    /// Kalenderdatei: Steht ein Termin darin? Erst gelesen, wenn es jemand wissen will.
+    has_event: std::cell::Cell<Option<bool>>,
 }
 
 pub struct App {
@@ -139,13 +167,35 @@ pub struct App {
     show_info: bool,
     /// Navigationszeile (Statuszeile unten) sichtbar (N).
     show_nav: bool,
-    /// Dateiinformationen: Klickflächen änderbarer Werte (Index in `props`), Bildlauf, offenes Eingabefeld.
+    /// Dateiinformationen: Klickflächen, Bildlauf, offenes Eingabefeld.
     info_hits: Vec<(InfoAct, [f32; 4])>,
+    /// Nicht änderbare Werte: Fläche, Name und der Grund.
+    info_fixed: Vec<([f32; 4], String, &'static str)>,
+    /// Alle Elemente in ihrer Reihenfolge mit Lage und Höhe im rollenden Inhalt.
+    info_order: Vec<(InfoAct, [f32; 2])>,
+    /// Beim nächsten Zeichnen in den sichtbaren Teil rollen.
+    info_reveal: Option<InfoAct>,
+    /// Zugeklappte Gruppen, ein Bit je Gruppe.
+    info_closed: u32,
     info_scroll: f32,
-    /// Dokument, für das `info_scroll` gilt; Index des Werts unter der Maus.
+    /// Dokument, für das `info_scroll` gilt; Element unter der Maus.
     info_doc: Option<DocId>,
     info_hot: Option<InfoAct>,
-    info_edit: Option<overlay::InfoEdit>,
+    info_edit: Option<info::InfoEdit>,
+    /// Am Ort der angezeigten Datei gibt es keinen Papierkorb.
+    no_bin: bool,
+    /// Beobachtet die angezeigte Datei auf Änderungen von außen.
+    watch: crate::watch::Watch,
+    /// Neue Fassung der angezeigten Datei, die noch lädt.
+    reloading: Option<outside::Reload>,
+    /// Letzter Hinweis „Datei wurde aktualisiert“.
+    updated_at: Option<Instant>,
+    /// Leiste „nicht mehr vorhanden“: Schließen-Knopf, ausgeblendet.
+    missing_close: Option<[f32; 4]>,
+    missing_hidden: bool,
+    /// Letzte Mausposition im Fenster.
+    mouse_at: Option<(i32, i32)>,
+    converting: Option<outside::Converting>,
     /// Rechte Taste gedrückt (Startpunkt): Ziehen nimmt die Datei mit.
     rdrag: Option<(i32, i32)>,
     /// Strg+U läuft: Ergebnis als Fenster zeigen.
@@ -158,8 +208,15 @@ pub struct App {
     /// Klickflächen des Filmstreifens (Dateiindex, x/y/b/h).
     strip_hits: Vec<(usize, [f32; 4])>,
     search: Option<features::Search>,
-    /// Hinweis im Fenster; `true` = Fehler (bleibt länger, ESC schließt ihn).
-    toast: Option<(String, bool)>,
+    /// Hinweis im Fenster; eine Warnung bleibt länger, ESC schließt sie.
+    toast: Option<(String, Sign)>,
+    /// Knopf zur Meldung.
+    notice: Option<status::Notice>,
+    /// Mit der Tabulatortaste gewählter Bereich (None = Dokument).
+    focus: Option<Focus>,
+    tips: crate::tip::Tips,
+    /// Bereinigung wird gerade zurückgenommen.
+    undoing: bool,
     targets: [Option<PathBuf>; 9],
     store_btn: Option<[f32; 4]>,
     /// Windows-Vorschauhandler (Office, E-Mail) des aktuellen Dokuments.
@@ -238,6 +295,7 @@ impl App {
     ) -> App {
         // Leisten wie zuletzt; beim ersten Start nur die Navigationszeile.
         let views = crate::setup::setting_dword(crate::setup::VIEWS_SETTING).unwrap_or(2);
+        let watch = crate::watch::Watch::start(sink.clone());
         App {
             hwnd: HWND::default(),
             gpu: None,
@@ -276,16 +334,32 @@ impl App {
             update_manual: false,
             rdrag: None,
             info_hits: Vec::new(),
+            info_fixed: Vec::new(),
+            info_order: Vec::new(),
+            info_reveal: None,
+            info_closed: Self::closed_groups(),
             info_scroll: 0.0,
             info_doc: None,
             info_hot: None,
             info_edit: None,
+            no_bin: false,
+            watch,
+            reloading: None,
+            updated_at: None,
+            missing_close: None,
+            missing_hidden: false,
+            mouse_at: None,
+            converting: None,
             show_strip: views & 4 != 0,
             thumbs: HashMap::new(),
             strip_hits: Vec::new(),
             search: None,
             sel: Default::default(),
             toast: None,
+            notice: None,
+            focus: None,
+            tips: Default::default(),
+            undoing: false,
             targets: features::load_targets(),
             store_btn: None,
             start_btns: Vec::new(),
@@ -363,8 +437,14 @@ impl App {
     /// Öffnet eine Datei; `pos` stellt Seite und Zoom wieder her.
     pub fn open(&mut self, path: PathBuf, pos: Option<Position>) {
         let path = std::path::absolute(&path).unwrap_or(path);
+        // Eine offene Eingabe gehört zur bisherigen Datei: übernehmen, Ungültiges verwerfen.
+        if !self.info_end_edit(true) {
+            self.info_end_edit(false);
+        }
+        self.drop_reload();
+        self.missing_hidden = false;
         // Ein Fehlerhinweis gehört zur vorigen Datei.
-        if self.toast.as_ref().is_some_and(|t| t.1) {
+        if self.toast.as_ref().is_some_and(|t| t.1 == Sign::Warn) {
             self.toast_expired();
         }
         // Rücktaste zur Nachricht gilt nur, solange Anhänge angezeigt werden.
@@ -372,8 +452,10 @@ impl App {
             self.mail_back = None;
         }
         self.restore = pos.filter(|p| shell::same_file(&p.path, &path));
+        self.drop_outdated(&path);
         let id = self.ensure_doc(&path);
         self.current = Some(id);
+        self.no_bin = !crate::actions::has_recycle_bin(&path);
         self.images.set_current(id);
         self.pdf.set_current(id);
         self.view = None;
@@ -390,6 +472,7 @@ impl App {
         self.preload();
         self.update_title();
         self.save_state(true);
+        self.watch_current();
         // Läuft das Fenster lange, sucht es beim Öffnen einer Datei wieder nach Updates (wenn fällig).
         if self.update.is_none() && !self.update_due && !self.usage_due && self.update_checked.is_none_or(|t| t.elapsed() >= crate::update::INTERVAL) {
             self.update_checked = Some(Instant::now());
@@ -414,6 +497,23 @@ impl App {
         if let Some(d) = self.docs.iter().find(|d| shell::same_file(&d.path, path)) {
             return d.id;
         }
+        self.load_doc(path)
+    }
+
+    /// Vorgeladene Fassung verwerfen, wenn sich die Datei seither geändert hat.
+    fn drop_outdated(&mut self, path: &Path) {
+        let old = self.docs.iter().find(|d| shell::same_file(&d.path, path) && Some(d.id) != self.current);
+        let changed = |d: &&Doc| {
+            let now = features::file_facts(path);
+            now.0 != 0 && (d.missing || (now.0, now.2) != (d.file_size, d.stamp))
+        };
+        if let Some(id) = old.filter(changed).map(|d| d.id) {
+            self.drop_docs(&[id]);
+        }
+    }
+
+    /// Datei als neues Dokument laden, auch wenn sie schon offen ist.
+    fn load_doc(&mut self, path: &Path) -> DocId {
         let id = self.next_id;
         self.next_id += 1;
         let mut kind = detect(path, true).unwrap_or(Kind::Image);
@@ -440,12 +540,14 @@ impl App {
             _ if mail.is_some() => {}
             _ => self.pdf.push(id, DocJob::Open { path: path.to_path_buf(), kind }),
         }
-        let (file_size, modified) = features::file_facts(path);
+        let (file_size, modified, stamp) = features::file_facts(path);
         self.docs.push(Doc {
             mail,
+            has_event: Default::default(),
             info,
             file_size,
             modified,
+            stamp,
             id,
             path: path.to_path_buf(),
             kind,
@@ -458,8 +560,10 @@ impl App {
             tiles_requested: false,
             preview_ready: false,
             props: None,
+            facts: Default::default(),
             props_stale: false,
             attrs: 0,
+            missing: false,
             model: None,
             pose: Pose::default(),
         });
@@ -469,7 +573,7 @@ impl App {
     /// Je zwei Nachbardateien davor und danach vordekodieren (die nächste zuerst), alles andere
     /// freigeben. Sehr große Dateien werden erst beim Anzeigen geladen (Speicher bleibt begrenzt).
     fn preload(&mut self) {
-        let mut keep: Vec<DocId> = self.current.into_iter().collect();
+        let mut keep: Vec<DocId> = self.current.into_iter().chain(self.reloading.map(|r| r.new)).collect();
         if !self.files.is_empty() {
             let i = self.index;
             for j in [i + 1, i.wrapping_sub(1), i + 2, i.wrapping_sub(2)] {
@@ -494,7 +598,7 @@ impl App {
             self.docs.iter().filter(|d| !keep.contains(&d.id)).map(|d| (d.id, d.kind)).collect();
         self.docs.retain(|d| keep.contains(&d.id));
         self.images.retain(|d, j| keep.contains(&d) || matches!(j, ImageJob::Thumb { .. }));
-        self.pdf.retain(|d, j| keep.contains(&d) || matches!(j, DocJob::Close));
+        self.pdf.retain(|d, j| keep.contains(&d) || matches!(j, DocJob::Close | DocJob::Extract(_)));
         for (id, kind) in gone {
             if kind.is_paged() {
                 self.pdf.push(id, DocJob::Close);
@@ -576,6 +680,7 @@ impl App {
         while let Ok(out) = self.rx.try_recv() {
             self.last_output = Instant::now();
             self.on_output(out);
+            self.reload_check();
         }
     }
 
@@ -603,7 +708,7 @@ impl App {
                     if self.grid.is_some() {
                         self.preload();
                     }
-                } else {
+                } else if !self.reload_opened(doc) {
                     self.prefetch_pdf(doc);
                     self.dirty |= self.grid.is_some();
                 }
@@ -641,9 +746,16 @@ impl App {
                 self.dirty |= is_cur;
             }
             Output::Props { doc, props } => {
+                self.edit_follow(doc, &props);
                 if let Some(d) = self.doc_mut(doc) {
                     d.props = Some(props);
                     d.attrs = crate::actions::attributes(&d.path).unwrap_or_default();
+                }
+                self.dirty |= self.show_info;
+            }
+            Output::Facts { doc, facts } => {
+                if let Some(d) = self.doc_mut(doc) {
+                    d.facts = facts;
                 }
                 self.dirty |= self.show_info;
             }
@@ -705,6 +817,15 @@ impl App {
                 }
                 self.update = Some((r, exe));
             }
+            Output::Undone { outcome, names } => self.undo_done(outcome, names),
+            Output::Ready { doc } => {
+                if self.reloading.is_some_and(|r| r.new == doc) {
+                    self.reload_done();
+                }
+            }
+            Output::Converting { page, count } => self.convert_progress(page, count),
+            Output::Converted { src, res } => self.converted(src, res),
+            Output::Changed { turn, what } => self.changed_outside(turn, what),
             Output::Notice { text, error, popup } => {
                 if popup {
                     self.update_manual = false;
@@ -925,15 +1046,16 @@ impl App {
     }
 
     fn preview_rect(&self) -> RECT {
-        RECT { left: 0, top: 0, right: self.view_w() as i32, bottom: self.view_h() as i32 }
+        // Das Fenster der Vorschau läge sonst über der Leiste „nicht mehr vorhanden“.
+        RECT { left: 0, top: self.missing_bar_h().ceil() as i32, right: self.view_w() as i32, bottom: self.view_h() as i32 }
     }
 
     fn start_preview(&mut self) {
         self.preview_pending = false;
-        if self.preview.is_some() {
+        let Some(d) = self.preview_doc() else { return };
+        if self.preview.as_ref().is_some_and(|(id, _)| *id == d.id) {
             return;
         }
-        let Some(d) = self.preview_doc() else { return };
         let (id, path) = (d.id, d.mail.as_ref().map_or_else(|| d.path.clone(), |m| m.shown.clone()));
         // Schon einmal geladen und unverändert: aus dem Zwischenspeicher.
         let cached = self.preview_cache.iter().position(|(p, _)| shell::same_file(p, &path)).map(|i| self.preview_cache.remove(i));
@@ -1009,7 +1131,7 @@ impl App {
                 }
                 (None, Some(e)) => {
                     let hint = codec_hint(&doc.path).unwrap_or("");
-                    let name = doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let name = crate::shell::name(&doc.path);
                     if hint.is_empty() && matches!(doc.kind, Kind::Image) {
                         // Bilddecoder (kennt das Format) scheitert: kurzer Grund, darunter klein der
                         // Windows-Text für Rückfragen (GUI-Vorgabe).
@@ -1043,6 +1165,7 @@ impl App {
                 gpu.fill(rect(0.0, 0.0, self.view_w(), self.view_h()), Rgb(1.0, 1.0, 1.0), 0.35 * (1.0 - k));
             }
         }
+        self.draw_missing(&mut gpu);
         self.draw_overlays(&mut gpu);
         self.request_layers(missing_layers);
         let shown = grid_seen.0 || model.is_some() || self.cur().is_some_and(|d| !d.pages.is_empty() || d.error.is_some());
@@ -1118,6 +1241,7 @@ impl App {
             // Ausgeblendete Vorschauen halten ihre Dateien offen: sobald der Benutzer zu einem anderen
             // Programm wechselt (z. B. um die Datei zu bearbeiten oder zu löschen), freigeben.
             WM_ACTIVATEAPP if wp.0 == 0 => {
+                self.tips.dismiss(self.hwnd);
                 self.preview_cache.clear();
                 return None;
             }
@@ -1132,7 +1256,7 @@ impl App {
                 self.vw = w as f32;
                 self.vh = h as f32;
                 self.update_title();
-                self.info_end_edit(true);
+                self.tips.dismiss(self.hwnd);
                 if let Some(g) = self.gpu.as_mut() {
                     if g.resize(w, h).is_err() {
                         self.reset_gpu();
@@ -1173,7 +1297,11 @@ impl App {
                 let vk = VIRTUAL_KEY(wp.0 as u16);
                 // Alt-Kombinationen (Alt+F4) gehen an Windows, auch während der Suche.
                 let searching = msg == WM_KEYDOWN && self.search_key(vk, ctrl, shift);
-                if !searching && !self.on_key(vk, ctrl, shift) {
+                let focused = !searching && self.focus_key(vk, shift, ctrl, lp.0 & (1 << 30) != 0);
+                if !focused {
+                    self.tips.dismiss(self.hwnd);
+                }
+                if !searching && !focused && !self.on_key(vk, ctrl, shift) {
                     return None;
                 }
             }
@@ -1258,8 +1386,11 @@ impl App {
                 crate::instance::bring_to_front(self.hwnd);
                 return Some(LRESULT(1));
             }
-            WM_TIMER if wp.0 == features::TIMER_TOAST => self.toast_expired(),
+            WM_TIMER if wp.0 == features::TIMER_TOAST => self.toast_tick(),
+            WM_TIMER if wp.0 == outside::TIMER_CONVERT => self.convert_tick(),
+            WM_TIMER if wp.0 == crate::tip::TIMER_TIP => self.tips.tick(self.hwnd, self.gpu.as_ref().map(|g| &g.d3d)),
             WM_MOUSEWHEEL => {
+                self.tips.dismiss(self.hwnd);
                 let delta = ((wp.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
                 // Spreizgeste des Touchpads kommt als Rad mit gesetztem MK_CONTROL.
                 let ctrl = (wp.0 & 0x0008) != 0 || key_down(VK_CONTROL);
@@ -1303,15 +1434,29 @@ impl App {
                 }
                 return None;
             }
-            overlay::WM_INFO_EDIT => {
+            info::WM_INFO_EDIT => {
                 self.info_edit_msg(wp, lp);
                 return Some(LRESULT(0));
             }
+            // Eingabefeld der Dateiinformationen: Es wurde getippt.
+            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => self.info_typed(HWND(lp.0 as *mut _)),
             WM_LBUTTONDOWN => {
                 let (x, y) = mouse_pos(lp);
                 let (fx, fy) = (x as f32, y as f32);
-                // Offenes Eingabefeld der Dateiinformationen: Klick daneben speichert.
-                self.info_end_edit(true);
+                self.tips.dismiss(self.hwnd);
+                if self.focus.is_some() {
+                    self.set_focus(None);
+                }
+                // Offenes Eingabefeld der Dateiinformationen: Klick daneben speichert. Bei ungültiger Eingabe
+                // geschieht nichts, das Feld bleibt offen.
+                let editing = self.info_edit.is_some();
+                if self.info_in_edit(fx, fy) || !self.info_end_edit(true) {
+                    return Some(LRESULT(0));
+                }
+                // Eine Rückfrage dazwischen hat das Loslassen schon bekommen.
+                if editing && !key_down(VK_LBUTTON) {
+                    return Some(LRESULT(0));
+                }
                 let alt = key_down(VK_MENU) && self.cur().is_some();
                 if (!alt || self.over_info(fx, fy)) && self.press_down(fx, fy) || self.info_click(fx, fy) {
                     return Some(LRESULT(0));
@@ -1375,6 +1520,7 @@ impl App {
             }
             // Rechte Taste ziehen: Datei hinausziehen (z. B. nach Edge); nur geklickt bleibt es das Menü.
             WM_RBUTTONDOWN => {
+                self.tips.dismiss(self.hwnd);
                 let (x, y) = mouse_pos(lp);
                 let free = self.help.is_none() && !self.on_status(y as f32) && !self.start_screen();
                 self.rdrag = (free && self.cur().is_some()).then_some((x, y));
@@ -1411,6 +1557,10 @@ impl App {
                     self.grid_hover_at(Some((fx, fy)));
                     self.status_mouse(fx, fy);
                     self.info_mouse(fx, fy);
+                    // Windows meldet auch ohne Bewegung, wenn ein Fenster erscheint.
+                    if self.mouse_at.replace((x, y)) != Some((x, y)) {
+                        self.tip_over(Some((fx, fy)));
+                    }
                     if self.help.is_some() {
                         self.help_mouse(fx, fy);
                     } else if self.start_screen() {
@@ -1440,6 +1590,11 @@ impl App {
             windows::Win32::UI::Controls::WM_MOUSELEAVE => {
                 self.grid_hover_at(None);
                 self.status_leave();
+                // Beim Wechsel in ein Eingabefeld meldet dieses selbst, wo die Maus steht.
+                if !self.over_edit() {
+                    self.tip_over(None);
+                }
+                self.info_mouse(-1.0, -1.0);
                 if self.start_hover.take().is_some() {
                     self.dirty = true;
                 }
@@ -1493,7 +1648,7 @@ impl App {
         }
         match vk {
             // Ein Fehlerhinweis geht mit ESC weg; sonst beendet ESC sofort.
-            VK_ESCAPE if self.toast.as_ref().is_some_and(|t| t.1) => self.toast_expired(),
+            VK_ESCAPE if self.notice.is_some() || self.toast.as_ref().is_some_and(|t| t.1 == Sign::Warn) => self.toast_expired(),
             // ESC hebt zuerst eine Markierung auf.
             VK_ESCAPE if self.sel_clear() => {}
             // Mehrfachansicht: Blättern um eine ganze Ansicht, ESC zurück zu einer Seite.
@@ -1546,13 +1701,15 @@ impl App {
             _ if ctrl && shift && vk == VK_C => self.copy_path(),
             _ if ctrl && vk == VK_C => self.copy(),
             _ if ctrl && vk == VK_A => self.select_all(),
-            _ if !ctrl && vk == VK_R => self.rotate(if shift { -1 } else { 1 }),
+            _ if !ctrl && !shift && vk == VK_R => self.rotate(1),
+            _ if !ctrl && !shift && !key_down(VK_MENU) && vk == VK_B => self.edit_name(),
             _ if !ctrl && vk == VK_I => self.toggle_info(),
             _ if !ctrl && vk == VK_N => self.toggle_nav(),
             _ if !ctrl && !shift && vk == VK_L => self.rotate(-1),
             _ if !ctrl && !shift && !key_down(VK_MENU) && vk == VK_E => self.show_in_explorer(),
             _ if !ctrl && vk == VK_F => self.toggle_strip(),
             _ if !ctrl && !shift && vk == VK_G => self.toggle_code(),
+            _ if !ctrl && !shift && vk == VK_Q && self.is_calendar() => self.event_qr(),
             // Ziffern: Umschalt wählt den Zielordner, Alt verschiebt dorthin, allein = Mehrfachansicht.
             _ if !ctrl && digit(vk).is_some() => {
                 let n = digit(vk).unwrap_or(1);
@@ -1727,7 +1884,6 @@ impl App {
     }
 
     fn view_changed(&mut self) {
-        self.info_end_edit(true);
         self.dirty = true;
         self.save_state(false);
     }

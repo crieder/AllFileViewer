@@ -18,12 +18,12 @@ use afv_core::tr;
 use std::path::{Path, PathBuf};
 
 use afv_core::PRODUCT_NAME;
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Foundation::{ERROR_SUCCESS, HWND};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
 use windows::Win32::Storage::FileSystem::{CommitTransaction, CreateTransaction};
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::{
-    AL_EFFECTIVE, ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AT_FILEEXTENSION, ApplicationAssociationRegistration, AssocIsDangerous, AssocQueryStringW,
+    AL_EFFECTIVE, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, AT_FILEEXTENSION, ApplicationAssociationRegistration, AssocIsDangerous, AssocQueryStringW,
     IApplicationAssociationRegistration, IShellLinkW, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, ShellExecuteW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -420,9 +420,17 @@ pub fn register(exe: &Path) -> Result<(), String> {
     // Symbole neu zeichnen (Farben können sich mit der Version ändern). Schlägt das fehl, gilt das
     // Programmsymbol; kein Grund, die Installation abzubrechen.
     let icons = crate::icons::write_all(&icons_dir()).is_ok();
+    // Ein gesperrter Dateityp darf die übrigen nicht aufhalten; erst wenn keiner geht, ist es ein Fehler.
+    let (mut any, mut failed) = (false, Ok(()));
     for ext in afv_core::formats::all_extensions() {
         remember_original(ext);
-        register_ext(exe, ext, icons.then(|| icons_dir().join(format!("{ext}.ico"))))?;
+        match register_ext(exe, ext, icons.then(|| icons_dir().join(format!("{ext}.ico")))) {
+            Ok(()) => any = true,
+            e => failed = e,
+        }
+    }
+    if !any {
+        failed?;
     }
     // „Installierte Apps“ (Einstellungen), nur wenn im Programmordner installiert.
     if crate::shell::same_file(Path::new(&dir), &install_dir()) {
@@ -439,7 +447,7 @@ pub fn register(exe: &Path) -> Result<(), String> {
         let _ = create_link(exe, &start_menu_link());
         take_over(exe);
     }
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    associations_changed();
     Ok(())
 }
 
@@ -536,7 +544,7 @@ pub fn prepare_default(ext: &str) -> Result<(), String> {
     let icon = icons_dir().join(format!("{ext}.ico"));
     let icon = (icon.exists() || crate::icons::write_one(&icons_dir(), ext).is_ok()).then_some(icon);
     register_ext(&exe, ext, icon)?;
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    associations_changed();
     Ok(())
 }
 
@@ -556,7 +564,7 @@ pub fn is_dangerous(ext: &str) -> bool {
 }
 
 /// Programm (ProgID), mit dem Windows die Endung gerade öffnet.
-fn effective(ext: &str) -> Option<String> {
+pub(crate) fn effective(ext: &str) -> Option<String> {
     unsafe {
         let reg: IApplicationAssociationRegistration = CoCreateInstance(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER).ok()?;
         let p = reg.QueryCurrentDefault(&HSTRING::from(format!(".{ext}")), AT_FILEEXTENSION, AL_EFFECTIVE).ok()?;
@@ -564,6 +572,37 @@ fn effective(ext: &str) -> Option<String> {
         CoTaskMemFree(Some(p.0 as *const _));
         s
     }
+}
+
+/// Öffnet Windows die Endung gerade mit dem Viewer?
+pub fn opens_with_us(ext: &str) -> bool {
+    effective(ext).is_some_and(|p| is_ours(ext, &p))
+}
+
+/// Derselbe Weg wie Strg+D, nur ohne Fenster von Windows. Ob Windows die Endung danach so öffnet, sagt
+/// `opens_with_us`. false = der Viewer ließ sich nicht einmal zur Wahl stellen.
+pub fn link(ext: &str) -> bool {
+    let ready = prepare_default(ext).is_ok();
+    if ready {
+        set_class_default(ext);
+    }
+    ready
+}
+
+fn assoc_string(class: &str, what: ASSOCSTR) -> Option<String> {
+    let mut buf = [0u16; 520];
+    let mut len = buf.len() as u32;
+    let r = unsafe { AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, what, &HSTRING::from(class), PCWSTR::null(), Some(PWSTR(buf.as_mut_ptr())), &mut len) };
+    let s = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1).min(buf.len())]);
+    (r.is_ok() && !s.is_empty()).then_some(s)
+}
+
+/// Name des funktionierenden Standardprogramms der Endung, wenn es nicht der Viewer ist.
+pub fn default_app(ext: &str) -> Option<String> {
+    let id = effective(ext).filter(|p| !is_ours(ext, p))?;
+    // Store-Apps haben keine eigene Programmdatei in der Zuordnung.
+    let gone = assoc_string(&id, ASSOCSTR_EXECUTABLE).is_some_and(|e| Path::new(&e).is_absolute() && !Path::new(&e).exists());
+    if gone { None } else { assoc_string(&id, ASSOCSTR_FRIENDLYAPPNAME) }
 }
 
 /// Strg+D bei einer Endung ohne Wahl des Benutzers: den Viewer direkt eintragen, ganz ohne Fenster.
@@ -580,13 +619,13 @@ pub fn set_class_default(ext: &str) -> bool {
     let done = old.as_ref().is_none_or(|old| {
         set_str(ORIGINALS, &format!(".{ext}"), old).is_ok() && set_str(&format!(r"{CLASSES}\.{ext}"), "", &format!("{PROGID_PREFIX}{ext}")).is_ok()
     });
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
-    if done && effective(ext).is_some_and(|p| is_ours(ext, &p)) {
+    associations_changed();
+    if done && opens_with_us(ext) {
         return true;
     }
     if old.is_some() {
         restore_class_default(ext);
-        unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+        associations_changed();
     }
     false
 }
@@ -646,13 +685,7 @@ pub fn dead_end(ext: &str) -> Option<String> {
     let progid = user_choice(ext)?;
     let class = HSTRING::from(&progid);
     let blocked = unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &class, w!("NoOpenWith"), RRF_RT_ANY, None, None, None) } == ERROR_SUCCESS;
-    blocked.then(|| {
-        let mut buf = [0u16; 260];
-        let mut len = buf.len() as u32;
-        let r = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, &class, PCWSTR::null(), Some(PWSTR(buf.as_mut_ptr())), &mut len) };
-        let name = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1).min(buf.len())]);
-        if r.is_ok() && !name.is_empty() { name } else { progid.trim_start_matches(r"Applications\").to_string() }
-    })
+    blocked.then(|| assoc_string(&progid, ASSOCSTR_FRIENDLYAPPNAME).unwrap_or_else(|| progid.trim_start_matches(r"Applications\").to_string()))
 }
 
 /// Aus der Sackgasse heraus: die Wahl des Benutzers für diese Endung löschen (auf seinen Klick).
@@ -673,7 +706,7 @@ pub fn clear_dead_end(ext: &str) -> bool {
     }
     // Von Windows zur alten Wahl angelegt; hätte sonst Vorrang vor dem Eintrag der Endung.
     delete_value(&format!(r"{base}\OpenWithProgids"), &format!("{ext}_auto_file"));
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    associations_changed();
     user_choice(ext).is_none()
 }
 
@@ -752,7 +785,7 @@ pub fn unregister() {
     delete_value(r"Software\RegisteredApplications", PRODUCT_NAME);
     remove_space_service();
     let _ = std::fs::remove_file(start_menu_link());
-    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
+    associations_changed();
 }
 
 /// Registrierung, Programmordner und Daten (Position, Zielordner) entfernen.
@@ -764,18 +797,35 @@ fn uninstall() -> Result<(), String> {
     let _ = std::fs::remove_dir_all(crate::update::work_dir());
     // Die laufende Exe kann sich nicht selbst löschen: das übernimmt cmd, kurz nach dem Ende.
     let dir = install_dir();
+    // Mit Meldung am Schluss liefe die Exe noch, wenn ihr Ordner verschwinden soll: vorher hinauslegen.
+    let note = crate::cleanup::is_admin_user() && crate::cleanup::machine_backup();
+    let aside = std::env::temp_dir().join(format!("{}-{}.exe", afv_core::product_file!(), std::process::id()));
+    let moved = note && std::env::current_exe().is_ok_and(|e| e.starts_with(&dir) && std::fs::rename(&e, &aside).is_ok());
     if dir.exists() {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        // raw_arg: cmd versteht die Rust-Quotierung (\") nicht.
-        std::process::Command::new("cmd")
-            .raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & rmdir /s /q \"{}\"", dir.display()))
-            .current_dir(std::env::temp_dir())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        delete_later(&format!("rmdir /s /q \"{}\"", dir.display()))?;
+    }
+    if note {
+        let main = t("AllroundFileViewer wurde entfernt.", "AllroundFileViewer has been removed.");
+        let text = t(
+            "Die Sicherung der Einträge, die für alle Benutzer bereinigt wurden, bleibt in Windows. Installierst Du AllroundFileViewer wieder, kannst Du sie damit wiederherstellen.",
+            "The backup of the entries cleaned up for all users stays in Windows. If you install AllroundFileViewer again, you can use it to restore them.",
+        );
+        crate::actions::ask_or(HWND::default(), main, text, None, "OK", true);
+    }
+    if moved {
+        delete_later(&format!("del /q \"{}\"", aside.display()))?;
     }
     Ok(())
+}
+
+/// Löschbefehl, den cmd zwei Sekunden später ausführt, wenn dieses Programm beendet ist.
+fn delete_later(command: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // raw_arg: cmd versteht die Rust-Quotierung (\") nicht.
+    let mut cmd = std::process::Command::new("cmd");
+    cmd.raw_arg(format!("/c ping -n 3 127.0.0.1 >nul & {command}")).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW);
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Windows-Einstellungen bei „Standard-Apps → AllroundFileViewer“ öffnen.
@@ -784,6 +834,11 @@ pub fn open_default_apps() {
     unsafe {
         let _ = ShellExecuteW(None, w!("open"), &uri, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
     }
+}
+
+/// Windows liest Programme und Symbole der Dateitypen neu.
+pub(crate) fn associations_changed() {
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
 /// Ist der Viewer registriert (Capabilities vorhanden)?

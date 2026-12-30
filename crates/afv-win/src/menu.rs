@@ -47,12 +47,16 @@ pub struct Item {
     pub key: String,
     pub enabled: bool,
     pub checked: bool,
+    /// Warnsymbol in der Spalte für den Haken.
+    pub warn: bool,
+    /// Gesperrt: Grund für die Mouse-Over-Information.
+    pub why: &'static str,
     pub sub: Vec<Item>,
 }
 
 impl Item {
     pub fn new(id: usize, text: impl Into<String>, key: &str) -> Item {
-        Item { id, text: text.into(), key: key.into(), enabled: true, checked: false, sub: Vec::new() }
+        Item { id, text: text.into(), key: key.into(), enabled: true, checked: false, warn: false, why: "", sub: Vec::new() }
     }
 
     pub fn sep() -> Item {
@@ -69,6 +73,15 @@ impl Item {
 
     pub fn checked(self, on: bool) -> Item {
         Item { checked: on, ..self }
+    }
+
+    pub fn warn(self) -> Item {
+        Item { warn: true, ..self }
+    }
+
+    /// Gesperrt mit Grund, wenn `why` nicht leer ist.
+    pub fn locked_if(self, why: &'static str) -> Item {
+        Item { enabled: self.enabled && why.is_empty(), why, ..self }
     }
 
     fn is_sep(&self) -> bool {
@@ -182,7 +195,7 @@ fn register() {
 }
 
 /// Arbeitsbereich des Bildschirms unter dem Punkt.
-fn work_area(x: i32, y: i32) -> RECT {
+pub fn work_area(x: i32, y: i32) -> RECT {
     unsafe {
         let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -342,6 +355,9 @@ impl Menu {
                 if it.checked {
                     g.label("\u{E73E}", rect(0.0, top, CHECK_W * u, ROW_H * u), ACCENT(), alpha, Font::new(12.0 * u).icons().center());
                 }
+                if it.warn {
+                    g.label("\u{E7BA}", rect(0.0, top, CHECK_W * u, ROW_H * u), WARN(), alpha, Font::new(12.0 * u).icons().center());
+                }
                 let right = w - RIGHT * u;
                 // Der Text reicht bis zum eigenen Kürzel der Zeile (nicht bis zur ganzen Spalte).
                 let text_w = (right - l.keys[i] - GAP * u - CHECK_W * u).max(0.0);
@@ -408,7 +424,8 @@ impl Menu {
             self.pending = None;
             self.levels[lv - 1].sel = self.levels[lv].parent_row;
         }
-        let usable = row.filter(|&r| self.levels[lv].items[r].usable());
+        // Auf Trennlinie oder gesperrter Zeile bleibt die Zeile eines offenen Untermenüs markiert.
+        let usable = row.filter(|&r| self.levels[lv].items[r].usable()).or(self.open_row(lv));
         if self.levels[lv].sel != usable {
             self.levels[lv].sel = usable;
             self.pending = None;
@@ -422,6 +439,16 @@ impl Menu {
                 }
             }
         }
+    }
+
+    /// Grund einer gesperrten Zeile unter dem Bildschirmpunkt, Fläche im Fenster der obersten Ebene.
+    fn tip_at(&self, x: i32, y: i32) -> Option<crate::tip::Target> {
+        let (lv, row) = self.hit(x, y)?;
+        let (l, root) = (&self.levels[lv], &self.levels[0]);
+        let it = l.items.get(row?).filter(|it| !it.why.is_empty())?;
+        let top = row_top(&l.items, row?, self.u) - l.scroll;
+        let area = [(l.x - root.x) as f32, (l.y - root.y) as f32 + top, l.w as f32, ROW_H * self.u];
+        Some((area, crate::tip::Tip::new(it.text.as_str(), it.why)))
     }
 
     fn sub_timer(&mut self) {
@@ -508,6 +535,8 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
         SetTimer(Some(root), TIMER_FOCUS, 200, None);
         m.render();
         let mut msg = MSG::default();
+        let mut tips = crate::tip::Tips::default();
+        let d3d = m.d3d.clone();
         let result = loop {
             if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 // WM_QUIT für die Hauptschleife aufheben.
@@ -515,6 +544,9 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
                 break None;
             }
             let (sx, sy) = (msg.pt.x, msg.pt.y);
+            if d3d.as_ref().is_some_and(|d| tips.message(root, d, &msg, || m.tip_at(sx, sy))) {
+                continue;
+            }
             // Neu zeichnen nur nach Maus, Tasten und Untermenü-Timer (nicht bei Nachrichten anderer Fenster).
             let mut changed = true;
             match msg.message {
@@ -574,6 +606,7 @@ pub fn popup(owner: HWND, d3d: Option<ID3D11Device>, items: Vec<Item>, at: Ancho
                 m.render();
             }
         };
+        drop(tips);
         let _ = KillTimer(Some(root), TIMER_FOCUS);
         let _ = KillTimer(Some(root), TIMER_SUB);
         let _ = ReleaseCapture();

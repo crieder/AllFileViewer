@@ -20,10 +20,9 @@ use crate::decode::{DocId, Output, Sink};
 pub const OCR_PX: u32 = 2600;
 
 struct Job {
-    sink: Sink,
-    doc: DocId,
-    /// Seite für die Textebene; `None` = Ausschnitt erkennen und den Text kopieren.
-    page: Option<usize>,
+    /// Bruchstücke ohne echtes Wort verwerfen (siehe `recognize`).
+    strict: bool,
+    done: Box<dyn FnOnce(TextLayer) + Send>,
     w: u32,
     h: u32,
     bgra: Vec<u8>,
@@ -35,12 +34,25 @@ struct Job {
 /// Textebene. Ein einziger Thread arbeitet die Aufträge nacheinander ab (Speicher und CPU bleiben
 /// begrenzt, auch wenn die Maus über viele Seiten fährt); er entsteht erst beim ersten Auftrag.
 pub fn spawn(sink: Sink, doc: DocId, page: usize, w: u32, h: u32, bgra: Vec<u8>, unit_w: f32) {
-    queue(Job { sink, doc, page: Some(page), w, h, bgra, unit_w });
+    let done = Box::new(move |layer| sink.send(Output::Layer { doc, page, layer }));
+    queue(Job { strict: true, done, w, h, bgra, unit_w });
 }
 
 /// Ausschnitt (Rahmen) erkennen; liefert den Text als `Output::CopyText` (leer = nichts erkannt).
 pub fn spawn_copy(sink: Sink, doc: DocId, w: u32, h: u32, bgra: Vec<u8>) {
-    queue(Job { sink, doc, page: None, w, h, bgra, unit_w: w as f32 });
+    let done = Box::new(move |l: TextLayer| sink.send(Output::CopyText { doc, text: l.text(0, usize::MAX).trim().to_string() }));
+    queue(Job { strict: false, done, w, h, bgra, unit_w: w as f32 });
+}
+
+/// Text einer gerenderten Seite an `done` geben.
+pub fn read(w: u32, h: u32, bgra: Vec<u8>, done: impl FnOnce(String) + Send + 'static) {
+    let done = Box::new(move |l: TextLayer| done(l.text(0, usize::MAX)));
+    queue(Job { strict: true, done, w, h, bgra, unit_w: w as f32 });
+}
+
+/// Hat Windows eine Texterkennung für die Sprachen des Benutzers?
+pub fn available() -> bool {
+    OcrEngine::TryCreateFromUserProfileLanguages().is_ok()
 }
 
 fn queue(job: Job) {
@@ -53,12 +65,8 @@ fn queue(job: Job) {
             }
             let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok();
             for j in rx {
-                let strict = j.page.is_some();
-                let layer = engine.as_ref().and_then(|e| recognize(e, j.w, j.h, &j.bgra, j.unit_w, strict).ok()).unwrap_or_default();
-                match j.page {
-                    Some(page) => j.sink.send(Output::Layer { doc: j.doc, page, layer }),
-                    None => j.sink.send(Output::CopyText { doc: j.doc, text: layer.text(0, usize::MAX).trim().to_string() }),
-                }
+                let layer = engine.as_ref().and_then(|e| recognize(e, j.w, j.h, &j.bgra, j.unit_w, j.strict).ok()).unwrap_or_default();
+                (j.done)(layer);
             }
         });
         Mutex::new(tx)

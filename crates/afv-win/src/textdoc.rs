@@ -275,14 +275,19 @@ impl TextDoc {
 /// Code gliedern (JSON, gepresstes XML einrücken): Einstellung im Menü, ohne Eintrag an.
 pub const STRUCTURE_SETTING: &str = "CodeStructure";
 
-/// Text- oder Markdown-Datei lesen und aufbereiten.
-pub fn load(path: &std::path::Path, markdown: bool) -> std::result::Result<TextDoc, String> {
-    // Nur so viel lesen, wie angezeigt wird (große Logdateien nicht ganz in den Speicher).
+/// Nur so viel lesen, wie angezeigt wird (große Logdateien nicht ganz in den Speicher).
+pub fn read(path: &std::path::Path) -> std::result::Result<Vec<u8>, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(afv_core::text::MAX_BYTES as u64).read_to_end(&mut bytes))
         .map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+/// Text- oder Markdown-Datei lesen und aufbereiten.
+pub fn load(path: &std::path::Path, markdown: bool) -> std::result::Result<TextDoc, String> {
+    let bytes = read(path)?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("txt").to_ascii_lowercase();
     // Binärdaten mit Textendung (z. B. verschlüsselte .cfg-Sicherungen): Hexansicht statt Zeichensalat.
     let rich = if !markdown && afv_core::text::is_binary(&bytes) {

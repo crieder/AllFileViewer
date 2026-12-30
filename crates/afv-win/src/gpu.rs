@@ -122,6 +122,12 @@ pub mod theme {
         ACCENT = 0x9a86ff, 0x5b45d6;
         ON_ACCENT = 0x0d1430, 0xffffff;
         WARN = 0xffb547, 0x9a5b00;
+        /// Löschen.
+        DANGER = 0xff8a90, 0xb3261e;
+        /// Mouse-Over-Informationen.
+        TIP = 0x202a58, 0xffffff;
+        /// Rand der Eingabefelder.
+        FIELD = 0x7880ad, 0x7b82a3;
         /// Gedrückte Knöpfe: neutral und Hauptknopf (dessen Schrift wird weiß).
         PRESS = 0x48506f, 0xd5d6da;
         /// Gedrückt auf der Startkarte: dort ist die Ruhefläche schon grau.
@@ -157,6 +163,16 @@ pub enum Face {
     Plain,
     /// Große Fläche, Listen- und Menüzeile: nur Farbe, kein Schatten.
     Row,
+}
+
+/// Sind die Animationen in Windows eingeschaltet?
+pub fn animations() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let mut on = windows::core::BOOL(1);
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut windows::core::BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    on.as_bool()
 }
 
 /// Farbe zwischen `a` und `b` (`k` = 0 … 1).
@@ -351,6 +367,14 @@ impl Gpu {
         unsafe {
             self.brush.SetColor(&color.d2d(alpha));
             self.dc.FillRoundedRectangle(&rr, &self.brush);
+        }
+    }
+
+    /// Gerade Linie.
+    pub fn line(&self, a: [f32; 2], b: [f32; 2], color: Rgb, width: f32) {
+        unsafe {
+            self.brush.SetColor(&color.d2d(1.0));
+            self.dc.DrawLine(pt(a[0], a[1]), pt(b[0], b[1]), &self.brush, width, None);
         }
     }
 
@@ -587,12 +611,23 @@ impl Gpu {
 
     /// Senkrechter Verlauf über `r`: Stopps (Position 0…1, Farbe, Deckkraft).
     pub fn vgradient(&self, r: D2D_RECT_F, stops: &[(f32, Rgb, f32)]) {
+        self.linear(r, stops, pt(r.left, r.bottom));
+    }
+
+    /// Waagrechter Verlauf über gleichmäßig verteilte Farben.
+    pub fn hgradient(&self, r: D2D_RECT_F, colors: &[u32]) {
+        let last = (colors.len().max(2) - 1) as f32;
+        let stops: Vec<(f32, Rgb, f32)> = colors.iter().enumerate().map(|(i, &c)| (i as f32 / last, hex(c), 1.0)).collect();
+        self.linear(r, &stops, pt(r.right, r.top));
+    }
+
+    fn linear(&self, r: D2D_RECT_F, stops: &[(f32, Rgb, f32)], end: windows_numerics::Vector2) {
         let stops: Vec<D2D1_GRADIENT_STOP> = stops.iter().map(|&(p, c, a)| D2D1_GRADIENT_STOP { position: p, color: c.d2d(a) }).collect();
         unsafe {
             let brush = self
                 .dc
                 .CreateGradientStopCollection(&stops, D2D1_COLOR_SPACE_SRGB, D2D1_COLOR_SPACE_SRGB, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_EXTEND_MODE_CLAMP, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED)
-                .and_then(|c| self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(r.left, r.top), endPoint: pt(r.left, r.bottom) }, None, &c));
+                .and_then(|c| self.dc.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: pt(r.left, r.top), endPoint: end }, None, &c));
             if let Ok(b) = brush {
                 self.dc.FillRectangle(&r, &b);
             }

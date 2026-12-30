@@ -43,6 +43,23 @@ impl Help {
     pub(super) fn button_at(&self, x: f32, y: f32) -> Option<[f32; 4]> {
         self.hits.iter().map(|h| h.1).find(|r| press::inside(r, x, y))
     }
+
+    /// Mouse-Over-Information des Knopfs unter dem Punkt (Reiter erklären sich selbst).
+    pub(super) fn tip_at(&self, x: f32, y: f32) -> Option<([f32; 4], crate::tip::Tip)> {
+        use crate::tip::Tip;
+        let &(h, r) = self.hits.iter().find(|h| press::inside(&h.1, x, y))?;
+        let tip = match h {
+            HelpHit::Tab(_) => return None,
+            HelpHit::Close => Tip::new(t("Schließen", "Close"), t("Zurück zum Dokument.", "Back to the document.")).key("Esc"),
+            HelpHit::Update => Tip::new(t("Nach Updates suchen", "Check for updates"), t("Sucht jetzt nach einer neuen Version.", "Checks for a new version now.")).key(afv_core::keys::UPDATE),
+            HelpHit::License => Tip::new(t("Lizenz", "License"), t("Zeigt die Lizenz des Programms.", "Shows the license of this app.")),
+            HelpHit::Hints => Tip::new(t("Hinweise", "Notes"), t("Öffnet die Hinweise zum Programm.", "Opens the notes about this app.")),
+            HelpHit::Notices => Tip::new(t("Fremde Bestandteile", "Third-party components"), t("Öffnet die Lizenzen der verwendeten Bibliotheken.", "Opens the licenses of the libraries used.")),
+            HelpHit::Legal => Tip::new(t("Impressum", "Legal notice"), t("Zeigt, wer das Programm herausgibt.", "Shows who publishes this app.")),
+            HelpHit::Email => Tip::new("E-Mail", t("Öffnet eine neue Nachricht in Deinem E-Mail-Programm.", "Opens a new message in your email app.")),
+        };
+        Some((r, tip))
+    }
 }
 
 impl App {
@@ -326,8 +343,13 @@ fn push_visible(hits: &mut Vec<(HelpHit, [f32; 4])>, hit: HelpHit, r: [f32; 4], 
 }
 
 /// Höhe des Textes einer Zeile in einer Karte der Breite `w` (umgebrochen).
-fn desc_height(gpu: &mut Gpu, desc: &str, w: f32, u: f32) -> f32 {
-    gpu.measure(desc, Font::new(13.0 * u).wrap(), (w - 32.0 * u - KEY_COL * u).max(1.0)).1
+fn desc_height(gpu: &mut Gpu, desc: &str, w: f32, keys: f32, u: f32) -> f32 {
+    gpu.measure(desc, Font::new(13.0 * u).wrap(), (w - 32.0 * u - keys).max(1.0)).1
+}
+
+/// Breite der Tastenspalte einer Zeile; sind ihre Tasten breiter, beginnt der Text weiter rechts.
+fn key_col(gpu: &mut Gpu, alts: &[&[&'static str]], u: f32) -> f32 {
+    (caps_width(gpu, alts, u) + 12.0 * u).max(KEY_COL * u)
 }
 
 /// Zeilenhöhe: eine Textzeile hat `ROW_H`, umgebrochene Texte bekommen mehr.
@@ -336,7 +358,11 @@ fn row_height(text_h: f32, u: f32) -> f32 {
 }
 
 fn card_height(gpu: &mut Gpu, g: &Group, w: f32, u: f32) -> f32 {
-    (16.0 + 20.0 + 12.0 + 8.0) * u + g.rows.iter().map(|(_, de, en, _)| row_height(desc_height(gpu, t(de, en), w, u), u)).sum::<f32>()
+    let mut row = |(alts, de, en, _): &afv_core::keys::Row| {
+        let keys = key_col(gpu, alts, u);
+        row_height(desc_height(gpu, t(de, en), w, keys, u), u)
+    };
+    (16.0 + 20.0 + 12.0 + 8.0) * u + g.rows.iter().map(&mut row).sum::<f32>()
 }
 
 /// Karten zwei- oder einspaltig; gibt die Unterkante zurück.
@@ -365,11 +391,12 @@ fn draw_card(gpu: &mut Gpu, g: &Group, x: f32, y: f32, w: f32, h: f32, u: f32) {
     let mut ry = y + (16.0 + 20.0 + 12.0) * u;
     for (alts, de, en, new) in g.rows {
         let desc = t(de, en);
-        let th = desc_height(gpu, desc, w, u);
+        let keys = key_col(gpu, alts, u);
+        let th = desc_height(gpu, desc, w, keys, u);
         let rh = row_height(th, u);
         draw_caps(gpu, alts, x + 16.0 * u, ry, rh, u);
-        let tx = x + 16.0 * u + KEY_COL * u;
-        let tw_max = (w - 32.0 * u - KEY_COL * u).max(0.0);
+        let tx = x + 16.0 * u + keys;
+        let tw_max = (w - 32.0 * u - keys).max(0.0);
         if rh > ROW_H * u {
             gpu.label(desc, rect(tx, ry + 6.0 * u, tw_max, th + 4.0 * u), TEXT(), 1.0, text.wrap());
         } else {
@@ -395,45 +422,42 @@ fn cap_font(u: f32) -> Font {
 
 /// Breite der Kappen einer Zeile.
 fn caps_width(gpu: &mut Gpu, alts: &[&[&'static str]], u: f32) -> f32 {
-    let oder = gpu.measure(t("oder", "or"), Font::new(12.0 * u), 0.0).0 + 8.0 * u;
-    let mut w = 0.0;
-    for (i, combo) in alts.iter().enumerate() {
-        if i > 0 {
-            w += oder;
-        }
-        for (j, k) in combo.iter().enumerate() {
-            if j > 0 {
-                w += 4.0 * u;
-            }
-            w += (gpu.measure(cap(k), cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
-        }
-    }
-    w
+    caps(gpu, alts, 0.0, None, u)
 }
 
-/// Tastenkappen (Grund HOVER(), Rahmen LINE()), Alternativen mit „oder“ dazwischen, senkrecht mittig
-/// in der Zeile ab `x`.
+/// Tastenkappen (Grund HOVER(), Rahmen LINE()) nebeneinander, senkrecht mittig in der Zeile ab `x`.
 fn draw_caps(gpu: &mut Gpu, alts: &[&[&'static str]], x: f32, y: f32, row_h: f32, u: f32) {
-    let ch = 22.0 * u;
-    let cy = y + (row_h - ch) / 2.0;
+    caps(gpu, alts, x, Some((y, row_h)), u);
+}
+
+/// Kappen ab `x` messen, mit Zeile (Oberkante, Höhe) auch zeichnen; liefert die rechte Kante.
+fn caps(gpu: &mut Gpu, alts: &[&[&'static str]], x: f32, row: Option<(f32, f32)>, u: f32) -> f32 {
+    let (ch, small) = (22.0 * u, Font::new(12.0 * u));
     let mut cx = x;
     for (i, combo) in alts.iter().enumerate() {
         if i > 0 {
-            let ow = gpu.measure(t("oder", "or"), Font::new(12.0 * u), 0.0).0;
-            gpu.label(t("oder", "or"), rect(cx + 4.0 * u, y, ow + 2.0 * u, row_h), MUTED(), 1.0, Font::new(12.0 * u));
-            cx += ow + 8.0 * u;
+            // Neben einer Kombination mehr Abstand, sonst liest sich beides wie eine einzige.
+            cx += if combo.len() > 1 || alts[i - 1].len() > 1 { 12.0 } else { 6.0 } * u;
         }
         for (j, k) in combo.iter().enumerate() {
             if j > 0 {
                 cx += 4.0 * u;
             }
-            let cw = (gpu.measure(cap(k), cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u);
-            let r = rect(cx, cy, cw, ch);
-            gpu.round(r, 4.0 * u, HOVER(), 1.0);
-            gpu.round_line(r, 4.0 * u, LINE(), 1.0, 1.0 * u);
-            gpu.label(cap(k), r, TEXT(), 1.0, cap_font(u));
+            let word = *combo == afv_core::keys::OR;
+            let k = cap(k);
+            let cw = if word { gpu.measure(k, small, 0.0).0 } else { (gpu.measure(k, cap_font(u), 0.0).0 + 12.0 * u).max(24.0 * u) };
+            match row {
+                Some((y, h)) if word => gpu.label(k, rect(cx, y, cw + 2.0 * u, h), MUTED(), 1.0, small),
+                Some((y, h)) => {
+                    let r = rect(cx, y + (h - ch) / 2.0, cw, ch);
+                    gpu.round(r, 4.0 * u, HOVER(), 1.0);
+                    gpu.round_line(r, 4.0 * u, LINE(), 1.0, 1.0 * u);
+                    gpu.label(k, r, TEXT(), 1.0, cap_font(u));
+                }
+                None => {}
+            }
             cx += cw;
         }
     }
+    cx
 }
-

@@ -44,15 +44,6 @@ impl Press {
     }
 }
 
-/// Sind die Animationen in Windows eingeschaltet?
-fn animations() -> bool {
-    let mut on = windows::core::BOOL(1);
-    unsafe {
-        let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut windows::core::BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-    }
-    on.as_bool()
-}
-
 impl App {
     /// Fläche des Knopfs unter dem Punkt, in derselben Reihenfolge wie `tap`.
     fn button_at(&self, x: f32, y: f32) -> Option<[f32; 4]> {
@@ -70,6 +61,7 @@ impl App {
         let grid = self.grid_hits.iter().filter(|_| self.grid_mode().is_some() && !self.on_strip(y)).map(|(_, r)| [r.x, r.y, r.w, r.h]);
         self.store_btn
             .into_iter()
+            .chain(self.missing_close)
             .chain(self.mail_hits.iter().map(|h| h.1))
             .chain(self.start_btns.iter().map(|h| h.1))
             .chain(self.strip_hits.iter().map(|h| h.1))
@@ -98,7 +90,7 @@ impl App {
     /// Losgelassen: auslösen, wenn die Maus noch auf dem gedrückten Knopf steht.
     pub(super) fn press_up(&mut self, x: f32, y: f32) {
         let hit = self.press.rect.is_some() && self.button_at(x, y) == self.press.rect;
-        if hit && animations() {
+        if hit && crate::gpu::animations() {
             self.press.up = Some(Instant::now());
         } else {
             self.press = Press::default();

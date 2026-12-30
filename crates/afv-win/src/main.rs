@@ -5,9 +5,15 @@ mod about;
 mod actions;
 mod app;
 mod cadhelper;
+mod cleandlg;
+mod cleanup;
+mod convert;
 mod usage;
 mod decode;
 mod dialog;
+mod dlgwin;
+mod eventdlg;
+mod tip;
 mod explorer;
 mod frame;
 mod gpu;
@@ -28,6 +34,7 @@ mod textdoc;
 mod timing;
 mod update;
 mod updatedlg;
+mod watch;
 
 use afv_core::tr;
 use std::cell::RefCell;
@@ -50,6 +57,10 @@ thread_local! {
 }
 
 fn main() {
+    // Aufruf mit Administratorrechten: vor allem anderen, liest und startet sonst nichts.
+    if let Some(code) = cleanup::elevated_main() {
+        std::process::exit(code);
+    }
     timing::start();
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

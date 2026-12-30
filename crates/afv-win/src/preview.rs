@@ -10,14 +10,14 @@ use std::path::Path;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, CoCreateInstance, IBindCtx, IStream, STGM_READ, STGM_SHARE_DENY_NONE};
 use windows::Win32::System::Ole::IObjectWithSite;
-use windows::Win32::UI::Input::KeyboardAndMouse::{SetFocus, VIRTUAL_KEY, VK_BACK, VK_DELETE, VK_ESCAPE, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus, VIRTUAL_KEY, VK_BACK, VK_DELETE, VK_ESCAPE, VK_F11, VK_LEFT, VK_RETURN, VK_RIGHT};
 use windows::Win32::UI::Shell::PropertiesSystem::{IInitializeWithFile, IInitializeWithStream};
 use windows::Win32::UI::Shell::{
     ASSOCF_INIT_DEFAULTTOSTAR, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW, IInitializeWithItem, IPreviewHandler, IPreviewHandlerFrame,
     IPreviewHandlerFrame_Impl, IShellItem, PREVIEWHANDLERFRAMEINFO, SHCreateItemFromParsingName, SHCreateStreamOnFileEx,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ACCEL, CreateAcceleratorTableW, CreateWindowExW, DestroyAcceleratorTable, DestroyWindow, FVIRTKEY, HACCEL, MSG, MoveWindow, PostMessageW,
+    ACCEL, CreateAcceleratorTableW, CreateWindowExW, DestroyAcceleratorTable, DestroyWindow, FVIRTKEY, HACCEL, IsChild, MSG, MoveWindow, PostMessageW,
     WINDOW_EX_STYLE, WM_KEYDOWN, WM_SYSKEYDOWN, WS_CHILD, WS_CLIPCHILDREN, WS_VISIBLE,
 };
 use windows::core::{GUID, HSTRING, IUnknown, Interface, PCWSTR, PWSTR, implement, w};
@@ -90,6 +90,7 @@ impl PreviewHost {
         let clsid = handler_for(path).ok_or(t("Für diesen Dateityp ist keine Windows-Vorschau installiert.", "No Windows preview is installed for this file type."))?;
         let err = |e: windows::core::Error| tr!("Windows-Vorschau nicht möglich: {}", "Windows preview not possible: {}", e.message());
         unsafe {
+            let focus = GetFocus();
             let handler: IPreviewHandler = CoCreateInstance(&clsid, None, CLSCTX_LOCAL_SERVER)
                 .or_else(|_| CoCreateInstance(&clsid, None, CLSCTX_INPROC_SERVER))
                 .map_err(err)?;
@@ -119,8 +120,8 @@ impl PreviewHost {
             let local = RECT { left: 0, top: 0, right: r.right - r.left, bottom: r.bottom - r.top };
             host.handler.SetWindow(child, &local).map_err(err)?;
             host.handler.DoPreview().map_err(err)?;
-            // Tastatur bleibt beim Viewer, bis in die Vorschau geklickt wird.
-            let _ = SetFocus(Some(main));
+            // Tastatur bleibt beim Viewer (auch in einem offenen Eingabefeld), bis in die Vorschau geklickt wird.
+            let _ = SetFocus(Some(if IsChild(main, focus).as_bool() && !IsChild(child, focus).as_bool() { focus } else { main }));
             Ok(host)
         }
     }

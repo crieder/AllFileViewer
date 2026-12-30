@@ -26,6 +26,22 @@ pub fn exe_dir() -> PathBuf {
         .unwrap_or_default()
 }
 
+/// Endung in Kleinbuchstaben, ohne Punkt.
+pub fn ext(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Dateiname zum Anzeigen.
+pub fn name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Festes Laufwerk, kein Netz- oder Wechsellaufwerk? `root` = `C:\\`
+pub fn is_fixed(root: &str) -> bool {
+    const DRIVE_FIXED: u32 = 3;
+    unsafe { windows::Win32::Storage::FileSystem::GetDriveTypeW(&windows::core::HSTRING::from(root)) == DRIVE_FIXED }
+}
+
 /// Anzeigbare Dateien im Ordner von `file`, sortiert wie im Explorer: Ist der Ordner in einem
 /// Explorer-Fenster offen, gilt dessen Reihenfolge, sonst Explorer-Namenssortierung. Versteckte und
 /// Systemdateien bleiben weg. Dazu die Größen aus der Ordnerliste (fürs Vorladen). Läuft im Hintergrund.

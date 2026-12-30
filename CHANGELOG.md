@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.9.6] – 2026-12-30
+
+### Deutsch
+- Dateiinformationen: neue Symbolleiste mit Öffnen in, Verschieben, Umwandeln, Im Explorer anzeigen, Dateipfad kopieren und Löschen.
+- Dateiinformationen: Die Größe änderst Du in px, cm, mm oder %. Die Kette hält das Seitenverhältnis. Dateigröße und Auflösung haben ebenfalls eine Einheit zum Umschalten.
+- Dateiinformationen: alle Felder, die Windows unter „Details“ zeigt, in Gruppen zum Auf- und Zuklappen. Was sich ändern lässt, hat einen Stift, eine Auswahl oder Sterne. Bilddaten bleiben dabei unverändert.
+- Umwandeln: Bilder, Text, Markdown, HTML, CSV, RTF und PDF in andere Dateitypen. Das Original bleibt. Bei gescannten PDFs erkennt AllroundFileViewer den Text auf Wunsch.
+- Ändert ein anderes Programm die angezeigte Datei, lädt AllroundFileViewer sie neu und bleibt an derselben Stelle. Umbenennen und Löschen erkennt es auch.
+- Kalenderdateien (ICS): Taste Q oder „QR-Code“ in der Statuszeile zeigt den Termin als QR-Code. So übernimmst Du ihn mit der Kamera des Handys in den Kalender. Der Code entsteht auf Deinem PC. Was nicht hineinpasst, steht darunter.
+- Taste B: Datei umbenennen.
+- Links drehen geht nur noch mit L, Umschalt+R entfällt.
+- Kurze Erklärungen, wenn die Maus auf einem Knopf oder Wert steht, auch bei Bedienung mit der Tastatur. Bei gesperrten Knöpfen steht der Grund dabei.
+- Dateiinformationen lassen sich ganz mit der Tastatur bedienen.
+- „Öffnen in“ erkennt Programme, die in Windows fehlerhaft eingetragen sind, und entfernt die defekten Einträge auf Wunsch. Vorher werden die Einträge gesichert, Du kannst sie wiederherstellen. Auf Wunsch verknüpft AllroundFileViewer die betroffenen Dateitypen danach mit sich und zeigt, welche Windows jetzt damit öffnet.
+- Das Startfenster zeigt auch bei kleinem Fenster alle Knöpfe.
+
+### English
+- File information: new toolbar with open in, move, convert, show in Explorer, copy file path and delete.
+- File information: change the size in px, in, cm or %. The chain keeps the aspect ratio. File size and resolution also have a unit you can switch.
+- File information: all fields Windows shows under “Details”, in groups you can collapse. What can be changed has a pencil, a list or stars. The image data stays unchanged.
+- Convert: images, text, Markdown, HTML, CSV, RTF and PDF to other file types. The original is kept. For scanned PDFs, AllroundFileViewer recognizes the text if you want.
+- When another program changes the file shown, AllroundFileViewer reloads it and stays at the same position. It also notices renaming and deleting.
+- Calendar files (ICS): key Q or “QR code” in the status bar shows the event as a QR code, so you can add it to your calendar with your phone’s camera. The code is created on your PC. Anything that does not fit is listed below it.
+- Key B: rename the file.
+- Rotate left now only works with L, Shift+R is gone.
+- Short explanations when the mouse rests on a button or value, also when using the keyboard. Locked buttons tell you why.
+- File information can be used entirely with the keyboard.
+- “Open in” detects apps that are not registered correctly in Windows and removes the broken entries if you want. The entries are backed up first, you can restore them. If you want, AllroundFileViewer then links the affected file types to itself and shows which ones Windows now opens with it.
+- The start window shows all buttons, even when the window is small.
+
 ## [1.9.5] – 2026-12-29
 
 ### Deutsch

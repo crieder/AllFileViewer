@@ -36,8 +36,15 @@ pub enum DocJob {
     CopyText { from: Pos, to: Pos },
     /// Texterkennung einer Seite ohne Text (Scan), gerendert mit `w`×`h`; `unit_w` = Seitenbreite in Punkt.
     Ocr { page: usize, w: u32, h: u32, unit_w: f32 },
+    /// Text aller Seiten eines PDF sammeln, in kurzen Schritten.
+    Extract(Box<crate::convert::Extract>),
+    /// Meldet `Output::Ready`, wenn alles davor erledigt ist.
+    Ready,
     Close,
 }
+
+/// So lange sammelt ein Schritt von `DocJob::Extract`, danach kommen andere Aufträge dran.
+const EXTRACT_STEP: std::time::Duration = std::time::Duration::from_millis(30);
 
 /// Rasterbild im Speicher (JPEG XL), als WIC-Bitmap zum Verkleinern.
 struct Raster {
@@ -178,6 +185,51 @@ pub fn start_doc_thread(dll_dir: PathBuf, sink: Sink) -> Arc<JobQueue<DocJob>> {
                     }
                     sink.send(Output::CopyText { doc, text });
                 }
+                DocJob::Extract(mut x) => {
+                    if find(&docs).is_none() {
+                        match open(&x.path, Kind::Pdf, doc, &sink, &pdfium, &dll_dir, None) {
+                            Ok((p, ..)) => docs.push((doc, p)),
+                            Err(e) => {
+                                sink.send(Output::Converted { src: x.path, res: Err(crate::convert::Failure::Error(e)) });
+                                continue;
+                            }
+                        }
+                    }
+                    let Some(i) = find(&docs) else { continue };
+                    let count = docs[i].1.page_count();
+                    let start = std::time::Instant::now();
+                    let mut scan = None;
+                    while x.page < count && start.elapsed() < EXTRACT_STEP {
+                        let text = docs[i].1.text_layer(x.page).text(0, usize::MAX);
+                        if x.ocr && text.trim().is_empty() {
+                            let (pw, ph) = if let Paged::Pdf(d) = &docs[i].1 { d.sizes[x.page] } else { (1.0, 1.0) };
+                            let k = crate::ocr::OCR_PX as f32 / pw.max(ph).max(1.0);
+                            scan = render(&mut docs[i].1, x.page, ((pw * k) as u32).max(1), ((ph * k) as u32).max(1), None).ok();
+                            if scan.is_some() {
+                                break;
+                            }
+                        }
+                        x.add(&text);
+                    }
+                    if x.page >= count {
+                        docs.remove(i);
+                        x.finish(&sink);
+                        continue;
+                    }
+                    sink.send(Output::Converting { page: x.page + 1, count });
+                    match scan {
+                        // Die Erkennung läuft in ihrem Thread, danach geht es hier weiter.
+                        Some((w, h, data)) => {
+                            let q = qq.clone();
+                            crate::ocr::read(w, h, data, move |text| {
+                                x.add(&text);
+                                q.push(doc, DocJob::Extract(x));
+                            });
+                        }
+                        None => qq.push(doc, DocJob::Extract(x)),
+                    }
+                }
+                DocJob::Ready => sink.send(Output::Ready { doc }),
                 DocJob::Close => docs.retain(|(id, _)| *id != doc),
             }
         }

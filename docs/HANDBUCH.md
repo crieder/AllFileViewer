@@ -6,7 +6,7 @@
 
 AllroundFileViewer zeigt Dateien sofort an: Fotos, PDFs, Text, Office-Dokumente, 3D-Modelle, Videos und Musik, ohne
 das jeweilige Programm zu öffnen. Es startet in Sekundenbruchteilen, blättert flüssig durch ganze Ordner und
-verändert nie eine Datei.
+verändert Dateien nur, wenn Du es willst.
 
 ## 1. Installieren
 
@@ -88,7 +88,7 @@ Fenstergröße vergrößert, große eingepasst.
 4 = 2 × 2, 6 = 3 × 2, 8 = 4 × 2, 9 = 3 × 3). Im Kontextmenü stehen sie unter **Rasteransicht** als Zeilen × Spalten
 (1, 1 × 2, 1 × 3, 2 × 2, 2 × 3, 3 × 3), dazu 4 × 4 mit 16 Seiten; die aktive Ansicht ist abgehakt. Bei mehrseitigen Dokumenten sind es die Seiten der Datei, bei Fotos
 und einseitigen Dokumenten die nächsten Dateien vom gleichen Typ, jeweils mit Namen. Leertaste, Bild ↓ / ↑,
-Pfeiltasten und Mausrad blättern um eine ganze Ansicht. Die Kachel unter dem Mauszeiger ist umrandet; ein Klick zeigt
+Cursortasten und Mausrad blättern um eine ganze Ansicht. Die Kachel unter dem Mauszeiger ist umrandet; ein Klick zeigt
 die Seite bzw. Datei einzeln, ein Doppelklick öffnet sie im Standardprogramm. Die Taste der Rasteransicht führt ab der
 aktuellen Seite zurück ins Raster; **1** oder **Esc** kehrt zu einer Seite zurück.
 
@@ -112,8 +112,10 @@ mit Umschalt+Leertaste zur vorigen.
 | Strg+N | neues Fenster |
 | Alt+Enter | Eigenschaften der Datei (Windows-Dialog) |
 | E | im Explorer anzeigen, die Datei ist markiert |
-| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern, Sprache, Darstellung Wie System/Hell/Dunkel), Hilfe |
-| R / L (oder Umschalt+R) | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
+| B | Datei umbenennen |
+| Q | Kalenderdatei: Termin als QR-Code |
+| Rechtsklick, Menütaste, „Menü“ in der Statuszeile | Kontextmenü: Öffnen (Neues Fenster, Öffnen in), Ansicht (Rasteransicht, Zoom, Vollbild, Drehen), Datei, Standardviewer, Einstellungen (Dateiinformationen, Navigationszeile, Filmstreifen, Code gliedern, Sprache, Darstellung Hell/Dunkel/System), Hilfe |
+| R / L | Ansicht rechts / links drehen (die Datei bleibt unverändert) |
 | Strg+C | Markierung kopieren (Text bzw. Ausschnitt), ohne Markierung Bild bzw. Seite |
 | Strg+Umschalt+C | Dateipfad kopieren (wie „Als Pfad kopieren“ im Explorer) |
 | Strg+Umschalt+T | Text erkennen und kopieren: mit Rahmen nur den Text darin, sonst den ganzen Text des Bildes bzw. der Seite (wie der Textextraktor im Snipping Tool) |
@@ -153,7 +155,7 @@ und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, e
 | Markdown | .md | gestaltet dargestellt |
 | Archive | .zip, .cbz | Bilder darin als Seiten (Comics), sonst die Liste der Einträge |
 | Office und E-Mail | .docx, .xlsx, .pptx, .odt, .rtf, .eml, .msg, .vcf u. a. | über die Vorschau-Handler von Windows bzw. Office, wie im Vorschaufenster des Explorers; Esc führt aus dem angeklickten Dokument zurück |
-| Kalender | .ics, .ical, .ifb | Termine und Aufgaben mit Zeit, Ort, Teilnehmern und Wiederholung; **In Kalender übernehmen** in der Statuszeile (oder Enter) gibt die Datei an das Kalenderprogramm |
+| Kalender | .ics, .ical, .ifb | Termine und Aufgaben mit Zeit, Ort, Teilnehmern und Wiederholung; **In Kalender übernehmen** in der Statuszeile (oder Enter) gibt die Datei an das Kalenderprogramm, **QR-Code** (oder **Q**) zeigt den Termin zum Scannen, siehe unten |
 | Andere Dateien | .cfg, .ini, .conf und alles ohne bekannte Endung | Text wird als Text gezeigt (auch UTF-16), Binärdaten als Hexansicht (die ersten 1 MB) |
 | Outlook-Anhang winmail.dat | winmail.dat, .dat und andere Namen mit TNEF-Inhalt | Kopf, formatierter Text und Anhänge, siehe unten |
 | 3D-Modelle | .stl, .3mf, .obj | mit der Maus drehen, siehe unten |
@@ -165,6 +167,12 @@ und E-Mails zeigt der Vorschauhandler von Windows; ob man dort markieren kann, e
 
 **3D-Modelle:** Ziehen mit der Maus dreht, das Mausrad und + / − zoomen, ↑ / ↓ kippen, Umschalt+← / → drehen,
 Pos1 oder 0 stellt die Ansicht zurück. Die Dateiinformationen nennen Dreiecke und Größe.
+
+**Termin als QR-Code:** Bei einer Kalenderdatei zeigt **QR-Code** in der Statuszeile (oder **Q**) Titel, Zeit und Ort und
+darunter den QR-Code zum Scannen mit der Kamera des Handys. Bei mehreren Terminen wählst Du mit ← und →. Der Code entsteht
+auf Deinem PC. In einen QR-Code passt nur wenig: Titel, Zeit und Ort haben Vorrang, unter dem Code steht, was gekürzt wurde
+oder fehlt, zum Beispiel Teilnehmer oder Erinnerungen. Bei Serien übernehmen manche Handys nur den ersten Termin. Aus sehr
+großen Dateien liest AllroundFileViewer die ersten 5000 Termine und sagt das unter dem Code.
 
 **STEP und IFC** liest das Hilfsprogramm afv-cad.exe im Programmordner, getrennt vom Viewer und mit Zeit- und
 Speichergrenze. Lässt sich eine Datei nicht zerlegen (fehlerhaft, zu groß, nicht unterstützte Flächenart),
@@ -180,27 +188,48 @@ nicht, und Bilder aus dem Internet werden nicht nachgeladen. Geöffnete Anhänge
 Temp-Ordner und werden beim Beenden gelöscht. Erkannt wird die Datei am Inhalt, nicht am Namen: Andere .dat-Dateien
 öffnet AllroundFileViewer nicht.
 
-**I** blendet die Dateiinformationen ein: rechts neben dem Bild und so hoch wie es, mit allen Angaben, die Windows
-zur Datei kennt, geordnet in Datei, Bild bzw. Inhalt, Beschreibung (Titel, Autor, Markierungen …) und System. Bei
-kleinen Bildern ist die Leiste höher als das Bild. Werte mit Stift lassen sich eingeben (Enter speichert, Esc bricht
-ab), Werte mit Pfeil öffnen eine Auswahl:
+**I** blendet die Dateiinformationen ein: rechts neben dem Bild und so hoch wie es, bei mehrseitigen Dokumenten über
+die ganze Höhe. Sie zeigen alle Angaben, die Windows unter „Details“ kennt, in Gruppen. Ein Klick auf die Überschrift
+klappt eine Gruppe zu oder auf. Werte mit Stift lassen sich eingeben (Enter speichert, Esc bricht ab), Werte mit Pfeil
+öffnen eine Auswahl, leere Felder füllst Du über **Hinzufügen …** oder **Auswählen …**, die Bewertung mit den Sternen:
 
 | Wert | Änderung |
 |---|---|
-| Name | umbenennen (markiert ist der Name ohne Endung) |
+| Name | umbenennen, auch mit **B** (markiert ist der Name ohne Endung) |
 | Ordner | Datei in einen anderen Ordner verschieben |
-| Dateityp | Bild als JPEG, PNG, TIFF, BMP, GIF oder JPEG XR speichern (neue Datei daneben) |
-| Dateigröße | Ziel eingeben, z. B. „500 KB“: JPEG über die Qualität, sonst über eine kleinere Bildgröße |
-| Größe | „1920 × 1080“, nur die Breite („1920“, Seitenverhältnis bleibt) oder „50 %“ |
+| Dateityp | Kopie in einem anderen Dateityp speichern (siehe *Umwandeln*) |
+| Dateigröße | Ziel in KB oder MB: JPEG über die Qualität, sonst über eine kleinere Bildgröße |
+| Größe | Breite und Höhe in px, cm, mm oder %; ein Klick auf die Einheit schaltet um, die Kette hält das Seitenverhältnis |
 | Farbtiefe | Graustufen, Farbe, Farbe mit Transparenz |
-| Auflösung | dpi; bei JPEG und PNG ohne Neuberechnung des Bildes |
+| Auflösung | dpi oder px/cm; bei JPEG und PNG ohne Neuberechnung des Bildes |
 | Attribute | schreibgeschützt, versteckt, Archiv umschalten |
 | Erstellt | als TT.MM.JJJJ hh:mm |
-| Titel, Betreff, Markierungen, Kommentar, Autoren, Copyright, Kamera, Firma | in die Datei schreiben |
+| Titel, Bewertung, Markierungen, Autoren, Copyright, Kamera u. a. | in die Datei schreiben, die Bilddaten bleiben unverändert |
 
 Vor Änderungen am Bild fragt AllroundFileViewer, ob das Original ersetzt oder eine Kopie daneben gespeichert wird.
-Aufnahmedatum und andere EXIF-Angaben bleiben dabei erhalten. **F** blendet den Filmstreifen mit Vorschaubildern
-des Ordners ein.
+Aufnahmedatum und andere EXIF-Angaben bleiben dabei erhalten.
+
+Unten in der Leiste stehen **Öffnen in**, **Verschieben**, **Umwandeln**, **Im Explorer anzeigen**, **Dateipfad
+kopieren** und **Löschen**. Steht die Maus auf einem Knopf oder Wert, erklärt ein Hinweis, was er tut; bei gesperrten
+Knöpfen nennt er den Grund. Mit der Tastatur: TAB wechselt den Bereich, die Cursortasten, Pos1 und
+Ende wählen, Enter löst aus.
+
+**Umwandeln** speichert eine Kopie daneben, das Original bleibt:
+
+| Datei | Ziele |
+|---|---|
+| Bild | JPEG, PNG, TIFF, BMP, GIF, JPEG XR (nicht bei Animationen und mehrseitigen TIFFs) |
+| Markdown | HTML, Text |
+| CSV, TSV | HTML, Markdown |
+| HTML, RTF | Text |
+| Text und Quellcode | HTML |
+| PDF | Text; bei gescannten Seiten auf Wunsch mit Texterkennung |
+
+**Änderungen von außen:** Speichert ein anderes Programm die angezeigte Datei, lädt AllroundFileViewer sie neu und bleibt
+an derselben Stelle. Wird sie umbenannt, geht es unter dem neuen Namen weiter. Ist sie nicht mehr vorhanden, bleibt die
+Anzeige stehen, und ein Balken weist darauf hin.
+
+**F** blendet den Filmstreifen mit Vorschaubildern des Ordners ein.
 
 Nach dem Kopieren und nach der Texterkennung blitzt das Bild kurz auf und ein leiser Ton bestätigt es.
 
@@ -227,7 +256,8 @@ nach Updates.
 
 ## 7. Datenschutz und Daten
 
-- AllroundFileViewer öffnet Dateien nur zum Lesen und verändert sie nicht (Ausnahmen: Entf, Verschieben mit Alt+Ziffer).
+- AllroundFileViewer verändert Dateien nur, wenn Du es auslöst: Umbenennen, Verschieben, Löschen und Änderungen in den
+  Dateiinformationen.
 - Gespeichert werden nur die zuletzt angesehene Datei und die Stelle darin, unter `%LOCALAPPDATA%\AllroundFileViewer`;
   dort liegen auch die Dateisymbole.
 - Einstellungen und Programmdaten stehen unter `HKEY_CURRENT_USER\Software\AllroundFileViewer`.
@@ -245,7 +275,28 @@ nach Updates.
 | Hinweis „Um die Standard-Apps zu ändern, rufen Sie Einstellungen … auf“ | Kam bis 1.9.3 bei Strg+D; ab 1.9.4 öffnet Strg+D die Auswahl von Windows mit „Immer“. |
 | Im Fenster „Öffnen mit“ fehlt „Immer“, in den Eigenschaften fehlt „Ändern …“ | Windows sperrt die Auswahl, wenn der Dateityp einem Programm wie dem klassischen Editor (`notepad.exe`) zugeordnet ist. Datei in AllroundFileViewer öffnen, Strg+D drücken und bestätigen (ab 1.9.4). |
 
-## 9. Systemvoraussetzungen
+## 9. Defekte Programmeinträge
+
+Manche Programme tragen sich in Windows unvollständig ein oder hinterlassen beim Entfernen Reste. Im Fenster „Öffnen mit“
+stehen dann leere oder unbrauchbare Einträge. Findet AllroundFileViewer solche Einträge für die geöffnete Datei, steht
+ein Hinweis in der Statuszeile und unter *Öffnen in* der Punkt **Defekte Einträge bereinigen …**. Das Fenster nennt
+Programm und Dateitypen. Entfernt werden nur die Verweise auf die defekten Einträge, Programme und Dateien bleiben.
+
+Einträge für alle Benutzer kann nur ein Administrator bereinigen, Windows fragt dann nach. Ohne Administratorrechte
+bereinigt AllroundFileViewer nur Deine eigenen Einträge.
+
+Vorher werden die Einträge gesichert. **Rückgängig** steht gleich danach in der Statuszeile, später im Menü unter
+*Einstellungen*. Die Sicherung der Einträge für alle Benutzer bleibt nach dem Deinstallieren in Windows.
+
+Im selben Fenster kannst Du **Dateitypen mit AllroundFileViewer öffnen** ankreuzen und darunter einzelne Dateitypen
+wählen. Hat ein Dateityp schon ein funktionierendes Standardprogramm, steht es dabei und er ist nicht vorgewählt.
+Danach zeigt das Fenster je Dateityp, ob Windows ihn jetzt mit AllroundFileViewer öffnet. Hast Du für
+einen Dateityp schon früher ein Programm gewählt, lässt Windows nur Dich selbst umstellen: **Einstellungen öffnen**
+führt an die richtige Stelle, der Stand im Fenster aktualisiert sich von selbst. Die Verknüpfungen gelten nur für Dein
+Benutzerkonto und bleiben, wenn Du die Bereinigung rückgängig machst. Windows kann dann beim nächsten Öffnen einmal
+nachfragen, womit es die Datei öffnen soll.
+
+## 10. Systemvoraussetzungen
 
 Windows 10 oder 11 (64 Bit). Grafik mit Direct3D 11 (ohne passende Grafik zeichnet Windows in Software).
 Office-Vorschau nur mit installierten Vorschau-Handlern.

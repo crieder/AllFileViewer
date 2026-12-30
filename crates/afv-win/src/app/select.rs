@@ -247,7 +247,7 @@ impl App {
         }
         let Some(page) = self.view.as_ref().map(|v| v.current_page()) else { return };
         if !texty(kind) {
-            return self.toast(t("Hier gibt es keinen Text zum Erkennen.", "There is no text to recognize here."));
+            return self.toast_info(t("Hier gibt es keinen Text zum Erkennen.", "There is no text to recognize here."));
         }
         if self.layer(page).is_none() {
             // Seitengröße noch unbekannt (Ebene nicht angefordert): nicht warten.
@@ -260,7 +260,7 @@ impl App {
         self.select_all();
         if !matches!(self.sel.sel, Some(Sel::Text { .. })) || !self.copy_selection() {
             self.sel.sel = None;
-            self.toast(t("Kein Text gefunden.", "No text found."));
+            self.toast_info(t("Kein Text gefunden.", "No text found."));
         } else {
             self.ocr_hint();
         }
@@ -518,7 +518,7 @@ impl App {
             return;
         }
         if text.trim().is_empty() {
-            self.toast(t("Kein Text in der Markierung", "No text in the selection"));
+            self.toast_info(t("Kein Text in der Markierung", "No text in the selection"));
         } else {
             actions::copy_text(self.hwnd, &clipboard_text(&text));
             self.copied(t("Text kopiert", "Text copied"));

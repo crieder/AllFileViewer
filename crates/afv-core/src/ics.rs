@@ -2,25 +2,26 @@
 //! Aufgabe Titel, Beginn, Ende, Ort, Beschreibung … Übernehmen in den Kalender macht das
 //! Standardprogramm der Endung (Knopf in der Statuszeile).
 
+use crate::eventqr::{DAY, Minutes, civil, duration, stamp};
 use crate::lang::t;
 use crate::tr;
 use crate::text::{BODY, Font, INK, MUTED, Para, RichText, Span};
 
 /// Eine Zeile `NAME;PARAM=…:WERT` nach dem Entfalten.
-struct Line {
-    name: String,
+pub(crate) struct Line {
+    pub name: String,
     params: Vec<(String, String)>,
-    value: String,
+    pub value: String,
 }
 
 impl Line {
-    fn param(&self, key: &str) -> Option<&str> {
+    pub fn param(&self, key: &str) -> Option<&str> {
         self.params.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
 }
 
 /// Fortsetzungszeilen (beginnen mit Leerzeichen oder Tab) an die vorige hängen.
-fn unfold(text: &str) -> Vec<String> {
+pub(crate) fn unfold(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in text.split('\n') {
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
@@ -33,7 +34,7 @@ fn unfold(text: &str) -> Vec<String> {
     out
 }
 
-fn parse_line(s: &str) -> Option<Line> {
+pub(crate) fn parse_line(s: &str) -> Option<Line> {
     // Der Wert beginnt beim ersten Doppelpunkt außerhalb von Anführungszeichen.
     let mut quoted = false;
     let colon = s.char_indices().find(|&(_, c)| {
@@ -53,7 +54,7 @@ fn parse_line(s: &str) -> Option<Line> {
 }
 
 /// `\n`, `\,`, `\;` und `\\` im Text auflösen.
-fn unescape(v: &str) -> String {
+pub(crate) fn unescape(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut it = v.chars();
     while let Some(c) = it.next() {
@@ -130,6 +131,41 @@ fn repeat(v: &str, local: ToLocal) -> String {
     }
 }
 
+/// Dauer in Worten; Sekunden zählen nicht. Unlesbares bleibt, wie es ist.
+fn span(v: &str) -> String {
+    let Some(m) = duration(v).filter(|m| *m > 0) else { return v.to_string() };
+    let parts = [(m / DAY, t("Tag", "day"), t("Tage", "days")), (m % DAY / 60, t("Stunde", "hour"), t("Stunden", "hours")), (m % 60, t("Minute", "minute"), t("Minuten", "minutes"))];
+    let words: Vec<String> = parts.iter().filter(|p| p.0 > 0).map(|(n, one, many)| format!("{n} {}", if *n == 1 { one } else { many })).collect();
+    words.join(" ")
+}
+
+fn status(v: &str) -> String {
+    match v.to_ascii_uppercase().as_str() {
+        "CANCELLED" => t("Abgesagt", "Canceled"),
+        "CONFIRMED" => t("Bestätigt", "Confirmed"),
+        "TENTATIVE" => t("Mit Vorbehalt", "Tentative"),
+        "NEEDS-ACTION" => t("Offen", "Not started"),
+        "IN-PROCESS" => t("In Arbeit", "In progress"),
+        "COMPLETED" => t("Erledigt", "Completed"),
+        "DRAFT" => t("Entwurf", "Draft"),
+        "FINAL" => t("Endgültig", "Final"),
+        _ => v,
+    }
+    .to_string()
+}
+
+/// Eintrag fertig: Ein ganztägiges Ende nennt die Datei als den Tag danach. Dann die Felder ordnen.
+fn finish(it: &mut Item, days: [Option<Minutes>; 2], order: &[&str]) {
+    if let [Some(start), Some(end)] = days
+        && end > start
+        && let Some(f) = it.fields.iter_mut().find(|f| f.0 == t("Ende", "End"))
+    {
+        let [y, m, d, ..] = civil(end - DAY);
+        f.1 = format!("{d:02}.{m:02}.{y}");
+    }
+    it.fields.sort_by_key(|(k, _)| order.iter().position(|o| o == k));
+}
+
 /// Ein Termin bzw. eine Aufgabe: Art, Titel und Felder (Name, Wert) in Anzeigereihenfolge.
 #[derive(Debug, Default, PartialEq)]
 pub struct Item {
@@ -145,6 +181,8 @@ pub fn parse(text: &str, local: ToLocal) -> (Option<String>, Vec<Item>) {
     let (mut name, mut items, mut cur): (Option<String>, Vec<Item>, Option<Item>) = (None, Vec::new(), None);
     // Verschachtelte Teile eines Eintrags (Erinnerung VALARM): deren Felder zählen nicht.
     let mut nested = 0usize;
+    // Beginn und Ende, wenn sie nur aus einem Datum bestehen.
+    let mut days = [None; 2];
     for l in unfold(text).iter().filter_map(|s| parse_line(s)) {
         let v = l.value.trim();
         if cur.is_some() {
@@ -170,14 +208,18 @@ pub fn parse(text: &str, local: ToLocal) -> (Option<String>, Vec<Item>) {
                     _ => continue,
                 };
                 cur = Some(Item { kind, ..Default::default() });
+                days = [None; 2];
             }
             ("END", Some(it)) if matches!(v.to_ascii_uppercase().as_str(), "VEVENT" | "VTODO" | "VJOURNAL") => {
-                it.fields.sort_by_key(|(k, _)| order.iter().position(|o| o == k));
+                finish(it, days, &order);
                 items.extend(cur.take());
             }
             ("X-WR-CALNAME", None) => name = Some(unescape(v)),
             (_, None) => {}
             (field, Some(it)) => {
+                if let Some(i) = ["DTSTART", "DTEND"].iter().position(|n| *n == field) {
+                    days[i] = stamp(v).filter(|s| s.1).map(|s| s.0);
+                }
                 let entry = match field {
                     "SUMMARY" => {
                         it.title = unescape(v);
@@ -192,13 +234,13 @@ pub fn parse(text: &str, local: ToLocal) -> (Option<String>, Vec<Item>) {
                     }
                     "DTEND" => (t("Ende", "End"), date(&l, local)),
                     "DUE" => (t("Fällig", "Due"), date(&l, local)),
-                    "DURATION" => (t("Dauer", "Duration"), v.to_string()),
+                    "DURATION" => (t("Dauer", "Duration"), span(v)),
                     "LOCATION" => (t("Ort", "Location"), unescape(v)),
                     "DESCRIPTION" => (t("Beschreibung", "Description"), unescape(v)),
                     "ORGANIZER" => (t("Organisator", "Organizer"), person(&l)),
                     "ATTENDEE" => (t("Teilnehmer", "Attendees"), person(&l)),
                     "RRULE" => (t("Wiederholung", "Repeats"), repeat(v, local)),
-                    "STATUS" => ("Status", v.to_string()),
+                    "STATUS" => ("Status", status(v)),
                     "CATEGORIES" => (t("Kategorien", "Categories"), unescape(v)),
                     "URL" => ("Link", v.to_string()),
                     _ => continue,
@@ -219,7 +261,7 @@ pub fn parse(text: &str, local: ToLocal) -> (Option<String>, Vec<Item>) {
     }
     // Eintrag ohne END am Dateiende (abgeschnittene Datei): trotzdem zeigen.
     if let Some(mut it) = cur {
-        it.fields.sort_by_key(|(k, _)| order.iter().position(|o| o == k));
+        finish(&mut it, days, &order);
         items.push(it);
     }
     (name, items)
@@ -313,6 +355,24 @@ BEGIN:VEVENT\r\nSUMMARY:Feiertag\r\nDTSTART;VALUE=DATE:20261225\r\nEND:VEVENT\r\
         assert!(!items[0].fields.iter().any(|(k, _)| *k == "Ganztägig"));
         let (_, items) = parse("BEGIN:VEVENT\r\nDTSTART:20261225\r\nEND:VEVENT\r\n", |_| None);
         assert!(items[0].fields.contains(&("Ganztägig", "ja".into())));
+    }
+
+    #[test]
+    fn readable_values() {
+        let get = |body: &str, k: &str| {
+            let (_, items) = parse(&format!("BEGIN:VEVENT\r\n{body}\r\nEND:VEVENT"), |_| None);
+            items[0].fields.iter().find(|(n, _)| *n == k).map(|f| f.1.clone()).unwrap_or_default()
+        };
+        // Ganztägig: Das Ende in der Datei ist der Tag danach.
+        assert_eq!(get("DTSTART;VALUE=DATE:20270510\r\nDTEND;VALUE=DATE:20270513", "Ende"), "12.05.2027");
+        assert_eq!(get("DTEND;VALUE=DATE:20270101\r\nDTSTART;VALUE=DATE:20261231", "Ende"), "31.12.2026");
+        assert_eq!(get("DTSTART;VALUE=DATE:20270510\r\nDTEND;VALUE=DATE:20270510", "Ende"), "10.05.2027");
+        assert_eq!(get("DTSTART:20270510T100000\r\nDTEND:20270513T100000", "Ende"), "13.05.2027 10:00");
+        assert_eq!(get("DURATION:PT45M", "Dauer"), "45 Minuten");
+        assert_eq!(get("DURATION:P1DT1H30M", "Dauer"), "1 Tag 1 Stunde 30 Minuten");
+        assert_eq!(get("DURATION:bald", "Dauer"), "bald");
+        assert_eq!(get("STATUS:CANCELLED", "Status"), "Abgesagt");
+        assert_eq!(get("STATUS:X-NEU", "Status"), "X-NEU");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 //! unteren 48 px kommt oder eine Meldung eintrifft. Im Startfenster gibt es keine.
 
 use super::*;
+use crate::cleanup::{Found, Saved};
 use crate::gpu::Font;
 
 const STATUS_H: f32 = 28.0;
@@ -22,12 +23,69 @@ pub(crate) enum StatusBtn {
     ZoomIn,
     /// Kalenderdatei: in den Kalender übernehmen (Standardprogramm der Endung).
     Calendar,
+    /// Kalenderdatei: Termin als QR-Code.
+    EventQr,
+    /// Knopf der Meldung (`Notice`).
+    Notice,
+}
+
+/// Knöpfe bei Kalenderdateien von rechts nach links: Symbol und Beschriftung.
+const CALENDAR: [(StatusBtn, &str, (&str, &str)); 2] =
+    [(StatusBtn::Calendar, "\u{E787}", ("In Kalender übernehmen", "Add to calendar")), (StatusBtn::EventQr, "\u{ED14}", ("QR-Code", "QR code"))];
+
+/// Was der Knopf einer Meldung tut.
+pub(crate) enum NoticeAct {
+    /// Fenster „Defekte Einträge bereinigen“ öffnen.
+    Review(Found),
+    /// Bereinigung zurücknehmen.
+    Undo(Saved),
+}
+
+/// Zusatz zur Meldung in der Statuszeile: Knopf, kürzbarer Programmname und Kurztext bei wenig Platz.
+pub(crate) struct Notice {
+    pub act: NoticeAct,
+    /// Name in der Meldung, der sich kürzen lässt.
+    pub name: Option<String>,
+    pub short: String,
+    /// Sekunden bis zum Ausblenden; ruht unter der Maus und mit Fokus.
+    pub left: u8,
+    /// Der Hinweis war schon zu sehen (dann kommt er für dieses Programm nicht wieder).
+    seen: bool,
+    shield: Option<Bitmap>,
+}
+
+impl Notice {
+    pub fn new(act: NoticeAct, name: Option<String>, short: impl Into<String>) -> Notice {
+        Notice { act, name, short: short.into(), left: 30, seen: false, shield: None }
+    }
+
+    fn face(&self) -> (&'static str, &'static str) {
+        match self.act {
+            NoticeAct::Review(_) => ("\u{E7B3}", t("Ansehen …", "Review…")),
+            NoticeAct::Undo(_) => ("\u{E7A7}", t("Rückgängig", "Undo")),
+        }
+    }
+
+    fn needs_admin(&self) -> bool {
+        matches!(&self.act, NoticeAct::Undo(s) if s.needs_admin())
+    }
+}
+
+/// Aufteilung der Statuszeile, solange eine Meldung mit Knopf dasteht.
+struct Fit {
+    words: bool,
+    zoom: bool,
+    count: bool,
+    msg: String,
 }
 
 #[derive(Default)]
 pub(crate) struct Status {
     pub hits: Vec<(StatusBtn, [f32; 4])>,
     pub hover: Option<StatusBtn>,
+    /// Fläche der Meldung; `short` = sie steht gekürzt da, der volle Satz kommt im Mouse-Over.
+    pub msg: [f32; 4],
+    pub short: bool,
     /// Vollbild: Maus im unteren Bereich.
     pub peek: bool,
     /// Vollbild: Zeile noch sichtbar (bis der Timer sie ausblendet).
@@ -59,12 +117,67 @@ impl App {
         self.vh - STATUS_H * self.ui()
     }
 
+    /// Breite der Knöpfe „Hilfe“ und „Menü“ samt Abständen.
+    fn help_menu_w(gpu: &mut Gpu, u: f32, words: bool) -> f32 {
+        if !words {
+            return 2.0 * 32.0 * u;
+        }
+        let small = Font::new(12.0 * u);
+        let w = gpu.measure(t("Menü", "Menu"), small, 0.0).0 + gpu.measure(t("Hilfe", "Help"), small, 0.0).0 + gpu.measure("F1", small.bold(), 0.0).0;
+        w + 2.0 * 38.0 * u + 6.0 * u
+    }
+
+    fn has_zoom(&self) -> bool {
+        self.view.is_some() && self.grid_mode().is_none() && self.vw >= 400.0 * self.ui()
+    }
+
+    /// Meldung mit Knopf bei wenig Platz: der Reihe nach Beschriftungen, Programmname, Zoomknöpfe und
+    /// Zähler opfern, zuletzt den Satz. Der Knopf bleibt immer ganz.
+    fn fit_notice(&mut self, gpu: &mut Gpu) -> Option<Fit> {
+        let u = self.ui();
+        let small = Font::new(12.0 * u);
+        let (notice, (msg, _)) = (self.notice.as_ref()?, self.toast.as_ref()?);
+        let button = gpu.measure(notice.face().1, small, 0.0).0 + 38.0 * u + if notice.needs_admin() { 22.0 * u } else { 0.0 };
+        let count_w = if self.files.is_empty() { 8.0 * u } else { gpu.measure(&format!("{} / {}", self.index + 1, self.files.len()), small, 0.0).0 + 32.0 * u };
+        let can_zoom = self.has_zoom();
+        let calendar = |gpu: &mut Gpu, words: bool| match (self.is_calendar(), words) {
+            (false, _) => 0.0,
+            (true, false) => 64.0 * u,
+            (true, true) => CALENDAR.iter().map(|b| gpu.measure(t(b.2.0, b.2.1), small, 0.0).0 + 38.0 * u).sum(),
+        };
+        // Pfeile links und Ränder: 4 + 56 + 4 + 8, Balken und Symbol vor dem Text: 20.
+        let mut room = |words: bool, zoom: bool, count: bool| {
+            let sides = Self::help_menu_w(gpu, u, words) + calendar(gpu, words) + button + if count { count_w } else { 8.0 * u } + if zoom && can_zoom { 64.0 * u } else { 0.0 };
+            self.vw - sides - 92.0 * u
+        };
+        let steps = [(true, true, true), (false, true, true), (false, false, true), (false, false, false)].map(|(w, z, c)| (w, z, c, room(w, z, c)));
+        let full = gpu.measure(msg, small, 0.0).0;
+        for (i, &(words, zoom, count, w)) in steps.iter().enumerate() {
+            if full <= w {
+                return Some(Fit { words, zoom, count, msg: msg.clone() });
+            }
+            // Ab Stufe 2 mit gekürztem Namen, mindestens 8 Zeichen bleiben.
+            let Some((name, (pre, post))) = notice.name.as_ref().filter(|_| i > 0).and_then(|n| Some((n, msg.split_once(n.as_str())?))) else { continue };
+            let short = shorten_middle(name, |n| gpu.measure(&format!("{pre}{n}{post}"), small, 0.0).0 <= w);
+            if short.chars().count() > 8 {
+                return Some(Fit { words, zoom, count, msg: format!("{pre}{short}{post}") });
+            }
+        }
+        // Kurztext; Zähler und Zoomknöpfe kommen zurück, wenn er daneben passt.
+        let sw = gpu.measure(&notice.short, small, 0.0).0;
+        let &(words, zoom, count, _) = steps[1..].iter().find(|s| sw <= s.3).unwrap_or(&steps[3]);
+        Some(Fit { words, zoom, count, msg: notice.short.clone() })
+    }
+
     pub(super) fn draw_status(&mut self, gpu: &mut Gpu) {
         self.status.hits.clear();
+        self.status.short = false;
         if !self.status_visible() {
             return;
         }
         let u = self.ui();
+        let fit = self.fit_notice(gpu);
+        self.status.short = fit.as_ref().is_some_and(|f| self.toast.as_ref().is_some_and(|t| t.0 != f.msg));
         let (y, h) = (self.status_top(), STATUS_H * u);
         gpu.fill(rect(0.0, y, self.vw, h), SURFACE(), 1.0);
         gpu.fill(rect(0.0, y, self.vw, 1.0 * u), LINE(), 1.0);
@@ -93,7 +206,7 @@ impl App {
         }
         // Rechts: Menü, davor Hilfe (unter 560 px nur die Symbole, ebenso solange eine lange Meldung den Platz braucht).
         let long = self.toast.as_ref().is_some_and(|(msg, _)| gpu.measure(msg, small, 0.0).0 > self.vw - 440.0 * u);
-        let words = self.vw >= 560.0 * u && !long;
+        let words = fit.as_ref().map_or(self.vw >= 560.0 * u && !long, |f| f.words);
         let mut right = self.vw - 4.0 * u;
         for (b, g, word, key) in [(StatusBtn::Menu, "\u{E700}", t("Menü", "Menu"), ""), (StatusBtn::Help, "\u{E897}", t("Hilfe", "Help"), "F1")] {
             let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
@@ -113,25 +226,63 @@ impl App {
             self.status.hits.push((b, r));
             right -= w + 4.0 * u;
         }
-        // Kalenderdatei: „In Kalender übernehmen“ (öffnet das Standardprogramm, z. B. Outlook).
-        if self.is_calendar() && self.vw >= 400.0 * u {
-            let word = t("In Kalender übernehmen", "Add to calendar");
+        // Kalenderdatei: „In Kalender übernehmen“ (öffnet das Standardprogramm, z. B. Outlook) und „QR-Code“.
+        let calendar = self.is_calendar() && self.vw >= 400.0 * u;
+        for (b, sign, word) in CALENDAR.into_iter().filter(|_| calendar) {
+            let word = t(word.0, word.1);
             let tw = if words { gpu.measure(word, small, 0.0).0 } else { 0.0 };
             let w = 8.0 * u + 12.0 * u + if words { 6.0 * u + tw } else { 0.0 } + 8.0 * u;
             let r = [right - w, by, w, bh];
-            let (rr, hot, k) = (rect(r[0], r[1], r[2], r[3]), self.status.hover == Some(StatusBtn::Calendar), self.press.amount(&r));
-            gpu.round(rr, 4.0 * u, if hot { ACCENT() } else { HOVER() }, 1.0);
-            gpu.press(rr, 4.0 * u, if hot { Face::Accent } else { Face::Neutral }, k, u);
-            let ink = if hot { accent_ink(k) } else { TEXT() };
-            gpu.label("\u{E787}", rect(r[0] + 8.0 * u, by, 12.0 * u, bh), ink, 1.0, glyph);
+            let off = b == StatusBtn::EventQr && !self.no_event().is_empty();
+            let (rr, hot, k) = (rect(r[0], r[1], r[2], r[3]), !off && self.status.hover == Some(b), if off { 0.0 } else { self.press.amount(&r) });
+            gpu.round(rr, 4.0 * u, if hot { ACCENT() } else { HOVER() }, if off { 0.5 } else { 1.0 });
+            if !off {
+                gpu.press(rr, 4.0 * u, if hot { Face::Accent } else { Face::Neutral }, k, u);
+            }
+            let ink = if off { MUTED() } else if hot { accent_ink(k) } else { TEXT() };
+            gpu.label(sign, rect(r[0] + 8.0 * u, by, 12.0 * u, bh), ink, 1.0, glyph);
             if words {
                 gpu.label(word, rect(r[0] + 26.0 * u, by, tw + 2.0 * u, bh), ink, 1.0, small);
             }
-            self.status.hits.push((StatusBtn::Calendar, r));
+            self.status.hits.push((b, r));
             right -= w + 4.0 * u;
         }
+        if let Some(n) = &mut self.notice {
+            let (icon, word) = n.face();
+            let tw = gpu.measure(word, small, 0.0).0;
+            let admin = n.needs_admin();
+            let extra = if admin { 22.0 * u } else { 0.0 };
+            let w = 34.0 * u + tw + extra;
+            let r = [right - w, by, w, bh];
+            let (rr, hot, k) = (rect(r[0], r[1], r[2], r[3]), self.status.hover == Some(StatusBtn::Notice), self.press.amount(&r));
+            gpu.round(rr, 4.0 * u, if hot { ACCENT() } else { HOVER() }, 1.0);
+            gpu.press(rr, 4.0 * u, if hot { Face::Accent } else { Face::Neutral }, k, u);
+            let ink = if hot { accent_ink(k) } else { TEXT() };
+            let mut bx = r[0] + 8.0 * u;
+            if admin {
+                if n.shield.is_none() {
+                    n.shield = crate::dlgwin::shield(gpu, (16.0 * u).round() as i32);
+                }
+                if let Some(b) = &n.shield {
+                    gpu.draw(b, rect(bx.round(), (by + 4.0 * u).round(), 16.0 * u, 16.0 * u), None, true);
+                }
+                bx += extra;
+            }
+            gpu.label(icon, rect(bx, by, 12.0 * u, bh), ink, 1.0, glyph);
+            gpu.label(word, rect(bx + 18.0 * u, by, tw + 2.0 * u, bh), ink, 1.0, small);
+            if self.focus == Some(Focus::Notice) {
+                gpu.round_line(rr, 4.0 * u, if hot { TEXT() } else { ACCENT() }, 1.0, 2.0 * u);
+            }
+            self.status.hits.push((StatusBtn::Notice, r));
+            right -= w + 4.0 * u;
+            // Ab jetzt gilt das Programm als gemeldet.
+            if let (NoticeAct::Review(f), false) = (&n.act, n.seen) {
+                f.programs.iter().for_each(|p| super::clean::mark_told(&p.key));
+            }
+            n.seen = true;
+        }
         // Zoom − und + (nur mit Ansicht, ab 400 px).
-        if self.view.is_some() && self.grid_mode().is_none() && self.vw >= 400.0 * u {
+        if self.has_zoom() && fit.as_ref().is_none_or(|f| f.zoom) {
             right -= 4.0 * u;
             for (b, g) in [(StatusBtn::ZoomIn, "\u{E710}"), (StatusBtn::ZoomOut, "\u{E738}")] {
                 let r = [right - 28.0 * u, by, 28.0 * u, bh];
@@ -143,11 +294,11 @@ impl App {
             right -= 4.0 * u;
         }
         // Datei nicht darstellbar: als Fehler stehen lassen, solange sie gezeigt wird.
-        let failed = self.cur().is_some_and(|d| d.error.is_some()).then(|| (t("Datei nicht darstellbar", "File cannot be displayed").to_string(), true));
+        let failed = self.cur().is_some_and(|d| d.error.is_some()).then(|| (t("Datei nicht darstellbar", "File cannot be displayed").to_string(), Sign::Warn));
         let idle = self.idle_text();
         // Zähler (unter 400 px weg) und Trenner, dieser nur, wenn dahinter etwas steht.
-        let more = self.toast.is_some() || failed.is_some() || matches!(self.status.hover, Some(StatusBtn::Prev | StatusBtn::Next | StatusBtn::ZoomIn | StatusBtn::ZoomOut)) || !idle.is_empty();
-        if n > 0 && self.vw >= 400.0 * u {
+        let more = self.toast.is_some() || failed.is_some() || !idle.is_empty();
+        if n > 0 && fit.as_ref().map_or(self.vw >= 400.0 * u, |f| f.count) {
             let count = format!("{} / {n}", self.index + 1);
             let cw = gpu.measure(&count, small, 0.0).0;
             x += 8.0 * u;
@@ -160,37 +311,46 @@ impl App {
         } else {
             x += 8.0 * u;
         }
-        // Meldung bzw. Ruhetext; über ‹ › dessen Bedeutung.
+        // Meldung bzw. Ruhetext.
         let w = (right - x - 8.0 * u).max(0.0);
-        let hint = match self.status.hover {
-            Some(StatusBtn::Prev) => Some(t("Vorige Datei (←)", "Previous file (←)")),
-            Some(StatusBtn::Next) => Some(t("Nächste Datei (→)", "Next file (→)")),
-            Some(StatusBtn::ZoomIn) => Some(t("Vergrößern (+)", "Zoom in (+)")),
-            Some(StatusBtn::ZoomOut) => Some(t("Verkleinern (−)", "Zoom out (−)")),
-            Some(StatusBtn::Calendar) => Some(t("Mit dem Kalenderprogramm öffnen (Enter)", "Open in the calendar app (Enter)")),
-            _ => None,
-        };
-        match (self.toast.as_ref().or(failed.as_ref()), hint) {
-            (_, Some(t)) => gpu.label(t, rect(x, y, w, h), MUTED(), 1.0, small),
-            (Some((msg, error)), _) => {
-                let (mark, sign) = if *error { (WARN(), "\u{E7BA}") } else { (ACCENT(), "\u{E73E}") };
+        match self.toast.as_ref().or(failed.as_ref()) {
+            Some((msg, sign)) => {
+                let (mark, sign) = match sign {
+                    Sign::Done => (ACCENT(), "\u{E73E}"),
+                    Sign::Info => (ACCENT(), "\u{E946}"),
+                    Sign::Warn => (WARN(), "\u{E7BA}"),
+                };
                 let tw = (w - 20.0 * u).max(0.0);
-                let msg = fit_path(gpu, msg, small, tw);
+                let msg = fit.map_or_else(|| fit_path(gpu, msg, small, tw), |f| f.msg);
+                self.status.msg = [x, y, 20.0 * u + gpu.measure(&msg, small, 0.0).0.min(tw), h];
                 gpu.fill(rect(x - 12.0 * u, y + 1.0 * u, 3.0 * u, h - 1.0 * u), mark, 1.0);
                 gpu.label(sign, rect(x, y, 12.0 * u, h), mark, 1.0, glyph);
                 gpu.label(&msg, rect(x + 20.0 * u, y, tw, h), TEXT(), 1.0, small);
             }
-            (None, None) => {
+            None => {
                 gpu.label(&idle, rect(x, y, w, h), MUTED(), 1.0, small);
             }
         }
     }
 
     /// Wird eine Kalenderdatei angezeigt?
-    fn is_calendar(&self) -> bool {
+    pub(super) fn is_calendar(&self) -> bool {
         self.cur()
             .and_then(|d| d.path.extension())
             .is_some_and(|e| ["ics", "ical", "ifb"].iter().any(|c| e.eq_ignore_ascii_case(c)))
+    }
+
+    /// Kalenderdatei ohne Termin (nur Aufgaben, Notizen oder belegte Zeiten): der Grund, warum es keinen
+    /// QR-Code gibt; sonst leer.
+    pub(super) fn no_event(&self) -> &'static str {
+        let Some(d) = self.cur().filter(|_| self.is_calendar()) else { return "" };
+        let has = d.has_event.get().unwrap_or_else(|| {
+            // Nicht lesbar: Den Fehler nennt erst der Knopf.
+            let has = crate::eventdlg::read(&d.path).map_or(true, |text| afv_core::eventqr::has_event(&text));
+            d.has_event.set(Some(has));
+            has
+        });
+        if has { "" } else { t("Diese Datei enthält keinen Termin.", "This file contains no event.") }
     }
 
     /// Ruhetext: Seite und Zoom.
@@ -275,6 +435,12 @@ impl App {
             Some(StatusBtn::ZoomIn) => self.zoom_center(1.25),
             Some(StatusBtn::ZoomOut) => self.zoom_center(0.8),
             Some(StatusBtn::Calendar) => self.edit(),
+            Some(StatusBtn::EventQr) => {
+                if self.no_event().is_empty() {
+                    self.event_qr();
+                }
+            }
+            Some(StatusBtn::Notice) => self.notice_run(),
             Some(StatusBtn::Menu) => {
                 if let Some((_, r)) = self.status.hits.iter().find(|(b, _)| *b == StatusBtn::Menu) {
                     let mut pt = POINT { x: (r[0] + r[2]) as i32, y: r[1] as i32 };

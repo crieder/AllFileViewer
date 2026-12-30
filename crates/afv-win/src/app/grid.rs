@@ -51,7 +51,7 @@ impl App {
     pub(super) fn set_grid(&mut self, key: u32) {
         let new = grid::layout(key);
         if new.is_some() && !self.cur().is_some_and(|d| d.kind.can_grid()) {
-            self.toast(t("Die Rasteransicht gibt es für Dokumente und Fotos.", "Grid view is available for documents and photos."));
+            self.toast_info(t("Die Rasteransicht gibt es für Dokumente und Fotos.", "Grid view is available for documents and photos."));
             return;
         }
         if new == self.grid {
@@ -332,7 +332,7 @@ impl App {
                         }
                         _ => all = false,
                     }
-                    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    let name = crate::shell::name(path);
                     let nr = rect(cell.x, cell.y + cell.h - NAME_H * u, cell.w, NAME_H * u);
                     let ink = if *i == Some(self.index) || i.is_none() { ACCENT() } else { TEXT() };
                     gpu.text(&name, nr, ink);

@@ -37,7 +37,7 @@ fn exec(hwnd: HWND, verb: PCWSTR, file: &HSTRING, params: Option<&HSTRING>, mask
 /// Standardprogramm (gemerkt bei Installation und Strg+D); ohne eines der Dialog „Öffnen mit“.
 pub fn open_in_default(hwnd: HWND, path: &Path) {
     let file = HSTRING::from(path.as_os_str());
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let ext = crate::shell::ext(path);
     let ok = if crate::setup::is_default_for(&ext) {
         crate::setup::original(&ext).is_some_and(|class| open_class(hwnd, &file, &class))
     } else {
@@ -150,8 +150,15 @@ fn file_op(hwnd: HWND, func: u32, from: &Path, to: Option<&Path>) -> bool {
 }
 
 /// Entf: in den Papierkorb (rückgängig machbar, ohne Rückfrage; Fehler ohne Dialog).
-pub fn recycle(hwnd: HWND, path: &Path) -> bool {
-    file_op(hwnd, FO_DELETE, path, None)
+/// `bin` = false: endgültig, danach wurde schon gefragt.
+pub fn recycle(hwnd: HWND, path: &Path, bin: bool) -> bool {
+    if bin { file_op(hwnd, FO_DELETE, path, None) } else { std::fs::remove_file(path).is_ok() }
+}
+
+/// Hat der Ort der Datei einen Papierkorb? Netz- und Wechsellaufwerke haben keinen.
+pub fn has_recycle_bin(path: &Path) -> bool {
+    let root: PathBuf = path.components().take(2).collect();
+    crate::shell::is_fixed(&root.to_string_lossy())
 }
 
 /// Ziffer: in den Zielordner verschieben; bei Namensgleichheit wird umbenannt.
@@ -345,22 +352,35 @@ fn handler_list(path: &Path) -> Vec<(String, String, IAssocHandler)> {
     out
 }
 
-/// Passende Programme für die Datei von A bis Z. Gleichnamige Programme bekommen ihre Version dazu.
-pub fn handlers(path: &Path) -> Vec<(String, IAssocHandler)> {
+/// Programme für „Öffnen in“.
+pub struct Handlers {
+    pub apps: Vec<(String, IAssocHandler)>,
+    /// Windows nennt auch einen Eintrag ohne lesbaren Namen.
+    pub no_name: bool,
+    /// Einträge, deren Programmdatei fehlt.
+    pub missing: Vec<String>,
+}
+
+/// Passende Programme für die Datei von A bis Z, ohne defekte Einträge. Gleichnamige bekommen ihre Version dazu.
+pub fn handlers(path: &Path) -> Handlers {
     let mut out = handler_list(path);
-    out.retain(|(name, _, _)| real_name(name));
+    let no_name = out.iter().any(|(name, _, _)| orphan(name));
+    let missing: Vec<String> = out.iter().filter(|h| crate::cleanup::missing(&h.1)).map(|h| h.1.clone()).collect();
+    out.retain(|(name, exe, _)| real_name(name) && !missing.contains(exe));
     out.sort_by_key(|(name, exe, _)| (name.to_lowercase(), exe.to_lowercase()));
     out.dedup_by(|a, b| a.0 == b.0 && a.1.eq_ignore_ascii_case(&b.1));
     let twins: Vec<bool> = (0..out.len())
         .map(|i| (i > 0 && out[i - 1].0 == out[i].0) || out.get(i + 1).is_some_and(|n| n.0 == out[i].0))
         .collect();
-    out.into_iter()
+    let apps = out
+        .into_iter()
         .zip(twins)
         .map(|((name, exe, h), twin)| match twin.then(|| file_version(Path::new(&exe))).flatten() {
             Some(v) => (format!("{name} {v}"), h),
             None => (name, h),
         })
-        .collect()
+        .collect();
+    Handlers { apps, no_name, missing }
 }
 
 /// Verwaiste Einträge liefert Windows mit leerem Namen oder nur „\“: nicht anbieten.
@@ -368,8 +388,8 @@ fn real_name(name: &str) -> bool {
     name.chars().any(char::is_alphanumeric)
 }
 
-/// Der Eintrag „\“ bleibt von einem deinstallierten Programm zurück, dessen Befehl nur noch `"%1"` heißt
-/// (etwa QuickTime): Er öffnet die Datei selbst, und Windows fragt nach der App.
+/// „\“ nennt Windows einen Eintrag, dessen Befehl nur aus `"%1"` besteht (etwa QuickTime bei Bildern): Er öffnet
+/// die Datei selbst, und Windows fragt nach der App.
 fn orphan(name: &str) -> bool {
     name == "\\"
 }
@@ -442,13 +462,20 @@ pub fn hint_dialog(hwnd: HWND, main: &str, text: &str) -> bool {
     unsafe { f(&cfg, std::ptr::null_mut(), std::ptr::null_mut(), &mut checked) }.is_ok() && checked.as_bool()
 }
 
-/// Rückfrage mit einem Knopf für die Aktion und „Abbrechen“; true = Aktion gewählt.
-pub fn ask(hwnd: HWND, main: &str, text: &str, action: &str) -> bool {
+/// Rückfrage mit einem Knopf für die Aktion und „Abbrechen“; true = Aktion gewählt. `go` = sie ist
+/// vorgewählt, sonst „Abbrechen“.
+pub fn ask(hwnd: HWND, main: &str, text: &str, action: &str, go: bool) -> bool {
+    ask_or(hwnd, main, text, Some(action), t("Abbrechen", "Cancel"), go)
+}
+
+/// Wie `ask` mit eigener Beschriftung für den Knopf, der nur schließt; ohne `action` steht nur er da.
+pub fn ask_or(hwnd: HWND, main: &str, text: &str, action: Option<&str>, close: &str, go: bool) -> bool {
     use windows::Win32::UI::Controls::*;
     let Ok(f) = crate::dialog::load() else { return false };
-    // Eigener Knopf „Abbrechen“: den von Windows gibt es nur in der Sprache von Windows.
-    let [title, main, text, action, cancel] = [afv_core::PRODUCT_NAME, main, text, action, t("Abbrechen", "Cancel")].map(HSTRING::from);
-    let buttons = [(100, &action), (2, &cancel)].map(|(id, s)| TASKDIALOG_BUTTON { nButtonID: id, pszButtonText: PCWSTR(s.as_ptr()) }); // 2 = IDCANCEL
+    // Eigener Knopf zum Schließen: den von Windows gibt es nur in der Sprache von Windows.
+    let [title, main, text, act, close] = [afv_core::PRODUCT_NAME, main, text, action.unwrap_or_default(), close].map(HSTRING::from);
+    let all = [(100, &act), (2, &close)].map(|(id, s)| TASKDIALOG_BUTTON { nButtonID: id, pszButtonText: PCWSTR(s.as_ptr()) }); // 2 = IDCANCEL
+    let buttons = &all[usize::from(action.is_none())..];
     let cfg = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: hwnd,
@@ -458,7 +485,7 @@ pub fn ask(hwnd: HWND, main: &str, text: &str, action: &str) -> bool {
         pszContent: PCWSTR(text.as_ptr()),
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),
-        nDefaultButton: 100,
+        nDefaultButton: if go && action.is_some() { 100 } else { 2 },
         ..Default::default()
     };
     let mut pressed = 0i32;

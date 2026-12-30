@@ -433,7 +433,7 @@ impl Mail {
         s.push_str("\n────────────────────────────────────────\n\n");
         match self.text.as_deref().filter(|t| !t.trim().is_empty()) {
             Some(t) => s.push_str(t),
-            None => s.push_str(&html_text(&self.body_html())),
+            None => s.push_str(&crate::export::html_text(&self.body_html())),
         }
         s
     }
@@ -513,29 +513,6 @@ fn clean_tag(tag: &str) -> String {
         i += n;
     }
     out
-}
-
-/// HTML grob als Text (Absätze und Zeilenumbrüche, häufige Entities).
-fn html_text(h: &str) -> String {
-    let mut s = String::new();
-    let mut rest = h;
-    let mut skip = false;
-    while let Some(i) = rest.find('<') {
-        if !skip {
-            s.push_str(&rest[..i]);
-        }
-        let end = rest[i..].find('>').map_or(rest.len(), |j| i + j + 1);
-        let tag = rest[i..end].to_ascii_lowercase();
-        skip = tag.starts_with("<style") || tag.starts_with("<head") || (skip && !tag.starts_with("</style") && !tag.starts_with("</head"));
-        if ["<br", "</p", "</div", "</tr", "</li", "</h"].iter().any(|t| tag.starts_with(t)) {
-            s.push('\n');
-        }
-        rest = &rest[end..];
-    }
-    s.push_str(rest);
-    let s = s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
-    let lines: Vec<&str> = s.lines().map(str::trim_end).collect();
-    lines.join("\n").replace("\n\n\n", "\n\n").trim().to_string()
 }
 
 #[cfg(test)]

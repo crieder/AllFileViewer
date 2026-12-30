@@ -91,6 +91,50 @@ fn factory() -> Result<IWICImagingFactory, String> {
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.map_err(err)
 }
 
+/// Was beim Umwandeln eines Bilds zählt.
+#[derive(Clone, Copy, Default)]
+pub struct Facts {
+    /// Animation oder mehrseitiges TIFF.
+    pub several: bool,
+    /// Hat durchsichtige Stellen.
+    pub alpha: bool,
+}
+
+/// `Facts` einer Bilddatei; liest das Bild ganz, wenn sein Format Transparenz kennt.
+pub fn facts(src: &Path) -> Result<Facts, String> {
+    const SIDE: u32 = 512;
+    let f = factory()?;
+    unsafe {
+        let dec = f.CreateDecoderFromFilename(&HSTRING::from(src.as_os_str()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).map_err(err)?;
+        if dec.GetFrameCount().unwrap_or(1) > 1 {
+            return Ok(Facts { several: true, alpha: false });
+        }
+        let frame = dec.GetFrame(0).map_err(err)?;
+        let format = frame.GetPixelFormat().map_err(err)?;
+        let info: IWICPixelFormatInfo2 = f.CreateComponentInfo(&format).and_then(|i| i.cast()).map_err(err)?;
+        let palette = || {
+            let p = f.CreatePalette()?;
+            frame.CopyPalette(&p)?;
+            p.HasAlpha()
+        };
+        if !info.SupportsTransparency().map_err(err)?.as_bool() && !palette().is_ok_and(|a| a.as_bool()) {
+            return Ok(Facts::default());
+        }
+        let conv = f.CreateFormatConverter().map_err(err)?;
+        conv.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).map_err(err)?;
+        // Verkleinert gemittelt: Auch kleine durchsichtige Stellen bleiben unter 255.
+        let (mut w, mut h) = (0u32, 0u32);
+        frame.GetSize(&mut w, &mut h).map_err(err)?;
+        let k = (SIDE as f64 / w.max(h).max(1) as f64).min(1.0);
+        let (w, h) = (((w as f64 * k) as u32).max(1), ((h as f64 * k) as u32).max(1));
+        let small = f.CreateBitmapScaler().map_err(err)?;
+        small.Initialize(&conv, w, h, WICBitmapInterpolationModeFant).map_err(err)?;
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        small.CopyPixels(std::ptr::null(), w * 4, &mut px).map_err(err)?;
+        Ok(Facts { several: false, alpha: px.chunks_exact(4).any(|p| p[3] < 255) })
+    }
+}
+
 /// `src` neu kodieren, als Bytes im Format der Endung `out_ext`.
 pub fn encode(src: &Path, out_ext: &str, e: &Edit) -> Result<Vec<u8>, String> {
     let target = container(out_ext).ok_or(t("Für dieses Format hat Windows keinen Encoder.", "Windows has no encoder for this format."))?;
@@ -231,17 +275,24 @@ pub fn save(bytes: &[u8], dst: &Path) -> Result<(), String> {
     let mut tmp = dst.as_os_str().to_owned();
     tmp.push(".afv-neu");
     let tmp = PathBuf::from(tmp);
-    let res = std::fs::write(&tmp, bytes).map_err(|e| e.to_string()).and_then(|()| {
-        if dst.exists() {
-            // Ersetzen wie Windows: Attribute, Berechtigungen und Erstelldatum der alten Datei bleiben.
-            use windows::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
-            unsafe { ReplaceFileW(&HSTRING::from(dst.as_os_str()), &HSTRING::from(tmp.as_os_str()), PCWSTR::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) }.map_err(err)
-        } else {
-            std::fs::rename(&tmp, dst).map_err(|e| e.to_string())
-        }
-    });
-    if res.is_err() {
+    if let Err(e) = std::fs::write(&tmp, bytes) {
         let _ = std::fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    replace(&tmp, dst)
+}
+
+/// `dst` durch `tmp` ersetzen wie Windows: Attribute, Berechtigungen und Erstelldatum der alten Datei bleiben.
+/// Gibt es `dst` nicht, wird `tmp` nur umbenannt. Danach ist `tmp` weg, außer es wäre sonst alles verloren.
+pub fn replace(tmp: &Path, dst: &Path) -> Result<(), String> {
+    use windows::Win32::Storage::FileSystem::{REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW};
+    let res = if dst.exists() { unsafe { ReplaceFileW(&HSTRING::from(dst.as_os_str()), &HSTRING::from(tmp.as_os_str()), PCWSTR::null(), REPLACEFILE_IGNORE_MERGE_ERRORS, None, None) }.map_err(err) } else { Ok(()) };
+    // Scheitert Windows mittendrin, kann das Original schon weg sein: Dann ist `tmp` die einzige Fassung.
+    if !dst.exists() {
+        return std::fs::rename(tmp, dst).map_err(|e| e.to_string());
+    }
+    if res.is_err() {
+        let _ = std::fs::remove_file(tmp);
     }
     res
 }
@@ -250,7 +301,7 @@ pub fn save(bytes: &[u8], dst: &Path) -> Result<(), String> {
 fn without_format(stem: &str) -> &str {
     let mut s = stem;
     while let Some((head, inner)) = s.strip_suffix(')').and_then(|r| r.rsplit_once(" (")) {
-        let ours = FORMATS.iter().any(|(n, _)| inner.strip_prefix(n).is_some_and(|r| r.is_empty() || r.strip_prefix(' ').is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))));
+        let ours = crate::convert::is_type_name(inner.rsplit_once(' ').filter(|(_, n)| n.bytes().all(|c| c.is_ascii_digit())).map_or(inner, |(n, _)| n));
         if !ours || head.is_empty() {
             break;
         }
@@ -262,7 +313,7 @@ fn without_format(stem: &str) -> &str {
 /// Freier Name neben `path`: „Name (Zusatz).ext“, bei Bedarf mit Zähler.
 pub fn sibling(path: &Path, note: &str, ext: &str) -> PathBuf {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let stem = if FORMATS.iter().any(|(n, _)| *n == note) { without_format(&stem) } else { &stem };
+    let stem = if crate::convert::is_type_name(note) { without_format(&stem) } else { &stem };
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut n = 1;
     loop {
@@ -287,6 +338,7 @@ mod tests {
             ("Foto (Urlaub)", "Foto (Urlaub)"),
             ("Foto (Urlaub) (GIF)", "Foto (Urlaub)"),
             ("Foto (PNGs)", "Foto (PNGs)"),
+            ("Foto (TXT 3)", "Foto"),
         ] {
             assert_eq!(super::without_format(a), b);
         }

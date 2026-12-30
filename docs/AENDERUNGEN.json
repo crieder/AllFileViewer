@@ -1,5 +1,24 @@
 [
   {
+    "version": "1.9.6",
+    "new": [
+      { "de": ["Umwandeln", "Bilder, Text und PDF in andere Dateitypen, das Original bleibt"],
+        "en": ["Convert", "images, text and PDF to other file types, the original is kept"] },
+      { "de": ["Von selbst aktuell", "lädt neu, wenn ein anderes Programm die Datei ändert"],
+        "en": ["Always up to date", "reloads when another program changes the file"] },
+      { "de": ["Defekte Einträge", "bereinigen und Dateitypen auf Wunsch verknüpfen"],
+        "en": ["Broken entries", "clean them up and link the file types if you want"] },
+      { "de": ["Termin als QR-Code", "Kalenderdatei öffnen, Taste Q, mit dem Handy scannen"],
+        "en": ["Event as QR code", "open a calendar file, press Q, scan with your phone"] }
+    ],
+    "improved": [
+      { "de": ["Dateiinformationen", "mit Symbolleiste, Gruppen, Einheiten und mehr Feldern"],
+        "en": ["File information", "with toolbar, groups, units and more fields"] },
+      { "de": ["Erklärungen", "an jedem Knopf, auch mit der Tastatur"],
+        "en": ["Explanations", "on every button, also with the keyboard"] }
+    ]
+  },
+  {
     "version": "1.9.5",
     "new": [
       { "de": ["Neuer Name", "AllroundFileViewer, Einstellungen und Dateitypen bleiben"],

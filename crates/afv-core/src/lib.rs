@@ -56,9 +56,12 @@ pub mod update;
 pub mod usage;
 
 pub mod archive;
+pub mod broken;
 pub mod cad;
+pub mod export;
 pub mod formats;
 pub mod grid;
+pub mod eventqr;
 pub mod ics;
 pub mod imgmeta;
 pub mod jxl;

@@ -5,8 +5,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use afv_core::pdf::Hit;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::core::PCWSTR;
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime};
 
+use super::status::Notice;
 use super::*;
 use crate::actions;
 use afv_core::keys;
@@ -37,7 +39,7 @@ pub struct Search {
 
 // Befehle des Kontextmenüs.
 const CMD_EDIT: usize = 1;
-const CMD_OPEN_WITH: usize = 2;
+use super::clean::CMD_OPEN_WITH;
 const CMD_EXPLORER: usize = 3;
 const CMD_COPY: usize = 4;
 const CMD_COPY_PATH: usize = 5;
@@ -62,14 +64,15 @@ const CMD_NEW_WINDOW: usize = 23;
 const CMD_NAV: usize = 24;
 const CMD_OCR_HINT: usize = 25;
 const CMD_CODE: usize = 26;
+const CMD_UNDO_CLEAN: usize = 27;
+const CMD_NAME: usize = 28;
+const CMD_EVENT_QR: usize = 29;
 /// Darstellung: `CMD_THEME + Wert` (0 dunkel, 1 hell, 2 wie Windows).
 const CMD_THEME: usize = 30;
 /// Sprache: `CMD_LANG + Wert` (0 wie Windows, 1 Deutsch, 2 Englisch).
 const CMD_LANG: usize = 40;
 /// Einstellung: Hinweis nach der Texterkennung ohne Rahmen (0 = aus).
 const OCR_HINT_SETTING: &str = "TexterkennungHinweis";
-/// „Öffnen mit“: Programme ab hier (Index in der Liste von `actions::handlers`).
-const CMD_HANDLER: usize = 200;
 /// Rasteransicht: `CMD_GRID + Taste` (1 = Einzelansicht, 16 = 4 × 4 ohne eigene Taste).
 const CMD_GRID: usize = 100;
 /// Untermenü Rasteransicht: Taste, Beschriftung (Zeilen × Spalten), Kürzel.
@@ -89,6 +92,8 @@ const KEYS: &[(usize, &str)] = &[
     (CMD_ROT_RIGHT, keys::ROT_RIGHT),
     (CMD_ROT_LEFT, keys::ROT_LEFT),
     (CMD_EXPLORER, keys::EXPLORER),
+    (CMD_NAME, keys::RENAME),
+    (CMD_EVENT_QR, keys::EVENT_QR),
     (CMD_COPY, keys::COPY),
     (CMD_COPY_PATH, keys::COPY_PATH),
     (CMD_EXTRACT, keys::EXTRACT),
@@ -229,16 +234,38 @@ impl App {
     }
 
     pub(super) fn toast(&mut self, msg: impl Into<String>) {
-        self.show_toast(msg.into(), false, TOAST_TIME);
+        self.show_toast(msg.into(), Sign::Done, TOAST_TIME);
+    }
+
+    /// Hinweis ohne Haken: Es ist nichts geschehen, aber auch nichts fehlgeschlagen.
+    pub(super) fn toast_info(&mut self, msg: impl Into<String>) {
+        self.show_toast(msg.into(), Sign::Info, TOAST_TIME);
     }
 
     /// Fehler nie als Dialog: Hinweis im Fenster, verschwindet von selbst oder mit ESC.
     pub(crate) fn toast_error(&mut self, msg: impl Into<String>) {
-        self.show_toast(msg.into(), true, ERROR_TIME);
+        self.show_toast(msg.into(), Sign::Warn, ERROR_TIME);
     }
 
-    fn show_toast(&mut self, msg: String, error: bool, ms: u32) {
-        self.toast = Some((msg, error));
+    /// Meldung mit Knopf: bleibt 30 Sekunden, auf Wunsch mit Warnsymbol.
+    pub(super) fn show_notice(&mut self, msg: String, warn: bool, notice: Notice) {
+        self.show_toast(msg, if warn { Sign::Warn } else { Sign::Done }, 1000);
+        self.notice = Some(notice);
+    }
+
+    /// Zeitgeber der Meldung. Eine mit Knopf zählt im Sekundentakt und ruht unter der Maus und mit Fokus.
+    pub(super) fn toast_tick(&mut self) {
+        let held = self.status.hover == Some(status::StatusBtn::Notice) || self.focus == Some(Focus::Notice);
+        match &mut self.notice {
+            Some(_) if held => {}
+            Some(n) if n.left > 1 => n.left -= 1,
+            _ => self.toast_expired(),
+        }
+    }
+
+    pub(super) fn show_toast(&mut self, msg: String, sign: Sign, ms: u32) {
+        self.drop_notice();
+        self.toast = Some((msg, sign));
         // Vollbild: die Statuszeile blendet sich für die Meldung ein.
         self.status.shown |= self.status_auto();
         unsafe {
@@ -252,8 +279,17 @@ impl App {
             let _ = KillTimer(Some(self.hwnd), TIMER_TOAST);
         }
         self.toast = None;
+        self.drop_notice();
         self.dirty = true;
         self.status_hide_later();
+    }
+
+    fn drop_notice(&mut self) {
+        self.notice = None;
+        // Der Knopf ist weg: Der Fokus geht zurück zum Dokument.
+        if self.focus == Some(Focus::Notice) {
+            self.set_focus(None);
+        }
     }
 
     pub(super) fn edit(&self) {
@@ -289,7 +325,7 @@ impl App {
         // Auch unbekannte Endungen, nur keine, die Windows ausführt (.exe, .lnk …).
         let known = |e: &str| kind_of(Path::new(&format!("a.{e}"))).is_some();
         let Some(ext) = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).filter(|e| known(e) || !crate::setup::is_dangerous(e)) else {
-            self.toast(t("Für diesen Dateityp nicht möglich.", "Not possible for this file type."));
+            self.toast_info(t("Für diesen Dateityp nicht möglich.", "Not possible for this file type."));
             return;
         };
         if let Err(e) = crate::setup::prepare_default(&ext) {
@@ -306,7 +342,7 @@ impl App {
                 "Bisher öffnet „{old}“ diese Dateien. Windows bietet dafür keine andere Auswahl an, deshalb wird die Zuordnung gelöscht und neu gesetzt. Andere Dateitypen bleiben, wie sie sind.",
                 "So far “{old}” opens these files. Windows offers no other choice here, so the association is deleted and set again. Other file types stay as they are."
             );
-            if !actions::ask(self.hwnd, &main, &text, t("Als Standard festlegen", "Set as default")) {
+            if !actions::ask(self.hwnd, &main, &text, t("Als Standard festlegen", "Set as default"), true) {
                 return;
             }
             if !crate::setup::clear_dead_end(&ext) {
@@ -332,7 +368,7 @@ impl App {
         unsafe {
             SetTimer(Some(self.hwnd), TIMER_DEFAULT, 1000, None);
         }
-        self.show_toast(hint.to_string(), false, 30_000);
+        self.show_toast(hint.to_string(), Sign::Done, 30_000);
     }
 
     /// Assistent nach Strg+D: gesetzt? Dann melden und das Fenster nach vorne holen.
@@ -364,10 +400,17 @@ impl App {
 
     pub(super) fn recycle_current(&mut self) {
         let Some(p) = self.cur_path() else { return };
+        let bin = actions::has_recycle_bin(&p);
+        if !bin {
+            let name = crate::shell::name(&p);
+            if !actions::ask(self.hwnd, t("Die Datei wird endgültig gelöscht.", "The file will be permanently deleted."), &name, t("Löschen", "Delete"), false) {
+                return;
+            }
+        }
         // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
         self.close_previews();
-        if actions::recycle(self.hwnd, &p) {
-            self.remove_current(&p, t("In den Papierkorb verschoben", "Moved to the Recycle Bin").into());
+        if actions::recycle(self.hwnd, &p, bin) {
+            self.remove_current(&p, if bin { t("In den Papierkorb verschoben", "Moved to the Recycle Bin") } else { t("Endgültig gelöscht", "Permanently deleted") }.into());
         } else {
             self.toast_error(t("Löschen fehlgeschlagen (Datei geöffnet oder schreibgeschützt?)", "Deleting failed (file open or write-protected?)"));
         }
@@ -384,11 +427,15 @@ impl App {
                 None => return,
             },
         };
+        self.move_to_dir(&p, &target);
+    }
+
+    pub(super) fn move_to_dir(&mut self, p: &Path, target: &Path) {
         // Der Vorschauhandler hält die Datei offen: vorher freigeben (startet bei Fehlschlag neu).
         self.close_previews();
-        if actions::move_to(self.hwnd, &p, &target) {
-            let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            self.remove_current(&p, tr!("Verschoben nach „{name}“", "Moved to “{name}”"));
+        if actions::move_to(self.hwnd, p, target) {
+            let name = crate::shell::name(&target);
+            self.remove_current(p, tr!("Verschoben nach „{name}“", "Moved to “{name}”"));
         } else {
             self.toast_error(t("Verschieben fehlgeschlagen (Ziel nicht erreichbar oder Datei geöffnet?)", "Moving failed (target not reachable or file open?)"));
         }
@@ -400,7 +447,7 @@ impl App {
         let dir = actions::pick_folder(self.hwnd, &title)?;
         self.targets[slot] = Some(dir.clone());
         save_targets(&self.targets);
-        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = crate::shell::name(&dir);
         self.toast(tr!("Taste {}: „{name}“", "Key {}: “{name}”", slot + 1));
         Some(dir)
     }
@@ -408,10 +455,7 @@ impl App {
     /// Die Datei ist weg (Papierkorb, verschoben): Nachbarin zeigen.
     pub(super) fn remove_current(&mut self, path: &Path, msg: String) {
         if let Some(id) = self.current.take() {
-            self.docs.retain(|d| d.id != id);
-            self.images.retain(|d, _| d != id);
-            self.pdf.retain(|d, _| d != id);
-            self.pdf.push(id, DocJob::Close);
+            self.drop_docs(&[id]);
         }
         self.view = None;
         self.search = None;
@@ -546,7 +590,7 @@ impl App {
             }
             self.dirty = true;
         } else {
-            self.toast(t("Suche gibt es nur in PDFs", "Search is only available in PDFs"));
+            self.toast_info(t("Suche gibt es nur in PDFs", "Search is only available in PDFs"));
         }
     }
 
@@ -641,16 +685,18 @@ impl App {
         if self.start_screen() {
             return;
         }
-        self.press_settle();
-        let has = self.cur().is_some();
-        let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
-        // Programme für „Öffnen in“ (wie „Öffnen mit“ im Explorer), erst beim Öffnen des Menüs gesucht.
-        let handlers = self.cur_path().map(|p| actions::handlers(&p)).unwrap_or_default();
-        let mut with: Vec<Item> = handlers.iter().enumerate().map(|(i, (name, _))| Item::new(CMD_HANDLER + i, name.as_str(), "")).collect();
-        if !with.is_empty() {
-            with.push(Item::sep());
+        // Das Eingabefeld läge sonst über der Hilfe.
+        if !self.info_end_edit(true) {
+            return;
         }
-        with.push(Item::new(CMD_OPEN_WITH, t("Andere App auswählen …", "Choose another app…"), &key(CMD_OPEN_WITH)));
+        self.press_settle();
+        self.tips.dismiss(self.hwnd);
+        let has = self.cur().is_some();
+        // Verschwundene Datei: Änderungen sind gesperrt, mit Grund.
+        let gone = self.cur().filter(|d| d.missing).map_or("", Self::info_lock);
+        let ext = self.cur_path().and_then(|p| p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())).unwrap_or_default();
+        let mut open_in = self.open_in();
+        let with = std::mem::take(&mut open_in.items);
         let can_grid = self.cur().is_some_and(|d| d.kind.can_grid());
         let grid: Vec<Item> = GRID_MENU
             .iter()
@@ -668,8 +714,32 @@ impl App {
             Item::new(CMD_WIDTH, t("Seitenbreite", "Page width"), &key(CMD_WIDTH)),
         ];
         let texty = self.cur().is_some_and(|d| super::select::texty(d.kind));
+        let mut settings = vec![
+            Item::new(CMD_INFO, t("Dateiinformationen", "File information"), &key(CMD_INFO)).checked(self.show_info).enabled(has),
+            Item::new(CMD_NAV, t("Navigationszeile", "Navigation bar"), &key(CMD_NAV)).checked(self.show_nav),
+            Item::new(CMD_STRIP, t("Filmstreifen", "Filmstrip"), &key(CMD_STRIP)).checked(self.show_strip),
+            Item::new(CMD_CODE, t("Code gliedern", "Structure code"), &key(CMD_CODE)).checked(code_structure()),
+            Item::sep(),
+            // In beiden Sprachen lesbar, damit man aus der falschen zurückfindet.
+            choice(t("Sprache (Language)", "Language (Sprache)"), crate::setup::LANG_SETTING, 0, CMD_LANG, [
+                (0, "System"),
+                (1, "Deutsch"),
+                (2, "English"),
+            ]),
+            choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 0, CMD_THEME, [
+                (1, t("Hell", "Light")),
+                (0, t("Dunkel", "Dark")),
+                (2, "System"),
+            ]),
+            Item::sep(),
+            Item::new(CMD_OCR_HINT, t("Hinweis bei Texterkennung ohne Rahmen", "Hint when recognizing text without a frame"), "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
+        ];
+        if crate::cleanup::has_backup() {
+            settings.push(Item::sep());
+            settings.push(Item::new(CMD_UNDO_CLEAN, t("Bereinigung rückgängig machen …", "Undo cleanup…"), ""));
+        }
         // Gruppen: Öffnen, Ansicht, Datei, Standardviewer, Hilfe.
-        let items = vec![
+        let mut items = vec![
             Item::new(CMD_NEW_WINDOW, t("Neues Fenster", "New window"), &key(CMD_NEW_WINDOW)),
             Item::new(CMD_EDIT, t("Im Standardprogramm öffnen", "Open in default app"), &key(CMD_EDIT)).enabled(has),
             Item::sub(t("Öffnen in", "Open in"), with).enabled(has),
@@ -687,42 +757,28 @@ impl App {
             Item::new(CMD_COPY, t("Kopieren", "Copy"), &key(CMD_COPY)).enabled(has),
             Item::new(CMD_EXTRACT, t("Text erkennen und kopieren", "Recognize and copy text"), &key(CMD_EXTRACT)).enabled(texty),
             Item::new(CMD_PASTE, t("Aus Zwischenablage öffnen", "Open from clipboard"), &key(CMD_PASTE)).enabled(crate::paste::available()),
-            Item::new(CMD_RECYCLE, t("Löschen", "Delete"), &key(CMD_RECYCLE)).enabled(has),
+            Item::new(CMD_EVENT_QR, t("Termin als QR-Code", "Event as QR code"), &key(CMD_EVENT_QR)).locked_if(self.no_event()),
+            Item::new(CMD_NAME, t("Bearbeiten", "Edit"), &key(CMD_NAME)).enabled(has).locked_if(gone),
+            Item::new(CMD_RECYCLE, t("Löschen", "Delete"), &key(CMD_RECYCLE)).enabled(has).locked_if(gone),
             Item::sep(),
-            Item::new(CMD_DEFAULT, if ext.is_empty() { t("Als Standard festlegen …", "Set as default…").to_string() } else { tr!("Für .{ext} als Standard festlegen …", "Set as default for .{ext}…") }, &key(CMD_DEFAULT)),
+            Item::new(CMD_DEFAULT, if ext.is_empty() { t("Als Standard-App festlegen …", "Set as default app…").to_string() } else { tr!("Als Standard-App für .{ext} festlegen …", "Set as default app for .{ext}…") }, &key(CMD_DEFAULT)),
             Item::sep(),
             Item::sub(
                 t("Einstellungen", "Settings"),
-                vec![
-                    Item::new(CMD_INFO, t("Dateiinformationen", "File information"), &key(CMD_INFO)).checked(self.show_info).enabled(has),
-                    Item::new(CMD_NAV, t("Navigationszeile", "Navigation bar"), &key(CMD_NAV)).checked(self.show_nav),
-                    Item::new(CMD_STRIP, t("Filmstreifen", "Filmstrip"), &key(CMD_STRIP)).checked(self.show_strip),
-                    Item::new(CMD_CODE, t("Code gliedern", "Structure code"), &key(CMD_CODE)).checked(code_structure()),
-                    Item::sep(),
-                    // In beiden Sprachen lesbar, damit man aus der falschen zurückfindet.
-                    choice(t("Sprache (Language)", "Language (Sprache)"), crate::setup::LANG_SETTING, 0, CMD_LANG, [
-                        (0, "System"),
-                        (1, "Deutsch"),
-                        (2, "English"),
-                    ]),
-                    choice(t("Darstellung", "Appearance"), crate::setup::THEME_SETTING, 0, CMD_THEME, [
-                        (1, t("Hell", "Light")),
-                        (0, t("Dunkel", "Dark")),
-                        (2, "System"),
-                    ]),
-                    Item::sep(),
-                    Item::new(CMD_OCR_HINT, t("Hinweis bei Texterkennung ohne Rahmen", "Hint when recognizing text without a frame"), "").checked(crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0)),
-                ],
+                settings,
             ),
             Item::new(CMD_UPDATE, t("Nach Updates suchen", "Check for updates"), &key(CMD_UPDATE)),
             Item::new(CMD_HELP, t("Hilfe …", "Help…"), &key(CMD_HELP)),
         ];
+        // Nur bei Kalenderdateien.
+        items.retain(|i| i.id != CMD_EVENT_QR || self.is_calendar());
         let d3d = self.gpu.as_ref().map(|g| g.d3d.clone());
-        let Some(cmd) = crate::menu::popup(self.hwnd, d3d, items, at, keyboard) else {
-            self.dirty = true;
-            return;
-        };
+        let cmd = crate::menu::popup(self.hwnd, d3d, items, at, keyboard);
         self.dirty = true;
+        if self.open_in_run(cmd, open_in) {
+            return;
+        }
+        let Some(cmd) = cmd else { return };
         match cmd {
             CMD_EDIT => self.edit(),
             CMD_NEW_WINDOW => self.new_window(),
@@ -730,13 +786,6 @@ impl App {
             CMD_OCR_HINT => {
                 let on = crate::setup::setting_dword(OCR_HINT_SETTING) != Some(0);
                 let _ = crate::setup::set_setting_dword(OCR_HINT_SETTING, u32::from(!on));
-            }
-            c if (CMD_HANDLER..CMD_HANDLER + handlers.len()).contains(&c) => {
-                if let Some(p) = self.cur_path() {
-                    if !actions::open_with_handler(&handlers[c - CMD_HANDLER].1, &p) {
-                        self.toast_error(t("Das Programm ließ sich nicht starten.", "The program could not be started."));
-                    }
-                }
             }
             CMD_OPEN_WITH => self.open_with(),
             CMD_DEFAULT => self.make_default(),
@@ -754,6 +803,9 @@ impl App {
             CMD_NAV => self.toggle_nav(),
             CMD_STRIP => self.toggle_strip(),
             CMD_CODE => self.toggle_code(),
+            CMD_UNDO_CLEAN => self.undo_dialog(),
+            CMD_NAME => self.edit_name(),
+            CMD_EVENT_QR => self.event_qr(),
             c if (CMD_THEME..CMD_THEME + 3).contains(&c) => {
                 let _ = crate::setup::set_setting_dword(crate::setup::THEME_SETTING, (c - CMD_THEME) as u32);
                 self.apply_theme();
@@ -808,6 +860,18 @@ impl App {
         self.views_changed();
     }
 
+    /// Fenster mit dem Termin der Kalenderdatei als QR-Code.
+    pub(super) fn event_qr(&mut self) {
+        let Some(p) = self.cur_path() else { return };
+        self.press_settle();
+        self.tips.dismiss(self.hwnd);
+        match crate::eventdlg::load(&p) {
+            Ok((events, _)) if events.is_empty() => self.toast_info(t("Diese Datei enthält keinen Termin.", "This file contains no event.")),
+            Ok((events, more)) => crate::eventdlg::show(self.hwnd, events, more),
+            Err(e) => self.toast_error(e),
+        }
+    }
+
     /// G: Code gliedern (JSON und gepresstes XML eingerückt) oder wie in der Datei zeigen. Textdateien
     /// werden neu geladen, auch die vorgeladenen.
     pub(super) fn toggle_code(&mut self) {
@@ -838,7 +902,7 @@ impl App {
     }
 
     /// Vorgeladene Dokumente verwerfen.
-    fn drop_docs(&mut self, ids: &[DocId]) {
+    pub(super) fn drop_docs(&mut self, ids: &[DocId]) {
         self.docs.retain(|d| !ids.contains(&d.id));
         self.images.retain(|d, _| !ids.contains(&d));
         self.pdf.retain(|d, _| !ids.contains(&d));
@@ -972,31 +1036,29 @@ fn save_targets(t: &[Option<PathBuf>; 9]) {
 // Dateiangaben für die Dateiinformationen
 
 /// Größe und Änderungszeit (Ortszeit) einer Datei.
-pub fn file_facts(path: &Path) -> (u64, String) {
-    let Ok(m) = std::fs::metadata(path) else { return (0, String::new()) };
-    (m.len(), m.modified().ok().map(local_time).unwrap_or_default())
+pub fn file_facts(path: &Path) -> (u64, String, Option<SystemTime>) {
+    let Ok(m) = std::fs::metadata(path) else { return (0, String::new(), None) };
+    let time = m.modified().ok();
+    (m.len(), time.map(local_time).unwrap_or_default(), time)
 }
 
-pub(super) fn local_time(t: SystemTime) -> String {
+pub(crate) fn local_time(t: SystemTime) -> String {
     let Ok(d) = t.duration_since(UNIX_EPOCH) else { return String::new() };
     filetime_local(d.as_secs() * 10_000_000 + d.subsec_nanos() as u64 / 100 + 116_444_736_000_000_000)
 }
 
-/// Ortszeit „TT.MM.JJJJ hh:mm“ (Uhrzeit darf fehlen) als Zeitpunkt.
-pub(super) fn parse_local(s: &str) -> Option<SystemTime> {
-    let mut it = s.split_whitespace();
-    let d: Vec<u16> = it.next()?.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
-    let t: Vec<u16> = match it.next() {
-        Some(t) => t.split(':').map(|p| p.parse().ok()).collect::<Option<_>>()?,
-        None => vec![0, 0],
-    };
-    let ([day, month, year], [hour, minute, ..]) = (d.as_slice(), t.as_slice()) else { return None };
-    if !(1..=31).contains(day) || !(1..=12).contains(month) || !(1601..=30827).contains(year) || *hour > 23 || *minute > 59 {
-        return None;
-    }
-    let local = SYSTEMTIME { wYear: *year, wMonth: *month, wDay: *day, wHour: *hour, wMinute: *minute, ..Default::default() };
+/// Ortszeit im Format der Windows-Region (Uhrzeit darf fehlen) als Zeitpunkt.
+pub(crate) fn parse_local(s: &str) -> Option<SystemTime> {
+    use windows::Win32::System::{Ole::VarDateFromStr, Variant::VariantTimeToSystemTime};
+    const USER_DEFAULT: u32 = 0x0400;
+    let mut local = SYSTEMTIME::default();
     let (mut utc, mut ft) = (SYSTEMTIME::default(), FILETIME::default());
     unsafe {
+        let d = VarDateFromStr(&HSTRING::from(s.trim()), USER_DEFAULT, 0).ok()?;
+        // Kleiner als 1: nur eine Uhrzeit.
+        if d.abs() < 1.0 || VariantTimeToSystemTime(d, &mut local) == 0 {
+            return None;
+        }
         TzSpecificLocalTimeToSystemTime(None, &local, &mut utc).ok()?;
         SystemTimeToFileTime(&utc, &mut ft).ok()?;
     }
@@ -1013,7 +1075,7 @@ pub(crate) fn utc_to_local(utc: [u16; 5]) -> Option<[u16; 5]> {
     Some([l.wYear, l.wMonth, l.wDay, l.wHour, l.wMinute])
 }
 
-/// FILETIME (UTC) als Ortszeit „TT.MM.JJJJ hh:mm“.
+/// FILETIME (UTC) als Ortszeit im Format der Windows-Region.
 pub fn filetime_local(ticks: u64) -> String {
     let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
     let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
@@ -1022,6 +1084,16 @@ pub fn filetime_local(ticks: u64) -> String {
             return String::new();
         }
     }
-    format!("{:02}.{:02}.{} {:02}:{:02}", local.wDay, local.wMonth, local.wYear, local.wHour, local.wMinute)
+    use windows::Win32::Globalization::{DATE_SHORTDATE, GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
+    let (mut d, mut h) = ([0u16; 80], [0u16; 80]);
+    // Zählt das Endzeichen mit; 0 = Fehler.
+    let (n, m) = unsafe {
+        (
+            GetDateFormatEx(PCWSTR::null(), DATE_SHORTDATE, Some(&local), PCWSTR::null(), Some(&mut d), PCWSTR::null()),
+            GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, Some(&local), PCWSTR::null(), Some(&mut h)),
+        )
+    };
+    let text = |b: &[u16], n: i32| String::from_utf16_lossy(&b[..(n - 1).max(0) as usize]);
+    format!("{} {}", text(&d, n), text(&h, m))
 }
 

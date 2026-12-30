@@ -4,27 +4,19 @@
 //! zurück. Ohne Wahl startet die Installation nach 60 s von selbst. Zeichnet mit Direct2D wie Menü
 //! und Hilfe.
 
-use std::cell::Cell;
-
+use afv_core::lang::t;
 use afv_core::update::{Changes, Release};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
-use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow, ScreenToClient, ValidateRect};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, w};
 
+use crate::dlgwin::{self, FOOT, Frame, HEAD, Look, SIDE, W};
 use crate::gpu::theme::*;
-use crate::gpu::{Face, Font, Gpu, Rgb, accent_ink, hex, mix, rect};
+use crate::gpu::{Font, Gpu, Rgb, hex, rect};
+use crate::tip::{Target, Tip, Tips};
 
-const W: f32 = 520.0;
-const HEAD: f32 = 104.0;
-const SIDE: f32 = 24.0;
 const LIST_MAX: f32 = 264.0;
-const FOOT: f32 = 64.0;
 /// Ohne Wahl wird nach so vielen Sekunden installiert.
 const COUNTDOWN: u64 = 60;
 const TIMER_TICK: usize = 1;
@@ -36,60 +28,6 @@ fn chip() -> Rgb {
 /// Hell abgedunkelt, damit die Punkte auf Weiß sichtbar bleiben.
 fn dot(i: usize) -> Rgb {
     hex(if is_light() { [0x1fa85f, 0x1597b5, 0xe07a1f][i] } else { [0x3ddc84, 0x22c3e6, 0xff9a3c][i] })
-}
-
-
-thread_local! {
-    /// Kopfband (Ziehen) und Schließknopf in Client-Pixeln, für WM_NCHITTEST.
-    static HIT: Cell<(i32, RECT)> = const { Cell::new((0, RECT { left: 0, top: 0, right: 0, bottom: 0 })) };
-    /// Fenster per Alt+F4 oder Systemmenü geschlossen.
-    static CLOSED: Cell<bool> = const { Cell::new(false) };
-    /// Windows verlangt neu zu zeichnen.
-    static PAINT: Cell<bool> = const { Cell::new(false) };
-}
-
-unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_NCHITTEST => {
-            let mut p = POINT { x: (lp.0 & 0xffff) as i16 as i32, y: ((lp.0 >> 16) & 0xffff) as i16 as i32 };
-            unsafe {
-                let _ = ScreenToClient(hwnd, &mut p);
-            }
-            let (head, close) = HIT.with(Cell::get);
-            let in_close = p.x >= close.left && p.x < close.right && p.y >= close.top && p.y < close.bottom;
-            LRESULT(if p.y < head && !in_close { HTCAPTION as isize } else { HTCLIENT as isize })
-        }
-        WM_CLOSE => {
-            CLOSED.with(|c| c.set(true));
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            PAINT.with(|c| c.set(true));
-            unsafe {
-                let _ = ValidateRect(Some(hwnd), None);
-            }
-            LRESULT(0)
-        }
-        WM_ERASEBKGND => LRESULT(1),
-        _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
-    }
-}
-
-fn register() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| unsafe {
-        let Ok(hinst) = GetModuleHandleW(None) else { return };
-        let class = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: CS_DROPSHADOW,
-            lpfnWndProc: Some(proc),
-            hInstance: hinst.into(),
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            lpszClassName: w!("AFVUpdate"),
-            ..Default::default()
-        };
-        RegisterClassExW(&class);
-    });
 }
 
 /// Zeile der Liste „Was ist neu“.
@@ -117,6 +55,9 @@ struct Texts {
     sentence: &'static str,
     later: &'static str,
     now: &'static str,
+    /// Mouse-Over-Informationen der beiden Knöpfe.
+    later_tip: &'static str,
+    now_tip: &'static str,
 }
 
 const DE: Texts = Texts {
@@ -127,6 +68,8 @@ const DE: Texts = Texts {
     sentence: "Die Installation dauert nur einen Moment und startet von selbst.",
     later: "Später",
     now: "Jetzt installieren",
+    later_tip: "Beim nächsten Beenden wirst Du wieder gefragt.",
+    now_tip: "Schließt das Programm und installiert die neue Version.",
 };
 const EN: Texts = Texts {
     title: "Update ready",
@@ -136,6 +79,8 @@ const EN: Texts = Texts {
     sentence: "Installing takes just a moment and starts on its own.",
     later: "Later",
     now: "Install now",
+    later_tip: "You will be asked again the next time you exit.",
+    now_tip: "Closes the app and installs the new version.",
 };
 /// Hinweis nach einem Update (einmal beim ersten Start der neuen Version).
 const DE_DONE: Texts = Texts {
@@ -146,6 +91,8 @@ const DE_DONE: Texts = Texts {
     sentence: "Das ist neu seit der vorherigen Version.",
     later: "",
     now: "OK",
+    later_tip: "",
+    now_tip: "",
 };
 const EN_DONE: Texts = Texts {
     title: "Update installed",
@@ -155,6 +102,8 @@ const EN_DONE: Texts = Texts {
     sentence: "Here is what changed since the previous version.",
     later: "",
     now: "OK",
+    later_tip: "",
+    now_tip: "",
 };
 
 /// Zeilen der Liste: alle Versionen über der installierten, gegliedert; ohne `changes` die Hinweise als
@@ -202,7 +151,6 @@ fn list(shown: &[&Changes], notes: String, missing: bool, de: bool) -> Vec<Row> 
 }
 
 struct Dlg {
-    hwnd: HWND,
     gpu: Gpu,
     u: f32,
     t: &'static Texts,
@@ -243,30 +191,21 @@ impl Dlg {
 
     fn buttons(&mut self) -> Vec<(Hot, D2D_RECT_F)> {
         let u = self.u;
-        let bw = |g: &mut Gpu, s: &str, bold: bool| {
-            let f = if bold { Font::new(14.0 * u).bold() } else { Font::new(14.0 * u) };
-            (g.measure(s, f, 0.0).0 + 32.0 * u).max(120.0 * u)
-        };
         let now = if self.countdown { format!("{} (60)", self.t.now) } else { self.t.now.to_string() };
-        let now_w = bw(&mut self.gpu, &now, true);
+        let now_w = dlgwin::button_w(&mut self.gpu, u, &now, true);
         let y = self.foot_top() + 16.0 * u;
         let now_x = W * u - SIDE * u - now_w;
         let v = |x: f32, w: f32| rect(x, y, w, 32.0 * u);
         if !self.countdown {
             return vec![(Hot::Now, v(now_x, now_w))];
         }
-        let later_w = bw(&mut self.gpu, self.t.later, false);
+        let later_w = dlgwin::button_w(&mut self.gpu, u, self.t.later, false);
         let later_x = now_x - 8.0 * u - later_w;
         vec![(Hot::Later, v(later_x, later_w)), (Hot::Now, v(now_x, now_w))]
     }
 
-    fn close_rect(&self) -> (f32, f32, f32) {
-        let u = self.u;
-        (W * u - 40.0 * u, 8.0 * u, 32.0 * u)
-    }
-
     fn hit(&mut self, x: f32, y: f32) -> Option<Hot> {
-        let (cx, cy, cs) = self.close_rect();
+        let (cx, cy, cs) = dlgwin::close_rect(W, self.u);
         if x >= cx && x < cx + cs && y >= cy && y < cy + cs {
             return Some(Hot::Close);
         }
@@ -279,6 +218,27 @@ impl Dlg {
 
     fn scroll_by(&mut self, d: f32) {
         self.scroll = (self.scroll + d).clamp(0.0, self.max_scroll());
+    }
+
+    /// Mouse-Over-Information eines Knopfs.
+    fn tip(&mut self, h: Hot) -> Option<Target> {
+        let u = self.u;
+        let (r, title, text) = match h {
+            Hot::Close => {
+                let (x, y, s) = dlgwin::close_rect(W, u);
+                (rect(x, y, s, s), t("Schließen", "Close"), "")
+            }
+            Hot::Later | Hot::Now => (
+                self.buttons().into_iter().find(|b| b.0 == h)?.1,
+                if h == Hot::Later { self.t.later } else { self.t.now },
+                if h == Hot::Later { self.t.later_tip } else { self.t.now_tip },
+            ),
+        };
+        if h == Hot::Now && text.is_empty() {
+            return None;
+        }
+        let tip = Tip::new(title, text);
+        Some(([r.left, r.top, r.right - r.left, r.bottom - r.top], if h == Hot::Close { tip } else { tip.above() }))
     }
 
     /// Zeilen messen (Oberkante und Höhe je Zeile, Gesamthöhe in `content`).
@@ -315,23 +275,13 @@ impl Dlg {
     }
 
     fn render(&mut self) {
+        let left = self.left();
         let u = self.u;
         let (ww, h) = (W * u, self.h);
-        let g = &mut self.gpu;
-        g.begin(BG());
-        // Kopfband mit Verlauf, Logo, Titel und Schließknopf.
-        g.vgradient(rect(0.0, 0.0, ww, HEAD * u), &[(0.0, hex(0x18215a), 1.0), (1.0, hex(0x080d22), 1.0)]);
-        g.logo(52.0 * u, 52.0 * u, 56.0 / 232.0 * u, 1.0, true);
-        g.label(self.t.title, rect(96.0 * u, 27.0 * u, ww - 150.0 * u, 28.0 * u), hex(0xeef1ff), 1.0, Font::new(20.0 * u).bold());
-        g.label(self.t.sub, rect(96.0 * u, 57.0 * u, ww - 120.0 * u, 20.0 * u), hex(0xa9b0d6), 1.0, Font::new(14.0 * u));
-        let (cx, cy, cs) = self.close_rect();
         let close = self.held(Hot::Close);
         let g = &mut self.gpu;
-        if self.hot == Some(Hot::Close) {
-            g.round(rect(cx, cy, cs, cs), 4.0 * u, hex(0x2a2f4a), 1.0);
-        }
-        g.press(rect(cx, cy, cs, cs), 4.0 * u, Face::Plain, close, u);
-        g.label("\u{E8BB}", rect(cx, cy, cs, cs), hex(0xa9b0d6), 1.0, Font::new(10.0 * u).icons().center());
+        g.begin(BG());
+        dlgwin::draw_head(g, W, u, self.t.title, self.t.sub, self.hot == Some(Hot::Close), close);
         // Versions-Chips.
         let top = (HEAD + 20.0) * u;
         let mut x = SIDE * u;
@@ -351,7 +301,6 @@ impl Dlg {
                 x += 40.0 * u;
             }
         }
-        let left = self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32().ceil() as u64;
         g.label(self.t.sentence, rect(SIDE * u, top + 44.0 * u, ww - 2.0 * SIDE * u, 20.0 * u), MUTED(), 1.0, Font::new(14.0 * u));
         // Liste.
         if !self.rows.is_empty() {
@@ -390,8 +339,7 @@ impl Dlg {
         }
         // Fußleiste mit Knöpfen.
         let ft = h - FOOT * u;
-        g.fill(rect(0.0, ft, ww, FOOT * u), SURFACE(), 1.0);
-        g.fill(rect(0.0, ft, ww, u), LINE(), 1.0);
+        dlgwin::draw_foot(g, W, u, ft, h);
         // Countdown gut sichtbar: Balken in ACCENT über der Fußleiste, der bis zur Installation schrumpft.
         if self.countdown {
             let frac = (self.deadline.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / COUNTDOWN as f32).clamp(0.0, 1.0);
@@ -399,25 +347,11 @@ impl Dlg {
         }
         let buttons: Vec<_> = self.buttons().into_iter().map(|(b, r)| (b, r, self.held(b))).collect();
         let g = &mut self.gpu;
-        for (which, b, k) in buttons {
-            let r = b;
-            let hot = self.hot == Some(which);
-            if which == Hot::Now {
-                g.round(r, 4.0 * u, if hot { mix(ACCENT(), Rgb(1.0, 1.0, 1.0), 0.08) } else { ACCENT() }, 1.0);
-                g.press(r, 4.0 * u, Face::Accent, k, u);
-                let label = if self.countdown { format!("{} ({left})", self.t.now) } else { self.t.now.to_string() };
-                g.label(&label, r, accent_ink(k), 1.0, Font::new(14.0 * u).bold().center());
-            } else {
-                if hot {
-                    g.round(r, 4.0 * u, HOVER(), 1.0);
-                }
-                g.press(r, 4.0 * u, Face::Neutral, k, u);
-                g.round_line(rect(b.left + 0.5 * u, b.top + 0.5 * u, b.right - b.left - u, b.bottom - b.top - u), 4.0 * u, LINE(), 1.0, u);
-                g.label(self.t.later, r, TEXT(), 1.0, Font::new(14.0 * u).center());
-            }
-            if self.focus == which {
-                g.round_line(rect(b.left - 3.0 * u, b.top - 3.0 * u, b.right - b.left + 6.0 * u, b.bottom - b.top + 6.0 * u), 6.0 * u, ACCENT(), 1.0, 2.0 * u);
-            }
+        for (which, r, held) in buttons {
+            let main = which == Hot::Now;
+            let label = if main && self.countdown { format!("{} ({left})", self.t.now) } else if main { self.t.now.to_string() } else { self.t.later.to_string() };
+            let look = Look { main, hot: self.hot == Some(which), held, focus: self.focus == which, off: false };
+            dlgwin::draw_button(g, u, r, &label, look, None);
         }
         g.outline(rect(0.5, 0.5, ww - 1.0, h - 1.0), LINE(), 1.0);
         let _ = g.end();
@@ -451,40 +385,9 @@ pub fn show_installed(owner: HWND, from: &str) {
 }
 
 fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>, countdown: bool) -> Option<bool> {
-    register();
-    CLOSED.with(|c| c.set(false));
-    let u = unsafe { GetDpiForWindow(owner) }.max(96) as f32 / 96.0;
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            w!("AFVUpdate"),
-            &HSTRING::from(afv_core::PRODUCT_NAME),
-            WS_POPUP | WS_SYSMENU,
-            0,
-            0,
-            1,
-            1,
-            Some(owner),
-            None,
-            GetModuleHandleW(None).ok().map(|h| h.into()),
-            None,
-        )
-        .ok()?
-    };
-    unsafe {
-        let round: u32 = 2;
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&round as *const u32).cast(), 4);
-        let line: u32 = line_colorref();
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&line as *const u32).cast(), 4);
-    }
-    let Ok(gpu) = Gpu::for_window(None, hwnd, 1, 1) else {
-        unsafe {
-            let _ = DestroyWindow(hwnd);
-        }
-        return None;
-    };
+    let (frame, gpu) = Frame::new(owner)?;
+    let (hwnd, u) = (frame.hwnd, frame.u);
     let mut d = Dlg {
-        hwnd,
         gpu,
         u,
         t,
@@ -504,11 +407,7 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
         countdown,
     };
     d.layout(rows);
-    let wa = unsafe {
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi);
-        mi.rcWork
-    };
+    let wa = frame.work_area();
     // Höhe: Kopf, Chips, Satz, (Trenner und Liste), Fußleiste; höchstens der Arbeitsbereich.
     let max_h = (600.0 * u).min((wa.bottom - wa.top) as f32);
     let mut h = (HEAD + 20.0 + 32.0 + 12.0 + 20.0) * u;
@@ -519,33 +418,18 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
         h = d.list_top + d.view;
     }
     d.h = (h + (20.0 + FOOT) * u).min(max_h);
-    let (wi, hi) = ((W * u).ceil() as i32, d.h.ceil() as i32);
-    // Mittig über dem Programmfenster, im Arbeitsbereich.
-    let (x, y) = unsafe {
-        let mut or = RECT::default();
-        let _ = GetWindowRect(owner, &mut or);
-        let base = if IsWindowVisible(owner).as_bool() && !IsIconic(owner).as_bool() { or } else { wa };
-        let x = (base.left + (base.right - base.left - wi) / 2).clamp(wa.left, (wa.right - wi).max(wa.left));
-        let y = (base.top + (base.bottom - base.top - hi) / 2).clamp(wa.top, (wa.bottom - hi).max(wa.top));
-        (x, y)
-    };
-    let (cx, cy, cs) = d.close_rect();
-    HIT.with(|c| c.set(((HEAD * u) as i32, RECT { left: cx as i32, top: cy as i32, right: (cx + cs) as i32, bottom: (cy + cs) as i32 })));
-    let _ = d.gpu.resize(wi as u32, hi as u32);
+    frame.show(&mut d.gpu, d.h);
     let result = unsafe {
-        let owner_on = IsWindowEnabled(owner).as_bool();
-        let _ = EnableWindow(owner, false);
-        let _ = SetWindowPos(hwnd, None, x, y, wi, hi, SWP_NOZORDER | SWP_SHOWWINDOW);
-        let _ = SetForegroundWindow(hwnd);
-        let _ = SetFocus(Some(hwnd));
         d.deadline = std::time::Instant::now() + std::time::Duration::from_secs(COUNTDOWN);
         if countdown {
             let _ = SetTimer(Some(hwnd), TIMER_TICK, 250, None);
         }
         d.render();
         let mut msg = MSG::default();
+        let mut tips = Tips::default();
+        let d3d = d.gpu.d3d.clone();
         let result = loop {
-            if CLOSED.with(|c| c.replace(false)) {
+            if dlgwin::take_closed() {
                 break false;
             }
             if !GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -554,6 +438,9 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
             }
             let mine = msg.hwnd == hwnd;
             let (mx, my) = ((msg.lParam.0 & 0xffff) as i16 as f32, ((msg.lParam.0 >> 16) & 0xffff) as i16 as f32);
+            if tips.message(hwnd, &d3d, &msg, || d.hit(mx, my).and_then(|h| d.tip(h))) {
+                continue;
+            }
             let mut changed = true;
             match msg.message {
                 WM_MOUSEMOVE if mine => {
@@ -619,7 +506,7 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
                 _ => {
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
-                    changed = PAINT.with(|c| c.replace(false));
+                    changed = dlgwin::take_paint();
                 }
             }
             if changed {
@@ -628,11 +515,6 @@ fn run(owner: HWND, t: &'static Texts, old: String, new: String, rows: Vec<Row>,
         };
         let _ = KillTimer(Some(hwnd), TIMER_TICK);
         let _ = ReleaseCapture();
-        let _ = EnableWindow(owner, owner_on);
-        let _ = DestroyWindow(d.hwnd);
-        if IsWindowVisible(owner).as_bool() {
-            let _ = SetForegroundWindow(owner);
-        }
         result
     };
     Some(result)

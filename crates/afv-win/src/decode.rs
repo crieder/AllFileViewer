@@ -59,6 +59,17 @@ pub enum Output {
     UpdateReady(afv_core::update::Release, std::path::PathBuf),
     /// Windows-Eigenschaften der Datei (Dateiinformationen).
     Props { doc: DocId, props: Vec<crate::props::Prop> },
+    Facts { doc: DocId, facts: crate::imgedit::Facts },
+    /// Bereinigung aus der Statuszeile zurückgenommen: Ergebnis und Namen der Programme.
+    Undone { outcome: crate::cleanup::Outcome, names: Vec<String> },
+    /// PDF wird in Text umgewandelt: so weit ist es.
+    Converting { page: usize, count: usize },
+    /// Umwandeln fertig: die neue Datei neben `src`.
+    Converted { src: PathBuf, res: Result<PathBuf, crate::convert::Failure> },
+    /// Die angezeigte Datei hat sich von außen geändert; `turn` = Stand der Beobachtung.
+    Changed { turn: u64, what: crate::watch::Change },
+    /// Alle vorher angeforderten Seiten sind da (`DocJob::Ready`).
+    Ready { doc: DocId },
     /// Hinweis; `popup`: als Fenster statt in der Statuszeile (Ergebnis von Strg+U).
     Notice { text: String, error: bool, popup: bool },
 }

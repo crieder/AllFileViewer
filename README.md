@@ -34,6 +34,7 @@ Strg+D macht den Viewer zur Standard-App für den Typ der angezeigten Datei: dir
 | E | im Explorer anzeigen (Datei markiert) | show in File Explorer (file selected) |
 | Rechtsklick | Kontextmenü | context menu |
 | R / L | rechts / links drehen | rotate right / left |
+| B | Datei umbenennen | rename the file |
 | Entf | in den Papierkorb | move to the Recycle Bin |
 | Alt+1–9 / Umschalt+1–9 | in Zielordner verschieben / Zielordner festlegen | move to target folder / set target folder |
 | Strg+D | als Standard für diesen Dateityp festlegen | set as default for this file type |

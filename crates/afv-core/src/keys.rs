@@ -1,7 +1,8 @@
 //! Tastenkürzel: die Karten der Hilfe (F1) und die Kürzel des Kontextmenüs an einer Stelle; ein Test
 //! prüft, dass jedes Kürzel des Menüs auch in der Hilfe steht.
 
-/// Eine Zeile: Alternativen (je eine Kombination aus Kappen), Beschreibung deutsch und englisch, neu in
+/// Eine Zeile: Tasten nebeneinander (je eine Kombination aus Kappen; `OR` steht als Wort dazwischen, wenn
+/// beide dasselbe tun), Beschreibung deutsch und englisch, neu in
 /// dieser Version. Kappen stehen deutsch in der Tabelle, `cap` übersetzt sie beim Zeichnen.
 pub type Row = (&'static [&'static [&'static str]], &'static str, &'static str, bool);
 
@@ -12,6 +13,9 @@ pub struct Group {
     pub rows: &'static [Row],
 }
 
+/// Wort zwischen zwei Tasten, die dasselbe tun.
+pub const OR: &[&str] = &["oder"];
+
 /// Englische Beschriftung der Kappen.
 const CAPS: &[(&str, &str)] = &[
     ("Strg", "Ctrl"),
@@ -20,6 +24,7 @@ const CAPS: &[(&str, &str)] = &[
     ("Leertaste", "Space"),
     ("Pos1", "Home"),
     ("Ende", "End"),
+    ("oder", "or"),
     ("Bild ↑", "Page ↑"),
     ("Bild ↓", "Page ↓"),
     ("Mausrad", "Wheel"),
@@ -71,11 +76,12 @@ pub const KEYS: &[Group] = &[
             (&[&["Strg", "2"]], "Breite", "Width", false),
             (&[&["F11"]], "Vollbild", "Full screen", false),
             (&[&["I"]], "Dateiinformationen", "File information", false),
+            (&[&["TAB"], &["Cursor"], &["Enter"]], "In der Seitenleiste: Bereich wechseln, wählen, auslösen", "In the sidebar: switch area, select, press", true),
             (&[&["N"]], "Navigationszeile ein/aus", "Navigation bar on/off", false),
             (&[&["F"]], "Filmstreifen", "Filmstrip", false),
             (&[&["G"]], "Code gliedern ein/aus (JSON, XML)", "Structure code on/off (JSON, XML)", false),
             (&[&["R"]], "Rechts drehen", "Rotate right", false),
-            (&[&["L"], &["Umschalt", "R"]], "Links drehen", "Rotate left", false),
+            (&[&["L"]], "Links drehen", "Rotate left", false),
         ],
     },
     Group {
@@ -85,7 +91,7 @@ pub const KEYS: &[Group] = &[
             (&[&["2"], &["3"]], "Zwei oder drei Seiten nebeneinander", "Two or three pages side by side", false),
             (&[&["4"], &["6"]], "2 × 2 oder 3 × 2", "2 × 2 or 3 × 2", false),
             (&[&["8"], &["9"]], "4 × 2 oder 3 × 3", "4 × 2 or 3 × 3", false),
-            (&[&["1"], &["Esc"]], "Zurück zu einer Seite", "Back to a single page", false),
+            (&[&["1"], OR, &["Esc"]], "Zurück zu einer Seite", "Back to a single page", false),
         ],
     },
     Group {
@@ -108,6 +114,8 @@ pub const KEYS: &[Group] = &[
             (&[&["Umschalt", "Enter"]], "Öffnen in anderer App", "Open in another app", false),
             (&[&["Alt", "Enter"]], "Eigenschaften", "Properties", false),
             (&[&["E"]], "Im Explorer anzeigen", "Show in Explorer", false),
+            (&[&["Q"]], "Kalenderdatei: Termin als QR-Code", "Calendar file: event as QR code", true),
+            (&[&["B"]], "Bearbeiten: Datei umbenennen", "Edit: rename the file", true),
             (&[&["Entf"]], "Löschen (in den Papierkorb)", "Delete (to the Recycle Bin)", false),
             (&[&["Umschalt", "1 … 9"]], "Zielordner für die Ziffer festlegen", "Set the target folder for the digit", false),
             (&[&["Alt", "1 … 9"]], "In den Zielordner verschieben", "Move to the target folder", false),
@@ -123,8 +131,8 @@ pub const KEYS: &[Group] = &[
             (&[&["Strg", "O"]], "Datei öffnen", "Open file", false),
             (&[&["Strg", "D"]], "Als Standard-App festlegen", "Set as default app", false),
             (&[&["F1"]], "Hilfe ein- und ausblenden", "Show or hide the help", false),
-            (&[&["Strg", "Tab"]], "In der Hilfe: Reiter wechseln", "In the help: switch tabs", false),
-            (&[&["Tab"], &["Enter"]], "Im Startfenster: Knopf wählen, auslösen", "In the start window: select, press button", false),
+            (&[&["Strg", "TAB"]], "In der Hilfe: Reiter wechseln", "In the help: switch tabs", false),
+            (&[&["TAB"], &["Enter"]], "Im Startfenster: Knopf wählen, auslösen", "In the start window: select, press button", false),
             (&[&["Strg", "U"]], "Nach Updates suchen", "Check for updates", false),
             (&[&["Esc"]], "Zweimal: beenden (die Stelle wird gespeichert)", "Twice: exit (the position is saved)", false),
         ],
@@ -169,8 +177,8 @@ pub const MOUSE: &[Group] = &[
         rows: &[
             (&[&["Ziehen"]], "Text markieren, in Bildern einen Rahmen", "Select text, in images draw a frame", false),
             (&[&["Doppelklick"]], "Wort markieren", "Select a word", false),
-            (&[&["Dreifachklick"]], "Absatz markieren", "Select a paragraph", true),
-            (&[&["Strg", "Ziehen"]], "Rahmen auch über Text", "Draw a frame over text", true),
+            (&[&["Dreifachklick"]], "Absatz markieren", "Select a paragraph", false),
+            (&[&["Strg", "Ziehen"]], "Rahmen auch über Text", "Draw a frame over text", false),
             (&[&["Umschalt", "Klick"]], "Markierung erweitern", "Extend the selection", false),
         ],
     },
@@ -188,6 +196,8 @@ pub const CODE: &str = "G";
 pub const ROT_RIGHT: &str = "R";
 pub const ROT_LEFT: &str = "L";
 pub const EXPLORER: &str = "E";
+pub const RENAME: &str = "B";
+pub const EVENT_QR: &str = "Q";
 pub const COPY: &str = "Strg+C";
 pub const COPY_PATH: &str = "Strg+Umschalt+C";
 pub const EXTRACT: &str = "Strg+Umschalt+T";
@@ -216,6 +226,8 @@ pub const MENU: &[&str] = &[
     ROT_RIGHT,
     ROT_LEFT,
     EXPLORER,
+    RENAME,
+    EVENT_QR,
     COPY,
     COPY_PATH,
     EXTRACT,
@@ -247,7 +259,7 @@ mod tests {
     #[test]
     fn caps_translated() {
         for k in KEYS.iter().chain(MOUSE).flat_map(|g| g.rows).flat_map(|r| r.0).flat_map(|c| c.iter()) {
-            let same = k.chars().filter(|c| c.is_alphabetic()).count() < 3 || matches!(*k, "Alt" | "Esc" | "Enter" | "Tab" | "F11");
+            let same = k.chars().filter(|c| c.is_alphabetic()).count() < 3 || matches!(*k, "Alt" | "Esc" | "Enter" | "TAB" | "Cursor" | "F11");
             assert!(same || cap_en(k) != *k, "Kappe {k} ohne Englisch");
         }
     }

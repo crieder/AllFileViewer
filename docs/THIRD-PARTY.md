@@ -24,6 +24,7 @@ Lizenztexte folgen unten.
 * pulldown-cmark (https://github.com/pulldown-cmark/pulldown-cmark), MIT.
 * zip (https://github.com/zip-rs/zip2), MIT, mit flate2 und zlib-rs
   (MIT OR Apache-2.0 bzw. Zlib).
+* qrcodegen (https://github.com/nayuki/QR-Code-generator), MIT.
 * quick-xml (https://github.com/tafia/quick-xml), MIT.
 
 Die vollständigen Lizenztexte aller Rust-Abhängigkeiten werden beim Release

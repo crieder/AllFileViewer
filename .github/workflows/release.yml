@@ -7,8 +7,8 @@ name: Release
 #     (Produktname, Dateiname und Update-Adresse kommen aus crates/afv-core: product_name!/product_file!/UPDATE_BASE)
 #   - Upload per SFTP: zuerst der Versionsordner, latest.json des Kanals ZULETZT (keine halben Releases)
 #   - Alte Versionsordner bleiben zunächst stehen (Download-Links der Website). Erst wenn die Website auf die
-#     neue Version zeigt: workflow_dispatch mit aufraeumen=true löscht alle Versionsordner, auf die weder
-#     stable/ noch rc/ zeigt; index.html, stable/ und rc/ bleiben.
+#     neue Version zeigt: workflow_dispatch mit aufraeumen=true löscht alte Versionsordner. Es bleiben die
+#     Versionen, auf die stable/ und rc/ zeigen, ein Rückfall und an der alten Adresse das Umstiegspaket.
 #   - Kanal: Tag mit Bindestrich (z. B. v0.2.0-rc.1) = rc, sonst stable; ein stabiler Tag, der neuer ist als die
 #     RC in rc/latest.json, geht zuletzt auch nach rc/
 # workflow_dispatch ohne aufraeumen: Testlauf, baut und signiert, lädt nichts hoch.
@@ -205,56 +205,71 @@ jobs:
         run: |
           # Produktdatei und Update-Adresse wie in der App (crates/afv-core)
           P=$(grep -A3 'macro_rules! product_file' crates/afv-core/src/lib.rs | grep -o '"[a-z0-9-]*"' | tr -d '"')
-          BASE="$(grep -o 'UPDATE_BASE: &str = concat!("[^"]*' crates/afv-core/src/update.rs | sed 's/.*"//')$P"
-          echo "Produkt: $P, Adresse: $BASE"
-          # Auf dem Server bleiben die Versionen, auf die stable/ und rc/ zeigen, und ein Rückfall.
-          # Gelöscht werden nur Ordner mit Versionsnamen; index.html, stable/ und rc/ bleiben.
-          KEEP=""
-          for K in stable rc; do
-            CODE=$(curl -sS -o keep.json -w '%{http_code}' "$BASE/$K/latest.json") || { echo "$K/latest.json nicht abrufbar"; exit 1; }
-            case "$CODE" in
-              200) KEEP="$KEEP $(python3 -c "import json; print(json.load(open('keep.json'))['version'])")" ;;
-              404) ;;
-              *) echo "$K/latest.json: HTTP $CODE"; exit 1 ;;
-            esac
-          done
-          [ -n "$KEEP" ] || { echo "Kein Kanal veröffentlicht, nichts zu löschen"; exit 0; }
-          echo "Behalten:$KEEP"
-          K="$RUNNER_TEMP/upload_key" H="$RUNNER_TEMP/known_hosts" D="$SFTP_DIR/$P"
+          OLD=$(grep -o 'OLD_FILE: &str = "[^"]*' crates/afv-core/src/lib.rs | sed 's/.*"//')
+          SITE=$(grep -o 'UPDATE_BASE: &str = concat!("[^"]*' crates/afv-core/src/update.rs | sed 's/.*"//')
+          [ -n "$P" ] && [ -n "$OLD" ] && [ -n "$SITE" ] || { echo "Produkt oder Adresse nicht gefunden"; exit 1; }
+          K="$RUNNER_TEMP/upload_key" H="$RUNNER_TEMP/known_hosts"
           trap 'rm -f "$K"' EXIT
           printf '%s\n' "$SFTP_KEY" > "$K" && chmod 600 "$K"
           printf '%s\n' "$SFTP_KNOWN_HOSTS" > "$H"
           sftp_b() { sftp -b "$1" -i "$K" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$H" "$SFTP_USER@$SFTP_HOST"; }
-          echo "ls -1 $D" > ls.txt
-          sftp_b ls.txt > list.txt
-          sed -n 's#.*/##p' list.txt | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' > versions.txt || true
-          # Rückfall: die nächstältere Stable-Version unter der ältesten behaltenen, semantisch sortiert
-          # (1.9.10 nach 1.9.9); Vorabversionen zählen nicht als Rückfall.
-          FALLBACK=$(KEEP="$KEEP" python3 - <<'PY'
-          import os
+          # Versionsordner eines Produkts; index.html, stable/ und rc/ gehören nicht dazu.
+          versions() {
+            echo "ls -1 $SFTP_DIR/$1" > ls.txt
+            sftp_b ls.txt > list.txt || return 1
+            sed -n 's#.*/##p' list.txt | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || true
+          }
+          # Versionen, auf die stable/ und rc/ eines Produkts zeigen; nur 404 heißt „kein Kanal“.
+          channels() {
+            for C in stable rc; do
+              CODE=$(curl -sS -o keep.json -w '%{http_code}' "$SITE$1/$C/latest.json") || return 1
+              case "$CODE" in
+                200) python3 -c "import json; print(json.load(open('keep.json'))['version'])" || return 1 ;;
+                404) ;;
+                *) echo "$1/$C/latest.json: HTTP $CODE" >&2; return 1 ;;
+              esac
+            done
+          }
+          # Löscht in $1 alle Versionen aus versions.txt, die nicht in keep.txt stehen.
+          clean() {
+            echo "$1: auf dem Server $(tr '\n' ' ' < versions.txt), bleibt $(tr '\n' ' ' < keep.txt)"
+            : > clean.txt
+            grep -vxFf keep.txt versions.txt | while read -r X; do
+              echo "Wird gelöscht: $1/$X"
+              printf '%s\n' "-rm $SFTP_DIR/$1/$X/*" "rmdir $SFTP_DIR/$1/$X" >> clean.txt
+            done || true
+            if [ -s clean.txt ]; then sftp_b clean.txt; else echo "$1: nichts zu löschen"; fi
+          }
+
+          # Neue Adresse: die Versionen der Kanäle und ein Rückfall, nämlich die nächstältere stabile Version,
+          # semantisch sortiert (1.9.10 nach 1.9.9); Vorabversionen zählen nicht als Rückfall.
+          channels "$P" > channels.txt
+          [ -s channels.txt ] || { echo "Kein Kanal veröffentlicht, nichts zu löschen"; exit 0; }
+          versions "$P" > versions.txt
+          python3 - <<'PY'
           def key(v):
               core, _, pre = v.partition("-")
               return (tuple(int(x) for x in core.split(".")), 0 if pre else 1, pre)
-          keep = os.environ["KEEP"].split()
-          stable = [v for v in open("versions.txt").read().split() if "-" not in v]
+          keep, there = (open(f).read().split() for f in ("channels.txt", "versions.txt"))
           lowest = min(keep, key=key)
-          older = sorted((v for v in stable if key(v) < key(lowest)), key=key)
-          print(older[-1] if older else "")
+          older = sorted((v for v in there if "-" not in v and key(v) < key(lowest)), key=key)
+          open("keep.txt", "w").write("\n".join(sorted(set(keep + older[-1:]))) + "\n")
           PY
-          )
-          KEEP=" $(printf '%s\n' $KEEP $FALLBACK | sort -u | tr '\n' ' ')"
-          echo "Auf dem Server: $(tr '\n' ' ' < versions.txt)"
-          echo "Bleibt:$KEEP"
-          : > clean.txt
-          for X in $(cat versions.txt); do
-            case " $KEEP " in *" $X "*) continue ;; esac
-            echo "Wird gelöscht: $D/$X"
-            printf '%s\n' "-rm $D/$X/*" "rmdir $D/$X" >> clean.txt
+          LEFT=$(grep -cxFf keep.txt versions.txt || true)
+          # Sicherheitsnetz: Jeder Kanal muss seine Version auf dem Server haben, sonst stimmt die Liste nicht.
+          for X in $(sort -u channels.txt); do
+            grep -qxF "$X" versions.txt || { echo "$P/$X fehlt auf dem Server, Abbruch ohne Löschen"; exit 1; }
           done
-          # Sicherheitsnetz: Bleiben weniger als zwei vorhandene Versionen, wird nichts gelöscht.
-          LEFT=0
-          for X in $KEEP; do grep -qx "$X" versions.txt && LEFT=$((LEFT + 1)); done
-          if [ "$LEFT" -lt 2 ]; then echo "Nur $LEFT Version(en) blieben, Abbruch ohne Löschen"; exit 1; fi
-          if [ -s clean.txt ]; then sftp_b clean.txt; else echo "Nichts zu löschen"; fi
-          echo "Danach auf dem Server: $(sftp_b ls.txt | sed -n 's#.*/##p' | grep -E '^[0-9]+\.' | tr '\n' ' ')"
+          clean "$P"
+
+          # Alte Adresse (bis 1.9.4): Das Umstiegspaket, auf das beide Kanäle zeigen, bleibt für immer. Alles
+          # andere geht erst, wenn die neue Adresse selbst einen Rückfall hat.
+          if [ "$LEFT" -lt 2 ]; then echo "$OLD: bleibt, bis $P einen Rückfall hat"; exit 0; fi
+          channels "$OLD" > keep.txt
+          [ "$(wc -l < keep.txt)" = 2 ] || { echo "$OLD: Kanäle unvollständig, Abbruch ohne Löschen"; exit 1; }
+          versions "$OLD" > versions.txt
+          for X in $(sort -u keep.txt); do
+            grep -qxF "$X" versions.txt || { echo "$OLD/$X fehlt auf dem Server, Abbruch ohne Löschen"; exit 1; }
+          done
+          clean "$OLD"
